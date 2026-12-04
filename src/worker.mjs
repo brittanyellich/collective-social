@@ -1,0 +1,142 @@
+import { z } from 'zod';
+import { member } from './demo.mjs';
+import { demoService, liveService } from './service.mjs';
+import { key, mcp, post, review, stars } from './mcp.mjs';
+import { RequestError } from './state.mjs';
+import { bookView, groupsView, groupView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
+
+export { DemoState } from './state.mjs';
+
+const cookieName = 'collective_demo';
+const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'referrer-policy': 'same-origin' };
+
+function html(title, body, viewer, active, status = 200) {
+  return new Response(layout(title, body, viewer, active), { status, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
+}
+const text = (value, status) => new Response(value, { status, headers });
+const redirect = (location, cookie) => new Response(null, {
+  status: 303, headers: { ...headers, location, ...(cookie && { 'set-cookie': cookie }) },
+});
+const cookie = (value, lifetime) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${lifetime}`;
+
+async function form(request, schema) {
+  const type = request.headers.get('content-type');
+  if (!type?.startsWith('application/x-www-form-urlencoded')) throw new RequestError(415, 'Expected a form');
+  const reader = request.body.getReader();
+  let size = 0;
+  const decoder = new TextDecoder();
+  let payload = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 64_000) {
+      await reader.cancel();
+      throw new RequestError(413, 'Form is too large');
+    }
+    payload += decoder.decode(value, { stream: true });
+  }
+  const result = schema.strict().safeParse(Object.fromEntries(new URLSearchParams(payload + decoder.decode())));
+  if (!result.success) throw new RequestError(400, 'Check the form and try again');
+  return result.data;
+}
+
+const demoEnabled = (url, env) => env.COLLECTIVE_DEMO === 'true'
+  && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+function demoActor(request, channel) {
+  if (channel === 'mcp') return member(/^Bearer collective-demo-([a-z]+)$/.exec(request.headers.get('authorization') ?? '')?.[1]);
+  return member(/(?:^|;\s*)collective_demo=([a-z]+)(?:;|$)/.exec(request.headers.get('cookie') ?? '')?.[1]);
+}
+async function handler(request, env) {
+  const url = new URL(request.url);
+  const demo = demoEnabled(url, env);
+  const isMcp = url.pathname === '/mcp' || url.pathname === '/mcp/v1';
+  const channel = isMcp ? 'mcp' : 'browser';
+  const origin = request.headers.get('origin');
+  if ((!isMcp && request.method === 'POST' && origin !== url.origin) || (isMcp && origin && origin !== url.origin)) {
+    return text('Origin not allowed', 403);
+  }
+  if (demo && request.method === 'POST' && url.pathname === '/demo') {
+    const { reader } = await form(request, z.object({ reader: z.enum(['maya', 'theo', 'priya']) }));
+    return redirect('/', cookie(reader, 86_400));
+  }
+  if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
+  if (request.method === 'GET' && url.pathname === '/style.css') return env.ASSETS.fetch(request);
+
+  let service;
+  try {
+    const actor = demo ? demoActor(request, channel) : undefined;
+    service = demo ? actor && demoService(env, actor) : await liveService(env, request, channel);
+  } catch (error) {
+    if (!(error instanceof RequestError) || error.status !== 401) throw error;
+  }
+  if (!service) {
+    if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': 'Bearer' } });
+    if (request.method === 'GET' && url.pathname === '/') return html('Sign in', welcome(demo));
+    return text('Authorization required', 401);
+  }
+  if (isMcp) return mcp(request, service);
+
+  const viewer = await service.viewer();
+  const [one, two, three, four, beyond] = url.pathname.split('/').slice(1).map(decodeURIComponent);
+  if (beyond !== undefined) return text('Not found', 404);
+  const method = request.method;
+  if (method === 'GET' && url.pathname === '/') {
+    const groups = await service.groups();
+    const first = groups.length ? await service.group(groups[0].id) : undefined;
+    return html('Home', home(viewer, groups, first), viewer, '/');
+  }
+  if (method === 'GET' && one === 'shelves' && two === undefined) {
+    return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
+  }
+  if (one === 'groups') {
+    if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
+    if (!key.safeParse(two).success) return text('Not found', 404);
+    if (method === 'GET' && three === undefined) {
+      const group = await service.group(two);
+      return html(group.name, groupView(group, await service.shelves()), viewer, '/groups');
+    }
+    if (method === 'POST' && three === 'list' && four === undefined) {
+      const input = await form(request, z.object({ book: key }));
+      await service.add(two, input.book);
+      return redirect(`/groups/${two}`);
+    }
+    if (three === 'sections' && key.safeParse(four).success) {
+      if (method === 'GET') {
+        const group = await service.group(two);
+        return html(group.name, threadView(group, await service.thread(two, four)), viewer, '/groups');
+      }
+      if (method === 'POST') {
+        await service.post(two, four, await form(request, post));
+        return redirect(`/groups/${two}/sections/${four}`);
+      }
+    }
+  }
+  if (one === 'books' && key.safeParse(two).success && four === undefined) {
+    if (method === 'GET' && three === undefined) {
+      const book = await service.book(two);
+      const own = (await service.shelves()).statuses.some(({ id }) => id === two);
+      return html(book.value.title, bookView(book, own), viewer);
+    }
+    if (method === 'POST' && three === 'review') {
+      const input = await form(request, z.object({ stars: z.preprocess((value) => value === '' ? undefined : value, stars.optional()), review }));
+      await service.review(two, input.stars, input.review);
+      return redirect(`/books/${two}`);
+    }
+  }
+  return text('Not found', 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handler(request, env);
+    } catch (error) {
+      if (error instanceof RequestError) return html('Request unavailable', `<h1>${h(error.message)}</h1><a href="/">Return home</a>`, undefined, undefined, error.status);
+      if (error instanceof URIError) return text('Invalid path', 400);
+      return text('Request unavailable', 500);
+    }
+  },
+};

@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { Lexicons, jsonToLex } from '@atproto/lexicon';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import worker, { DemoState } from '../src/worker.mjs';
+import { books } from '../src/demo.mjs';
+import { bookReference, bookReview, itemType, shelfType, shelfView } from '../src/bookhive.mjs';
+
+const origin = 'http://127.0.0.1:8787';
+function harness() {
+  const store = new Map();
+  let queue = Promise.resolve();
+  const state = new DemoState({ storage: {
+    list: async ({ prefix }) => new Map([...store].filter(([key]) => key.startsWith(prefix))),
+    transaction(callback) {
+      const output = queue.then(() => callback({ get: async (key) => store.get(key), put: async (key, row) => store.set(key, row) }));
+      queue = output.catch(() => {});
+      return output;
+    },
+  } });
+  const env = { COLLECTIVE_DEMO: 'true', DISCUSSIONS: {
+    idFromName: (value) => value, get: () => ({ fetch: (url, init) => state.fetch(new Request(url, init)) }),
+  } };
+  return { request: (path, init = {}) => worker.fetch(new Request(new URL(path, origin), init), env),
+    fetch: (url, init) => worker.fetch(new Request(url, init), env) };
+}
+const browser = (id, extra = {}) => ({ cookie: `collective_demo=${id}`, ...extra });
+const setup = new Lexicons(['book', 'defs', 'popfeedList', 'popfeedListItem'].map((name) =>
+  JSON.parse(readFileSync(new URL(`../lexicons/${name}.json`, import.meta.url)))));
+
+test('uses the upstream BookHive record schema and Popfeed shelf join', () => {
+  const value = bookReview(books.quantum.value, 7, 'Useful engineering examples');
+  setup.assertValidRecord('buzz.bookhive.book', jsonToLex(value));
+  assert.equal(value.hiveId, books.quantum.value.hiveId);
+  assert.throws(() => bookReview(value, 12, 'too many'));
+  const { repo } = bookReference(books.quantum.uri);
+  const uri = `at://${repo}/${shelfType}/3n3ungtvsp2s2`;
+  const list = { uri, value: { $type: shelfType, name: 'Club reads', createdAt: value.createdAt } };
+  const item = { value: { $type: itemType, listUri: uri, creativeWorkType: 'book',
+    addedAt: value.createdAt, identifiers: { hiveId: value.hiveId } } };
+  setup.assertValidRecord(shelfType, list.value);
+  setup.assertValidRecord(itemType, item.value);
+  assert.deepEqual(shelfView([books.quantum], [list], [item])[0].books, [books.quantum]);
+});
+
+test('preview is loopback only, with server-side club boundaries and origin checks', async () => {
+  const { request } = harness();
+  assert.equal((await request('https://collectivesocial.example/groups/overcommitted', { headers: browser('maya') })).status, 401);
+  assert.equal((await request('/groups/overcommitted', { headers: browser('priya') })).status, 404);
+  assert.equal((await request('/mcp', { method: 'POST', headers: browser('maya') })).status, 401);
+  const login = await request('/demo', { method: 'POST', headers: { origin }, body: new URLSearchParams({ reader: 'maya' }) });
+  assert.equal(login.status, 303);
+  assert.match(login.headers.get('set-cookie'), /HttpOnly/);
+  assert.equal((await request('/groups/overcommitted/list', {
+    method: 'POST', headers: browser('maya', { origin: 'https://example.com' }), body: new URLSearchParams({ book: 'quantum' }),
+  })).status, 403);
+  const page = await request('/groups/overcommitted', { headers: browser('maya') });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /What members are reading.*Frankenstein/s);
+});
+
+test('fresh MCP clients share a private thread with the browser and preserve retry identity', async (t) => {
+  const { request, fetch } = harness();
+  const clients = [];
+  t.after(() => Promise.all(clients.map((client) => client.close())));
+  async function connect(id) {
+    const client = new Client({ name: id, version: '1' });
+    clients.push(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+      fetch, requestInit: { headers: { authorization: `Bearer collective-demo-${id}` } },
+    }));
+    assert.ok((await client.listTools()).tools.some(({ name }) => name === 'collective_group'));
+    return (name, arguments_) => client.callTool({ name: `collective_${name}`, arguments: arguments_ });
+  }
+  const maya = await connect('maya');
+  const theo = await connect('theo');
+  const priya = await connect('priya');
+  const section = { group: 'overcommitted', section: 'chapter-5' };
+  const input = { ...section, text: 'I found the hardware example helpful.', requestId: 'maya-preview-1' };
+  const [a, retry] = await Promise.all([maya('post', input), maya('post', input)]);
+  assert.equal(a.structuredContent.ref, retry.structuredContent.ref);
+  assert.equal((await maya('post', { ...input, text: 'Changed' })).isError, true);
+  const parent = a.structuredContent.ref;
+  assert.equal((await theo('discussion', section)).structuredContent.posts.length, 1);
+  await theo('post', { ...section, text: 'The error correction example helped me.', parent, requestId: 'theo-preview-1' });
+  assert.equal((await priya('post', { ...section, text: 'outsider', parent, requestId: 'priya-preview-1' })).isError, true);
+  assert.equal((await theo('post', { ...section, section: 'chapter-4', text: 'wrong thread', parent, requestId: 'theo-preview-2' })).isError, true);
+  const page = await request('/groups/overcommitted/sections/chapter-5', { headers: browser('maya') });
+  assert.match(await page.text(), /hardware example.*error correction/s);
+  assert.equal((await maya('review', { book: 'quantum', stars: 7, review: 'Helpful' })).structuredContent.value.stars, 7);
+  assert.equal((await theo('review', { book: 'quantum', stars: 7, review: 'Not mine' })).isError, true);
+  assert.match(await (await request('/books/quantum', { headers: browser('maya') })).text(), /3.5 \/ 5 stars.*Helpful/s);
+  await maya('add_book', { group: 'overcommitted', book: 'persuasion' });
+  assert.ok((await maya('group', { group: 'overcommitted' })).structuredContent.list.some(({ id }) => id === 'persuasion'));
+});
+
+test('Atmosphere reader queries only group-authorized member libraries and Spaces', async () => {
+  const { atmosphereReader } = await import('../src/atmosphere.mjs');
+  const group = 'did:plc:gggggggggggggggggggggggg';
+  const other = 'did:plc:hhhhhhhhhhhhhhhhhhhhhhhh';
+  const actor = bookReference(books.quantum.uri).repo;
+  const requests = [];
+  const reader = atmosphereReader({ actor, async query(method, args) {
+    requests.push({ method, args });
+    if (method.endsWith('.getActorGroups')) return { groups: [{ did: group }] };
+    if (method.endsWith('.listMembers')) return { members: [{ actor: { did: actor, handle: 'maya.example' }, roles: [] }] };
+    if (method.endsWith('.listSpaceRecords')) return { records: [] };
+    throw new Error('Unexpected XRPC method');
+  }, library(did) {
+    assert.equal(did, actor);
+    return { shelves: async () => ({ statuses: [books.quantum, books.frankenstein] }) };
+  } });
+  await assert.rejects(reader.reading(other), { status: 404 });
+  const result = await reader.reading(group);
+  assert.equal(result.reading.length, 1);
+  assert.equal(result.reading[0].book.uri, books.quantum.uri);
+  assert.ok(!requests.some(({ args }) => args.group === other));
+  assert.deepEqual(await reader.spaceRecords(group, `at:space/${group}/org.example.club/self`, 'community.lexicon.calendar.event'),
+    { values: [], truncated: false });
+  await assert.rejects(reader.spaceRecords(group, `at:space/${other}/org.example.club/self`, 'community.lexicon.calendar.event'),
+    { status: 404 });
+});

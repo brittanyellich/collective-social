@@ -1,0 +1,9 @@
+{
+  "name": "collective-social",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "durable_objects": { "bindings": [{ "name": "DISCUSSIONS", "class_name": "DemoState" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DemoState"] }]
+}

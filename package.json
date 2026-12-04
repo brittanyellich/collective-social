@@ -1,0 +1,28 @@
+{
+  "name": "collective-social",
+  "version": "0.1.0",
+  "description": "Book clubs and shared reading for Atmosphere Groups",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev --local --var COLLECTIVE_DEMO:true --ip 127.0.0.1",
+    "build": "wrangler deploy --dry-run --outdir .wrangler/build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brittanyellich/collective-social.git"
+  },
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/brittanyellich/collective-social/issues"
+  },
+  "homepage": "https://github.com/brittanyellich/collective-social#readme",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@atproto/lexicon": "0.7.23",
+    "wrangler": "4.171.0"
+  },
+  "private": true
+}

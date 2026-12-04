@@ -1,0 +1,52 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import { RequestError } from './state.mjs';
+
+export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
+export const stars = z.coerce.number().int().min(1).max(10);
+export const review = z.string().trim().max(15000);
+export const post = z.object({
+  text: z.string().trim().min(1).max(2000),
+  parent: z.string().min(1).max(420).optional(),
+  requestId: z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/),
+});
+
+export async function mcp(request, service) {
+  const server = new McpServer({ name: 'collective-social', version: '0.1.0' });
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  function tool(name, description, inputSchema, writes, run) {
+    server.registerTool(name, { description, inputSchema: inputSchema.strict(),
+      annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+    async (fields) => {
+      try {
+        const result = await run(fields);
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
+      } catch (error) {
+        return { isError: true, content: [{ type: 'text', text: error instanceof RequestError ? error.message : 'Request unavailable' }] };
+      }
+    });
+  }
+  const group = z.object({ group: key });
+  const section = group.extend({ section: key });
+  tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => ({ groups: await service.groups() }));
+  tool('collective_group', 'Read a group, its book list, current member reading and active club.', group, false,
+    (args) => service.group(args.group));
+  tool('collective_shelves', 'Read your BookHive statuses and Popfeed book shelves.', z.object({}), false, () => service.shelves());
+  tool('collective_add_book', 'Add a book reference to an authorized group list.', group.extend({ book: key }), true,
+    (args) => service.add(args.group, args.book));
+  tool('collective_review', 'Set a rating (integer 1–10) and review on your own BookHive book record.', z.object({ book: key, stars: stars.optional(), review }), true,
+    (args) => service.review(args.book, args.stars, args.review));
+  tool('collective_discussion', 'Read posts and replies in a specific club section.', section, false,
+    (args) => service.thread(args.group, args.section));
+  tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
+    section.merge(post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
+  try {
+    await server.connect(transport);
+    const response = await transport.handleRequest(request);
+    response.headers.set('cache-control', 'no-store');
+    return response;
+  } finally {
+    await server.close();
+  }
+}

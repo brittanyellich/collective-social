@@ -1,0 +1,111 @@
+export const h = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[character]);
+const path = (value) => encodeURIComponent(value);
+export const groupLink = (id) => `/groups/${path(id)}`;
+const bookLink = (id) => `/books/${path(id)}`;
+const threadLink = (group, section) => `${groupLink(group)}/sections/${path(section)}`;
+const label = (status) => ({ reading: 'Reading', wantToRead: 'Want to read', finished: 'Finished', abandoned: 'Abandoned' })[status?.split('#').at(-1)] ?? 'On shelf';
+const date = (value) => value && new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' }).format(new Date(value)) + ' Pacific';
+const short = (title) => title.startsWith('An Introduction to Quantum') ? 'Quantum Computing' : title;
+
+function cover(title, author) {
+  return `<div class="cover" aria-hidden="true"><span>Collective</span><div class="orbit"></div><strong>${h(short(title))}</strong><small>${h(author)}</small></div>`;
+}
+function card(book) {
+  return `<a class="row" href="${bookLink(book.id)}"><span class="spine"></span><div><strong>${h(book.value.title)}</strong>
+<p>${h(book.value.authors)} · ${h(label(book.value.status))}</p></div></a>`;
+}
+const field = (name, value) => `<input type="hidden" name="${name}" value="${h(value)}">`;
+const pill = (text, href) => `<a class="button" href="${h(href)}">${h(text)}</a>`;
+
+export function layout(title, body, viewer, current) {
+  const nav = [['/', 'Home'], ['/groups', 'Groups'], ['/shelves', 'Shelves']].map(([href, text]) =>
+    `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css"></head>
+<body><header class="site"><div class="bar"><a class="wordmark" href="/"><span class="mark" aria-hidden="true">C</span> Collective</a>
+${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/shelves" aria-label="${h(viewer.name)}’s shelves">${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>
+<main>${body}</main></body></html>`;
+}
+
+export function welcome(demo) {
+  return `<div class="welcome"><div><h1>Read together,<br> at your own pace.</h1>
+<p>Find your people, see what they’re reading, and make time to talk about books.</p></div>
+<section class="panel"><h2>Sign in to Collective</h2>${demo
+    ? `<p>Choose a fictional reader for the local preview.</p><form method="post" action="/demo">
+<label for="reader">Reader</label><select required id="reader" name="reader"><option value="maya">Maya Chen</option><option value="theo">Theo Rivera</option><option value="priya">Priya Patel</option></select>
+<button>Open preview</button></form>` : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
+}
+
+export function home(viewer, groups, first) {
+  const chapter = first?.club?.sections.find(({ id }) => id === first.club.current);
+  return `<div class="columns"><div class="stack"><h1>Welcome, ${h(viewer.name.split(' ')[0])}</h1>
+${first && chapter ? `<section class="hero"><span class="mini-book" aria-hidden="true"></span><div><p class="eyebrow">${h(first.name)}</p>
+<h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>${pill('Open club', groupLink(first.id))}</section>` : ''}
+<section><h2>What members are reading</h2>
+${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="row" href="${bookLink(book.id)}">
+<span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong> is reading <b>${h(book.value.title)}</b>
+<p>${h(first.name)}</p></div></a>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div>
+<aside class="stack"><section class="panel"><h2>Your groups</h2>${groups.map((group) => `<a class="group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span><div><strong>${h(group.name)}</strong><p>${h(group.description)}</p></div></a>`).join('')}
+<a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
+}
+
+export function groupsView(groups) {
+  return `<h1>Groups</h1><h2>My groups</h2><div class="grid">${groups.map((group) =>
+    `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
+<div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>`;
+}
+
+export function groupView(group, shelves) {
+  const club = group.club;
+  const book = group.list.find(({ id }) => id === club?.book);
+  const chapter = club?.sections.find(({ id }) => id === club.current);
+  return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p></div>
+${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
+<div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
+${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(date(club.meeting.startsAt))}</strong></div>` : ''}
+<div class="actions">${pill('Open discussion', threadLink(group.id, chapter.id))}<a href="${bookLink(book.id)}">View book</a></div></div></section>
+<section><h2>Reading schedule</h2>${club.sections.map((item) => `<a class="row" href="${threadLink(group.id, item.id)}"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></a>`).join('')}</section>` : ''}
+<div class="columns"><section><h2>Group reading list</h2>${group.list.map(card).join('')}
+${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
+<label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>
+<section><h2>What members are reading</h2>${group.reading.map(({ member, book: item }) => `<div class="row"><span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong><p><a href="${bookLink(item.id)}">${h(item.value.title)}</a></p></div></div>`).join('')}</section></div></div>`;
+}
+export function shelvesView(viewer, data, demo) {
+  const statuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
+  return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div>
+${demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : ''}</div>
+<h2>Shelves</h2><div class="grid">${statuses.map((status) => {
+    const items = data.statuses.filter(({ value }) => value.status?.endsWith('#' + status));
+    return `<section class="panel"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') : '<p>No books yet.</p>'}</section>`;
+  }).join('')}</div><h2>Collections</h2><div class="grid">${data.shelves.map((shelf) =>
+    `<section class="panel"><h3>${h(shelf.name)}</h3>${shelf.books.map(card).join('')}
+${(shelf.unmatched ?? []).map(({ title, author }) => `<div class="row"><span class="spine" aria-hidden="true"></span>
+<div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>`;
+}
+export function bookView(book, own) {
+  const { title, authors, review, stars, status } = book.value;
+  return `<section class="panel club">${cover(title, authors)}<div><p class="eyebrow">BookHive</p><h1>${h(title)}</h1>
+<p>By ${h(authors)}</p><p class="tag">${h(label(status))}</p>
+${book.uri ? `<p><a rel="noreferrer" href="https://pdsls.dev/${encodeURIComponent(book.uri)}">View AT Protocol record</a></p>` : ''}</div></section>
+<section><h2>Rating and review</h2><div class="panel">${stars ? `<strong>${stars / 2} / 5 stars</strong>` : '<p>No rating yet.</p>'}
+${review ? `<p class="prose">${h(review)}</p>` : ''}
+${own ? `<form method="post" action="${bookLink(book.id)}/review"><label for="stars">Your rating</label>
+<select name="stars" id="stars"><option value="">No rating</option>${Array.from({ length: 10 }, (_, index) => `<option value="${index + 1}"${index + 1 === stars ? ' selected' : ''}>${(index + 1) / 2} stars</option>`).join('')}</select>
+<label for="review">Your review</label><textarea id="review" name="review" maxlength="15000">${h(review)}</textarea><button>Save review</button></form>` : ''}</div></section>`;
+}
+
+export function threadView(group, thread) {
+  const action = threadLink(group.id, thread.section.id);
+  const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
+${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
+<button>${parent ? 'Post reply' : 'Post response'}</button></form>`;
+  const body = (post) => `<strong>${h(post.name)}</strong><p class="prose">${h(post.text)}</p>`;
+  return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
+<h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
+${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
+${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}
+<details><summary>Reply</summary>${form(post.ref)}</details></article>`).join('')}
+<section class="panel compact">${form()}</section>`;
+}

@@ -1,0 +1,68 @@
+import { bookReference, reading } from './bookhive.mjs';
+import { RequestError } from './state.mjs';
+
+const internal = 'org.atgrp.internal';
+const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
+
+// Construct this reader after verifying the caller and Group Host. query()
+// obtains request-specific service auth for the pinned host and exact method.
+// library() resolves a DID to a vetted PDS and returns its public BookHive data.
+export function atmosphereReader({ actor, query, library }) {
+  if (!didPattern.test(actor)) throw new Error('Expected an authenticated member DID');
+
+  async function pages(method, args, key) {
+    const values = [];
+    let cursor;
+    for (let page = 0; page < 10; page += 1) {
+      const response = await query(`${internal}.${method}`, { ...args, limit: 100, ...(cursor && { cursor }) });
+      values.push(...response[key]);
+      if (!response.cursor) return { values, truncated: false };
+      cursor = response.cursor;
+    }
+    return { values, truncated: true };
+  }
+
+  async function memberships() {
+    return pages('getActorGroups', { actor }, 'groups');
+  }
+
+  async function requireMember(group) {
+    if (!didPattern.test(group)) throw new RequestError(404, 'Group unavailable');
+    const result = await memberships();
+    if (!result.values.some((item) => item.did === group)) {
+      throw new RequestError(404, 'Group unavailable');
+    }
+  }
+
+  return {
+    groups: memberships,
+    async reading(group) {
+      await requireMember(group);
+      const { values, truncated } = await pages('listMembers', { group }, 'members');
+      const readers = [];
+      let incomplete = truncated;
+      for (let index = 0; index < values.length; index += 8) {
+        const batch = await Promise.allSettled(values.slice(index, index + 8).map(async ({ actor: account }) => {
+          if (!didPattern.test(account.did)) return [];
+          const result = await (await library(account.did)).shelves();
+          incomplete ||= result.truncated;
+          return result.statuses.filter((record) => record.value.status === reading
+            && bookReference(record.uri).repo === account.did)
+            .map((book) => ({ member: account.displayName ?? account.handle ?? account.did, book }));
+        }));
+        for (const result of batch) {
+          if (result.status === 'fulfilled') readers.push(...result.value);
+          else incomplete = true;
+        }
+      }
+      return { reading: readers, incomplete };
+    },
+    async spaceRecords(group, space, collection) {
+      await requireMember(group);
+      if (!space.startsWith(`at:space/${group}/`) || space.split('/').length !== 4) {
+        throw new RequestError(404, 'Space unavailable');
+      }
+      return pages('listSpaceRecords', { group, space, collection }, 'records');
+    },
+  };
+}
