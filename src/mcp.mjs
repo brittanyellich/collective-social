@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
+import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
@@ -15,7 +16,9 @@ export const post = z.object({
 export async function mcp(request, service) {
   const server = new McpServer({ name: 'collective-social', version: '0.1.0' });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  const enabledTools = (await service.viewer()).mcpTools;
   function tool(name, description, inputSchema, writes, run) {
+    if (enabledTools && !enabledTools.includes(name)) return;
     server.registerTool(name, { description, inputSchema: inputSchema.strict(),
       annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
     async (fields) => {
@@ -27,12 +30,12 @@ export async function mcp(request, service) {
       }
     });
   }
-  const group = z.object({ group: key.or(z.string().max(512).regex(/^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/)) });
+  const group = z.object({ group: key.or(z.string().max(512).regex(groupDid)) });
   const section = group.extend({ section: key });
   tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => ({ groups: await service.groups() }));
   tool('collective_discover_groups', 'List public, open-to-join Atmosphere Groups listed in Collective.', z.object({}), false, () => service.discoverGroups());
   tool('collective_join_group', 'Join a listed public group as the signed-in person. Confirm the exact group with the person first.', group.extend({ confirm: z.literal(true) }), true,
-    ({ group: id }) => service.joinGroup(id));
+    ({ group: id, confirm }) => service.joinGroup(id, confirm));
   tool('collective_group', 'Read a group, its book list, current member reading and active club.', group, false,
     (args) => service.group(args.group));
   tool('collective_shelves', 'Read your BookHive statuses and Popfeed book shelves.', z.object({}), false, () => service.shelves());
