@@ -122,3 +122,60 @@ test('Atmosphere reader queries only group-authorized member libraries and Space
   await assert.rejects(reader.spaceRecords(group, `at:space/${other}/org.example.club/self`, 'community.lexicon.calendar.event'),
     { status: 404 });
 });
+
+test('MCP lists only public groups and joins the confirmed group as the authenticated member', async (t) => {
+  const preview = harness();
+  const client = new Client({ name: 'join-test', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+    fetch: preview.fetch, requestInit: { headers: { authorization: 'Bearer collective-demo-theo' } },
+  }));
+  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  assert.deepEqual((await call('collective_discover_groups')).structuredContent.groups.map(({ id }) => id), ['paperback']);
+  assert.equal((await call('collective_group', { group: 'paperback' })).isError, true);
+  assert.equal((await call('collective_join_group', { group: 'paperback' })).isError, true);
+  assert.equal((await call('collective_join_group', { group: 'overcommitted', confirm: true })).isError, true);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.deepEqual((await call('collective_join_group', { group: 'paperback', confirm: true })).structuredContent,
+      { status: 'admitted', group: 'paperback' });
+  }
+  assert.equal((await call('collective_groups')).structuredContent.groups.filter(({ id }) => id === 'paperback').length, 1);
+  assert.equal((await call('collective_group', { group: 'paperback' })).structuredContent.id, 'paperback');
+});
+
+test('hosted MCP challenges on the canonical origin and checks adapter authorization on each request', async (t) => {
+  const base = 'https://collective.test';
+  const issuer = 'https://identity.test/collective';
+  const resource = base + '/mcp';
+  let allowed = true;
+  let checks = 0;
+  const env = { MCP_ORIGIN: base, MCP_ISSUER: issuer, GROUPS: { async fetch(_url, { headers, body }) {
+    assert.equal(headers.get('x-collective-resource'), resource);
+    assert.equal(headers.get('x-collective-issuer'), issuer);
+    assert.equal(headers.get('x-collective-scope'), 'collective:mcp');
+    assert.equal(headers.get('cookie'), null);
+    if (!allowed || headers.get('authorization') !== 'Bearer fixture') return new Response(null, { status: 401 });
+    const { operation } = JSON.parse(body);
+    if (operation === 'viewer') checks += 1;
+    return Response.json({ id: 'did:plc:fixture', name: 'Fixture' });
+  } } };
+  const fetch = (url, init) => worker.fetch(new Request(url, init), env);
+  const metadataUrl = base + '/.well-known/oauth-protected-resource/mcp';
+  const challenge = await fetch(resource, { headers: { cookie: 'browser=fixture' } });
+  assert.equal(challenge.status, 401);
+  assert.match(challenge.headers.get('www-authenticate'), /resource_metadata="https:\/\/collective.test\//);
+  assert.deepEqual(await (await fetch(metadataUrl)).json(), {
+    resource, authorization_servers: [issuer], bearer_methods_supported: ['header'],
+    scopes_supported: ['collective:mcp', 'collective:groups:join'],
+  });
+  assert.equal((await fetch('https://alias.test/mcp')).status, 503);
+  const client = new Client({ name: 'hosted-test', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
+    fetch, requestInit: { headers: { authorization: 'Bearer fixture', cookie: 'browser=fixture' } },
+  }));
+  assert.ok((await client.listTools()).tools.some(({ name }) => name === 'collective_join_group'));
+  assert.ok(checks >= 2);
+  allowed = false;
+  await assert.rejects(client.listTools(), /Authorization required/);
+});
