@@ -12,13 +12,17 @@ export function demoService(env, actor) {
     if (!response.ok) throw new RequestError(response.status, 'That request ID was already used for different content.');
     return response.json();
   }
-  function group(id) {
+  async function memberships() {
+    const joined = await storage('list', `membership/${actor.id}/`);
+    return new Set([...actor.groups, ...joined.map(({ group }) => group)]);
+  }
+  async function group(id) {
     const item = own(groups, id);
-    if (!item || !actor.groups.includes(id)) throw new RequestError(404, 'Group unavailable');
+    if (!item || !(await memberships()).has(id)) throw new RequestError(404, 'Group unavailable');
     return item;
   }
-  function section(id, key) {
-    const item = group(id);
+  async function section(id, key) {
+    const item = await group(id);
     const selected = item.club.sections.find((value) => value.id === key);
     if (!selected) throw new RequestError(404, 'Section unavailable');
     return selected;
@@ -30,7 +34,7 @@ export function demoService(env, actor) {
     return { id, ...item, ...(ownReview && { value: ownReview.value }) };
   }
   async function overview(id) {
-    const item = group(id);
+    const item = await group(id);
     const additions = await storage('list', `list/${id}/`);
     const list = [...new Set([...item.list, ...additions.map((row) => row.book)])];
     return { ...item, list: await Promise.all(list.map(book)), reading: await Promise.all(
@@ -40,7 +44,13 @@ export function demoService(env, actor) {
   }
   return {
     viewer: () => ({ id: actor.id, name: actor.name }),
-    groups: () => actor.groups.map((id) => groups[id]),
+    groups: async () => [...await memberships()].map((id) => groups[id]),
+    discoverGroups: () => ({ groups: [{ id: 'paperback', name: groups.paperback.name, joinPolicy: 'open' }] }),
+    async joinGroup(id) {
+      if (id !== 'paperback') throw new RequestError(404, 'Group unavailable');
+      await storage('put', `membership/${actor.id}/${id}`, { group: id });
+      return { status: 'admitted', group: id };
+    },
     group: overview,
     book,
     async shelves() {
@@ -67,18 +77,18 @@ export function demoService(env, actor) {
       return { uri: item.uri, value };
     },
     async add(id, bookId) {
-      group(id);
+      await group(id);
       const selected = await book(bookId);
       await storage('put', `list/${id}/${bookId}`, { book: bookId, uri: selected.uri });
       return overview(id);
     },
     async thread(id, sectionId) {
-      const selected = section(id, sectionId);
+      const selected = await section(id, sectionId);
       const rows = await storage('list', `thread/${id}/${sectionId}/`);
       return { section: selected, posts: rows.map((row) => ({ ...row, name: member(row.actor)?.name ?? 'Member' })) };
     },
     async post(id, sectionId, { text, parent, requestId }) {
-      section(id, sectionId);
+      await section(id, sectionId);
       const thread = await this.thread(id, sectionId);
       if (parent && !thread.posts.some((row) => row.ref === parent && !row.parent)) {
         throw new RequestError(404, 'Response unavailable');
@@ -91,12 +101,15 @@ export function demoService(env, actor) {
 
 // A service binding is the only route from the public app to a production
 // Atmosphere Groups adapter. The adapter owns membership, OAuth and PDS writes.
-export async function liveService(env, request, channel) {
+export async function liveService(env, request, channel, resource) {
   if (!env.GROUPS) return;
   const headers = new Headers({ 'content-type': 'application/json', 'x-collective-channel': channel });
   if (channel === 'mcp') {
     const authorization = request.headers.get('authorization');
-    if (authorization) headers.set('authorization', authorization);
+    headers.set('authorization', authorization);
+    headers.set('x-collective-resource', resource.metadata.resource);
+    headers.set('x-collective-issuer', resource.metadata.authorization_servers[0]);
+    headers.set('x-collective-scope', resource.metadata.scopes_supported[0]);
   } else {
     const cookies = request.headers.get('cookie');
     if (cookies) headers.set('cookie', cookies);
@@ -109,6 +122,6 @@ export async function liveService(env, request, channel) {
     return response.json();
   }
   const viewer = await call('viewer', []);
-  return Object.fromEntries(['viewer', 'groups', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
+  return Object.fromEntries(['viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
     .map((operation) => [operation, operation === 'viewer' ? () => viewer : (...args) => call(operation, args)]));
 }

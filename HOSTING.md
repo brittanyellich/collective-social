@@ -15,3 +15,34 @@ The public Worker owns the website, UI routes, and MCP on the same origin. Its t
 The actual hosted adapter is still required. Use browser and agent consent independently. A production connector needs its exact HTTPS resource metadata and resource-scoped OAuth tokens. Browser grants need durable protected storage and refresh across restarts. Reuse the verified PDS resolver and the Group Host reader inside that integration. Keep group lists, membership context, club meetings and discussion in authorized group storage. Personal status, reviews and shelves belong to their members' repositories. Production review UX should clearly indicate that updating an ordinary BookHive record writes to a public repository.
 
 Use a separate Cloudflare preview name before redirecting the existing site. Verify OAuth callback registration, both clients' revocation, and private Group Host reads and writes with authorized test accounts before switching traffic.
+
+## MCP-first pilot
+
+Set `MCP_ORIGIN` to the exact HTTPS origin and `MCP_ISSUER` to the exact
+Collective authorization-server issuer. MCP serves one canonical resource at
+`/mcp` and advertises the issuer at
+`/.well-known/oauth-protected-resource/mcp`. Keep Collective browser sign-in
+separate. The built-in Group Host MCP issues credentials for its own resource.
+The Collective issuer must issue credentials for Collective's resource; the
+adapter must check the pinned issuer, audience, expiry, revocation, active
+membership and operation-specific grant before forwarding requests. The service
+binding receives the expected issuer, resource and base scope on every MCP call.
+These headers describe expected values and do not assert that a token is valid.
+
+`collective_discover_groups` returns directory metadata only. Start with an
+opt-in list of group DIDs and resolve each group's host and current policy.
+Only include explicitly listed groups with public metadata and an open join
+policy. `collective_groups` remains the signed-in member's memberships.
+
+`collective_join_group` requires explicit confirmation of the exact group and
+separate `collective:groups:join` consent. Check both in the trusted adapter.
+Recheck the listing, public metadata and live join policy at the point of join.
+Use member-authorized service auth scoped to `org.atgrp.requestJoin` at the
+verified host. If a policy changes before the host processes the request, the
+host may return `pending`; never treat that as membership. Read back current
+membership before returning group content. A group token cannot join as a person.
+
+The preview uses a fictional directory and tests joining locally. Hosted
+discovery and joins require the Collective issuer, trusted service binding and
+an actual opt-in directory. The [Atmosphere Groups join spec](https://atmospheregroups.org/spec/lexicons/org-atgrp-requestJoin/)
+defines joining a known group DID.

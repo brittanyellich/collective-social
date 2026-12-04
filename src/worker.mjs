@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
-import { key, mcp, post, review, stars } from './mcp.mjs';
+import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { RequestError } from './state.mjs';
 import { bookView, groupsView, groupView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
 
@@ -52,7 +52,15 @@ function demoActor(request, channel) {
 async function handler(request, env) {
   const url = new URL(request.url);
   const demo = demoEnabled(url, env);
+  const resource = demo ? undefined : mcpResource(env);
+  const canonicalResource = resource && url.origin === resource.origin;
+  if (url.pathname === '/.well-known/oauth-protected-resource/mcp' && request.method === 'GET') {
+    if (!canonicalResource) return text('Not found', 404);
+    return Response.json(resource.metadata, { headers });
+  }
+  if (url.pathname === '/mcp/v1' && !demo) return text('Not found', 404);
   const isMcp = url.pathname === '/mcp' || url.pathname === '/mcp/v1';
+  if (isMcp && !demo && !canonicalResource) return text('MCP unavailable on this origin', 503);
   const channel = isMcp ? 'mcp' : 'browser';
   const origin = request.headers.get('origin');
   if ((!isMcp && request.method === 'POST' && origin !== url.origin) || (isMcp && origin && origin !== url.origin)) {
@@ -68,12 +76,16 @@ async function handler(request, env) {
   let service;
   try {
     const actor = demo ? demoActor(request, channel) : undefined;
-    service = demo ? actor && demoService(env, actor) : await liveService(env, request, channel);
+    service = demo ? actor && demoService(env, actor) :
+      (!isMcp || /^Bearer [A-Za-z0-9._~+/-]+=*$/i.test(request.headers.get('authorization') ?? ''))
+      && await liveService(env, request, channel, resource);
   } catch (error) {
     if (!(error instanceof RequestError) || error.status !== 401) throw error;
   }
   if (!service) {
-    if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': 'Bearer' } });
+    if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': resource
+      ? `Bearer resource_metadata="${resource.metadataUrl}", scope="${resource.metadata.scopes_supported[0]}"`
+      : 'Bearer' } });
     if (request.method === 'GET' && url.pathname === '/') return html('Sign in', welcome(demo));
     return text('Authorization required', 401);
   }

@@ -27,9 +27,12 @@ export async function mcp(request, service) {
       }
     });
   }
-  const group = z.object({ group: key });
+  const group = z.object({ group: key.or(z.string().max(512).regex(/^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/)) });
   const section = group.extend({ section: key });
   tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => ({ groups: await service.groups() }));
+  tool('collective_discover_groups', 'List public, open-to-join Atmosphere Groups listed in Collective.', z.object({}), false, () => service.discoverGroups());
+  tool('collective_join_group', 'Join a listed public group as the signed-in person. Confirm the exact group with the person first.', group.extend({ confirm: z.literal(true) }), true,
+    ({ group: id }) => service.joinGroup(id));
   tool('collective_group', 'Read a group, its book list, current member reading and active club.', group, false,
     (args) => service.group(args.group));
   tool('collective_shelves', 'Read your BookHive statuses and Popfeed book shelves.', z.object({}), false, () => service.shelves());
@@ -49,4 +52,22 @@ export async function mcp(request, service) {
   } finally {
     await server.close();
   }
+}
+
+export function mcpResource(env) {
+  if (!env.GROUPS || !env.MCP_ORIGIN || !env.MCP_ISSUER) return;
+  const origin = URL.parse(env.MCP_ORIGIN);
+  const issuer = URL.parse(env.MCP_ISSUER);
+  if (origin?.protocol !== 'https:' || origin.origin !== env.MCP_ORIGIN
+    || issuer?.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) return;
+  return {
+    origin: origin.origin,
+    metadataUrl: new URL('/.well-known/oauth-protected-resource/mcp', origin).href,
+    metadata: {
+      resource: new URL('/mcp', origin).href,
+      authorization_servers: [env.MCP_ISSUER],
+      bearer_methods_supported: ['header'],
+      scopes_supported: ['collective:mcp', 'collective:groups:join'],
+    },
+  };
 }
