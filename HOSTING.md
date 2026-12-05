@@ -57,3 +57,26 @@ profile. The join call uses the real person's credential and confirms the
 result with a fresh Group Host membership read. This binding implements
 viewer, discovery and join; the other operations in the table still require
 their hosted adapter.
+
+The directory binding accepts `oauth: { issuer, resource, endpoint, clientId,
+clientSecret }` to enable RFC 7662 introspection. Pin these in the private
+binding and keep the secret in the deployment's secret store. The issuer and
+resource must match the public Worker's metadata. Serve the standard issuer
+metadata and support authorization code with PKCE and the exact MCP resource
+indicator. Require an issuer that only sets `subject_type: person` for a
+verified human AT Protocol identity and sets `sub` to that person's DID.
+Introspection must return the configured `iss`, a sole `aud` of the exact
+MCP resource, an expiring Bearer access token, and the authorized scopes.
+Allow this confidential resource client to introspect access tokens. Keep
+the separate browser resource and its credentials outside this client.
+Collective checks active state on each request, with redirects disabled and
+no acceptance during introspection outages. Upstream Group Host service
+auth still needs a separate, member-authorized PDS grant for the same DID
+and the exact Group Host audience and method.
+
+The local rehearsal used a disposable OpenID Certified OAuth implementation
+with scripted login and consent for fictional identities. It checked
+authorization code with PKCE, wrong-resource rejection, and issuer
+revocation while a separate browser-resource token stayed active. The
+deployed issuer still needs real AT Protocol sign-in and durable grant
+storage, plus the member-authorized PDS credential provider for production.

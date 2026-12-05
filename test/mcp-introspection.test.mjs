@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mcpIntrospection } from '../src/mcp-introspection.mjs';
+
+const issuer = 'https://issuer.test';
+const resource = 'https://collective.test/mcp';
+const endpoint = issuer + '/token/introspection';
+const active = {
+  active: true, iss: issuer, aud: resource, exp: 61, token_type: 'Bearer',
+  subject_type: 'person', sub: 'did:plc:reader', scope: 'collective:mcp collective:groups:join',
+};
+
+test('introspects a pinned, revocable MCP access token and rejects mismatched grants', async () => {
+  let result = active;
+  let calls = 0;
+  const authenticate = mcpIntrospection({
+    issuer, resource, endpoint, clientId: 'collective:resource', clientSecret: 'secret+example',
+    now: () => 60_000,
+    fetch: async (url, init) => {
+      calls += 1;
+      assert.equal(url.href, endpoint);
+      assert.equal(init.method, 'POST');
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.headers.authorization, 'Basic ' + btoa('collective%3Aresource:secret%2Bexample'));
+      assert.equal(init.body.get('token'), 'opaque-token');
+      assert.equal(init.body.get('token_type_hint'), 'access_token');
+      return Response.json(result);
+    },
+  });
+  assert.equal(await authenticate('DPoP opaque-token'), undefined);
+  assert.equal(calls, 0);
+  assert.deepEqual(await authenticate('Bearer opaque-token'), {
+    actor: 'did:plc:reader', subjectType: 'person', scopes: ['collective:mcp', 'collective:groups:join'],
+  });
+  for (const invalid of [
+    { active: false }, { aud: issuer }, { aud: [resource, issuer] }, { exp: 60 },
+    { nbf: 61 }, { iss: 'https://wrong.test' }, { iss: undefined }, { token_type: undefined },
+    { cnf: {} }, { subject_type: 'group' }, { sub: 'login-name' },
+  ]) {
+    result = { ...active, ...invalid };
+    assert.equal(await authenticate('Bearer opaque-token'), undefined, JSON.stringify(invalid));
+  }
+  assert.equal(calls, 12);
+});
+
+test('introspection transport failures fail closed', async () => {
+  const authenticate = mcpIntrospection({
+    issuer, resource, endpoint, clientId: 'resource', clientSecret: 'example',
+    fetch: async () => new Response(null, { status: 503 }),
+  });
+  await assert.rejects(authenticate('Bearer opaque-token'), { status: 503 });
+});
