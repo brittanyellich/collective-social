@@ -1,9 +1,10 @@
+import { mcpIntrospection } from './mcp-introspection.mjs';
 import { RequestError } from './state.mjs';
 
 // Private service-binding handler for the MCP-first slice. authenticate()
 // validates live credentials against deployment-pinned OAuth settings and
 // returns the person's DID and granted scopes on each call.
-export function mcpDirectoryBinding({ directory, authenticate }) {
+export function mcpDirectoryBinding({ directory, oauth, authenticate = mcpIntrospection(oauth) }) {
   return {
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== '/collective'
