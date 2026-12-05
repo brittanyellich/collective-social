@@ -1,14 +1,14 @@
 import { bookReference, reading } from './bookhive.mjs';
+import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 const internal = 'org.atgrp.internal';
-const didPattern = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 
 // Construct this reader after verifying the caller and Group Host. query()
 // obtains request-specific service auth for the pinned host and exact method.
 // library() resolves a DID to a vetted PDS and returns its public BookHive data.
 export function atmosphereReader({ actor, query, library }) {
-  if (!didPattern.test(actor)) throw new Error('Expected an authenticated member DID');
+  if (!groupDid.test(actor)) throw new Error('Expected an authenticated member DID');
 
   async function pages(method, args, key) {
     const values = [];
@@ -27,7 +27,7 @@ export function atmosphereReader({ actor, query, library }) {
   }
 
   async function requireMember(group) {
-    if (!didPattern.test(group)) throw new RequestError(404, 'Group unavailable');
+    if (!groupDid.test(group)) throw new RequestError(404, 'Group unavailable');
     const result = await memberships();
     if (!result.values.some((item) => item.did === group)) {
       throw new RequestError(404, 'Group unavailable');
@@ -43,7 +43,7 @@ export function atmosphereReader({ actor, query, library }) {
       let incomplete = truncated;
       for (let index = 0; index < values.length; index += 8) {
         const batch = await Promise.allSettled(values.slice(index, index + 8).map(async ({ actor: account }) => {
-          if (!didPattern.test(account.did)) return [];
+          if (!groupDid.test(account.did)) return [];
           const result = await (await library(account.did)).shelves();
           incomplete ||= result.truncated;
           return result.statuses.filter((record) => record.value.status === reading

@@ -46,3 +46,14 @@ The preview uses a fictional directory and tests joining locally. Hosted
 discovery and joins require the Collective issuer, trusted service binding and
 an actual opt-in directory. The [Atmosphere Groups join spec](https://atmospheregroups.org/spec/lexicons/org-atgrp-requestJoin/)
 defines joining a known group DID.
+
+The MCP-first directory binding is implemented in
+`src/mcp-directory-binding.mjs`. Mount it as a private service binding with
+a deployment-pinned live `authenticate` function and the
+`src/group-directory.mjs` adapter. The adapter uses operator-approved group
+DIDs and their verified host origin and service-auth audience. A dedicated
+non-member directory identity reads the group's public declaration and
+profile. The join call uses the real person's credential and confirms the
+result with a fresh Group Host membership read. This binding implements
+viewer, discovery and join; the other operations in the table still require
+their hosted adapter.

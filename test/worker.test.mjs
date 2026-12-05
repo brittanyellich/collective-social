@@ -179,3 +179,35 @@ test('hosted MCP challenges on the canonical origin and checks adapter authoriza
   allowed = false;
   await assert.rejects(client.listTools(), /Authorization required/);
 });
+
+test('directory-only binding publishes working tools and forwards trusted join consent', async (t) => {
+  const { mcpDirectoryBinding } = await import('../src/mcp-directory-binding.mjs');
+  const base = 'https://collective.test';
+  const actor = 'did:plc:reader';
+  const group = 'did:plc:group';
+  const grant = { actor, subjectType: 'person', scopes: ['collective:mcp', 'collective:groups:join'] };
+  const binding = mcpDirectoryBinding({
+    authenticate: (header) => header === 'Bearer fixture' ? grant : undefined,
+    directory: {
+      discoverGroups: () => ({ groups: [{ id: group, joinPolicy: 'open' }] }),
+      joinGroup: (consent, did, confirm) => {
+        assert.deepEqual(consent, grant);
+        assert.equal(did, group);
+        assert.equal(confirm, true);
+        return { status: 'admitted', group };
+      },
+    },
+  });
+  const env = { MCP_ORIGIN: base, MCP_ISSUER: 'https://issuer.test',
+    GROUPS: { fetch: (url, init) => binding.fetch(new Request(url, init)) } };
+  const client = new Client({ name: 'directory-binding-test', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), {
+    fetch: (url, init) => worker.fetch(new Request(url, init), env),
+    requestInit: { headers: { authorization: 'Bearer fixture' } },
+  }));
+  assert.deepEqual((await client.listTools()).tools.map(({ name }) => name),
+    ['collective_discover_groups', 'collective_join_group']);
+  const result = await client.callTool({ name: 'collective_join_group', arguments: { group, confirm: true } });
+  assert.deepEqual(result.structuredContent, { status: 'admitted', group });
+});
