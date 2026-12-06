@@ -15,6 +15,14 @@ function permission(audience, method) {
   return `rpc:${method}?${new URLSearchParams({ aud: audience })}`;
 }
 
+export function hasGroupPermission(scopes, audience, method) {
+  return scopes?.some((scope) => {
+    const [name, query] = scope.split('?');
+    const params = new URLSearchParams(query);
+    return name === `rpc:${method}` && params.size === 1 && params.get('aud') === audience;
+  }) ?? false;
+}
+
 export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false } = {}) {
   const scopes = ['atproto'];
   for (const audience of new Set(audiences)) {
@@ -39,14 +47,14 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences }) {
       throw new RequestError(403, 'Group Host credential not allowed');
     }
 
-    const session = await oauthClient.restore(actor);
+    const session = oauthClient.restoreFor
+      ? await oauthClient.restoreFor(actor, { audience, method })
+      : await oauthClient.restore(actor);
     if (!session || session.did !== actor) throw new RequestError(403, 'Connect your AT Protocol account first');
     const info = await session.getTokenInfo();
-    if (info.sub !== actor || !info.scope?.split(' ').some((scope) => {
-      const [name, query] = scope.split('?');
-      const params = new URLSearchParams(query);
-      return name === `rpc:${method}` && params.size === 1 && params.get('aud') === audience;
-    })) throw new RequestError(403, 'Group Host permission missing');
+    if (info.sub !== actor || !hasGroupPermission(info.scope?.split(' '), audience, method)) {
+      throw new RequestError(403, 'Group Host permission missing');
+    }
 
     const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(Math.floor(Date.now() / 1000) + 30) });
     const response = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${params}`, {

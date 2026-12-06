@@ -1,0 +1,51 @@
+import { hasGroupPermission } from './pds-service-auth.mjs';
+
+const prefix = 'rpc:org.atgrp.';
+const join = prefix + 'requestJoin?';
+const reads = prefix + 'internal.getActorGroups?';
+
+export function sessionPartition(scope) {
+  if (!scope) return null;
+  if (scope === 'atproto') return 'identity-only';
+  const scopes = scope.split(' ');
+  const hasJoin = scopes.some((permission) => permission.startsWith(join));
+  const hasMemberships = scopes.some((permission) => permission.startsWith(reads));
+  if (hasJoin && hasMemberships) return 'join-and-memberships';
+  if (hasJoin) return 'join';
+  if (hasMemberships) return 'memberships';
+  return null;
+}
+
+export function scopedPdsSessions({ clientFor, jwks }) {
+  async function* available(actor, partitions) {
+    for (const partition of partitions) {
+      try {
+        const session = await clientFor(partition).restore(actor);
+        if (session?.did !== actor) continue;
+        const info = await session.getTokenInfo();
+        if (info.sub === actor) yield { session, permissions: info.scope.split(' ') };
+      } catch {
+        // Another scoped login can still supply the requested permission.
+      }
+    }
+  }
+
+  return {
+    jwks,
+    async restoreFor(actor, { audience, method }) {
+      const partition = sessionPartition(`rpc:${method}?`);
+      const options = partition ? [partition, 'join-and-memberships', null] : [null, 'join', 'join-and-memberships'];
+      for await (const { session, permissions } of available(actor, options)) {
+        if (hasGroupPermission(permissions, audience, method)) return session;
+      }
+    },
+    async hasPermissions(actor, required) {
+      const missing = new Set(required);
+      for await (const { permissions } of available(actor, [null, 'join', 'memberships', 'join-and-memberships'])) {
+        for (const scope of permissions) missing.delete(scope);
+        if (!missing.size) return true;
+      }
+      return false;
+    },
+  };
+}

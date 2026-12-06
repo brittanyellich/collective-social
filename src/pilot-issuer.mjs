@@ -1,5 +1,6 @@
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
+import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
 import { openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, membershipScope } from './group-directory.mjs';
@@ -29,8 +30,6 @@ export async function createPilotIssuer(config) {
   try {
     grants = openIssuerGrants({ filename: config.filename, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
-    const sessions = store('mcp-pds-session');
-    const signInSessions = store('mcp-pds-session', 'identity-only');
     const clientMetadata = {
       client_id: clientId, application_type: 'web', client_name: 'Collective Social MCP',
       redirect_uris: [callbackUrl], grant_types: ['authorization_code', 'refresh_token'],
@@ -51,16 +50,21 @@ export async function createPilotIssuer(config) {
         if (locks.get(key) === released) locks.delete(key);
       }
     }
-    const clientFor = ({ actor, attempt, scope }) => {
-      // The SDK replaces any old session for a DID in this store. Keep
-      // identity-only sign-in from replacing a previously authorized grant.
-      const sessionStore = scope === 'atproto' ? signInSessions : sessions;
+    const makeClient = ({ actor, attempt, partition }) => {
+      const sessionStore = store('mcp-pds-session', partition);
       return new NodeOAuthClient({
         clientMetadata, keyset, requestLock, stateStore: store('mcp-pds-state', attempt),
         sessionStore: actor ? subjectSessionStore(sessionStore, actor) : sessionStore,
       });
     };
-    const pdsOAuthClient = clientFor({ attempt: 'service' });
+    const clientFor = ({ actor, attempt, scope }) => makeClient({ actor, attempt, partition: sessionPartition(scope) });
+    const lookupClients = new Map();
+    for (const partition of [null, 'join', 'memberships', 'join-and-memberships']) {
+      lookupClients.set(partition, makeClient({ attempt: 'service', partition }));
+    }
+    const pdsOAuthClient = scopedPdsSessions({
+      clientFor: partition => lookupClients.get(partition), jwks: lookupClients.get(null).jwks,
+    });
     const bridge = mcpIssuerBridge({
       callbackUrl, audiences: config.audiences, pending: store('mcp-pds-consent'),
       completed: store('mcp-pds-completed'), clientFor, interactionPath,
