@@ -29,10 +29,18 @@ const groupBinding = mcpDirectoryBinding({
   },
 });
 
+// Browsers apply form-action to redirects as well as the form submission.
+const loopbackCallbacks = config.clients.flatMap(client => client.redirect_uris ?? [])
+  .map(uri => new URL(uri))
+  .filter(uri => uri.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(uri.hostname))
+  .map(uri => uri.origin);
+const formActions = ["'self'", 'https:', ...new Set(loopbackCallbacks)].join(' ');
+
 function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
   res.writeHead(status, { 'content-type': contentType, 'cache-control': 'no-store',
-    'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    'referrer-policy': 'no-referrer' });
+    'content-security-policy': `default-src 'none'; form-action ${formActions}; frame-ancestors 'none'; base-uri 'none'`,
+    // Keep the Origin on issuer form posts without sending a referrer to the PDS.
+    'referrer-policy': contentType.startsWith('text/html') ? 'same-origin' : 'no-referrer' });
   res.end(body);
 }
 
