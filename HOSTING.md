@@ -251,6 +251,26 @@ this join directory and can still appear in the member's own list.
 `org.atgrp.requestJoin` uses service auth from the person. A pending
 response is a join request, and admission still needs live membership readback.
 
+#### Initialize a throwaway preview issuer
+
+Once the two HTTPS origins, test account and group are approved, prepare a
+local inputs JSON with `issuer`, `worker`, absolute `filename` for SQLite,
+`directoryActor`, `clientCallback`, and `listings`. Key `listings` by each
+group DID and set each value's verified `origin` and service `audience`.
+The callback is the registered MCP client's callback. It is separate from
+the issuer's AT Protocol callback at `/atproto/callback`.
+
+```sh
+node scripts/init-mcp-preview.mjs approved-inputs.json /private/path/issuer.json
+```
+
+The script writes a new mode-0600 issuer configuration with signing keys,
+encryption and service secrets, and one public PKCE client named
+`collective-mcp-pilot`. It refuses to overwrite an existing file. Keep the
+output outside the repository and use it for issuer startup. Store the
+matching `groupsServiceKey` as the Worker secret `GROUPS_SERVICE_KEY`.
+The setup command does not start a tunnel, contact a PDS, or deploy a Worker.
+
 ### Public declaration index
 
 Enable `publicGroupIndex: true` in the issuer JSON to add network candidates.
