@@ -130,3 +130,34 @@ AT Protocol account and grant access to an opted-in test group. Complete
 the join in a fresh MCP client, confirm membership, then revoke the grant
 and retry. That walkthrough needs the preview HTTPS origin, its OAuth
 issuer, and the test group's verified host and DID.
+
+The issuer can use `mcpIssuerBridge` to keep its interaction cookie on the
+issuer's interaction route. Set `completed` to the encrypted
+`mcp-pds-completed` store, and `interactionPath` to the issuer's same-origin
+interaction route builder. After the person confirms MCP join access in
+the issuer's authenticated interaction, pass its server-loaded UID and
+account DID to `begin`. Mount `callback` at the registered AT Protocol
+redirect URI. The callback creates a short-lived completion receipt and
+redirects to the issuer interaction. There, re-load the interaction from the
+issuer's own cookie and call `resume` with that trusted UID and DID.
+Only issue the MCP join scope after `resume` succeeds. A discovery-only
+consent needs no member PDS grant. The issuer's ordinary CSRF controls
+still apply when a person submits its consent form.
+
+For the single-instance Node issuer pilot, `openIssuerStorage(filename)`
+backs the encrypted AT Protocol stores with SQLite. Set the filename on a
+private persistent volume and reuse the same encryption key across restarts.
+Open it when the issuer starts and close it during shutdown. A callback
+receipt is consumed with an atomic delete. The OAuth SDK still owns the
+session refresh lock. Keep the website and MCP resource on the Cloudflare
+Worker. This storage is for the issuer's AT Protocol session and callback
+data. The issuer also needs its own persistent OAuth token and grant adapter.
+
+For the Node pilot using `oidc-provider`, open `openIssuerGrants({ filename,
+secret, issuer })` and pass its `Adapter` class to the provider configuration.
+Keep the database on the private persistent volume. Use a stable issuer URL
+and deployment-managed encryption secret across restarts, plus separately
+managed signing and cookie keys. Run `prune()` periodically and close the
+database on shutdown. This adapter encrypts provider payloads, hashes lookup
+keys, and removes tokens for the revoked grant. Issue browser and MCP grants
+separately so revoking one does not revoke the other.
