@@ -15,7 +15,7 @@ export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 // Listings are operator-approved DIDs mapped to previously verified hosts.
 // credential() mints method-specific service auth for that host. Its directory
 // identity is a person with no standing in the listed groups.
-export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, credential, fetch = globalThis.fetch }) {
+export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, readPublicMeta, credential, fetch = globalThis.fetch }) {
   async function xrpc(host, method, params, actor, body) {
     const url = new URL(`/xrpc/${method}`, host.origin);
     url.search = new URLSearchParams(params);
@@ -45,9 +45,17 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
     if (!host) return;
     const record = await xrpc(host, 'com.atproto.repo.getRecord', { repo: did, collection: declaration, rkey: 'self' });
     if (record?.uri !== `at://${did}/${declaration}/self` || record.value?.$type !== declaration) return;
-    const { group } = await xrpc(host, getGroup, { group: did }, directoryActor) ?? {};
-    if (group?.did !== did || group.deactivated || !['open', 'approval'].includes(group.joinPolicy)
-      || group.viewer?.member !== false || group.viewer.roles?.length !== 0) return;
+    let group;
+    if (readPublicMeta) {
+      group = await readPublicMeta(host, did);
+    } else if (directoryActor) {
+      const response = await xrpc(host, getGroup, { group: did }, directoryActor);
+      const view = response?.group;
+      if (view?.did === did && !view.deactivated && view.viewer?.member === false && view.viewer.roles?.length === 0) {
+        group = view;
+      }
+    }
+    if (!group || !['open', 'approval'].includes(group.joinPolicy)) return;
     return { host, summary: { id: did, name: group.displayName || group.handle,
       handle: group.handle, joinPolicy: group.joinPolicy } };
   }

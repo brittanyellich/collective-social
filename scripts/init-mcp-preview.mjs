@@ -26,7 +26,6 @@ function prepare(input) {
   if (typeof input.filename !== 'string' || !isAbsolute(input.filename)) {
     throw new Error('Use an absolute SQLite path on private storage');
   }
-  if (!groupDid.test(input.directoryActor ?? '')) throw new Error('Expected the separate directory account DID');
   const entries = Object.entries(input.listings ?? {});
   if (!entries.length || entries.some(([did]) => !groupDid.test(did))) throw new Error('Expected opted-in group DIDs');
   for (const [, host] of entries) origin(host.origin);
@@ -51,7 +50,7 @@ function prepare(input) {
     issuerJwks: { keys: [jwk('rsa', { modulusLength: 2048 }, 'collective-issuer', 'RS256')] },
     pdsKeyset: [jwk('ec', { namedCurve: 'P-256' }, 'collective-atproto', 'ES256')],
     audiences,
-    groups: { directoryActor: input.directoryActor, listings: input.listings },
+    groups: { listings: input.listings },
     publicGroupIndex: true,
     clients: [{ client_id: 'collective-mcp-pilot', redirect_uris: [clientCallback],
       token_endpoint_auth_method: 'none', grant_types: ['authorization_code'], response_types: ['code'] }],

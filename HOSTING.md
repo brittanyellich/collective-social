@@ -51,11 +51,10 @@ The MCP-first directory binding is implemented in
 `src/mcp-directory-binding.mjs`. Mount it as a private service binding with
 a deployment-pinned live `authenticate` function and the
 `src/group-directory.mjs` adapter. The adapter uses operator-approved group
-DIDs and their verified host origin and service-auth audience. A dedicated
-non-member directory identity reads the group's public declaration and
-profile. The join call uses the real person's credential and confirms the
+DIDs and their verified host origin and service-auth audience. The Node issuer verifies the public declaration and reads the public meta
+Space without a person's credentials. The join call uses the real person's credential and confirms the
 result with a fresh Group Host membership read. This binding implements
-viewer, discovery and join; the other operations in the table still require
+viewer, discovery, memberships and join; the other operations in the table still require
 their hosted adapter.
 
 The directory binding accepts `oauth: { issuer, resource, endpoint, clientId,
@@ -83,13 +82,12 @@ storage, plus the member-authorized PDS credential provider for production.
 
 ### PDS authorization for MCP
 
-Pass `groups: { listings, directoryActor }` and `pdsOAuthClient` to the
+Pass `groups: { listings, readPublicMeta }` and `pdsOAuthClient` to the
 directory binding to use member-authorized service credentials. Each listing
 has a verified Group Host origin and an audience of the form
-`did:…#atproto_group`. Use the same exact service audience when configuring
+`did:…#atgrp` for Grain. Confirm the exact service fragment on each host. Use the same exact service audience when configuring
 the AT Protocol OAuth metadata and requesting scopes with `groupPdsScopes`.
-The directory account needs the profile scope only. It cannot mint a join
-credential. A member grant must include the exact method and audience.
+A member grant must include the exact method and audience.
 The credential provider calls the member's verified PDS through the SDK's
 DPoP session and sends only a short-lived service JWT onward to Group Host.
 
@@ -175,10 +173,8 @@ in base64), `cookieKeys`, `issuerJwks` (private issuer signing JWKS),
 `pdsKeyset` (separate private ES256 AT Protocol client JWKs), `clients`
 (registered MCP OAuth clients), and `introspection` (the Worker verifier's
 OAuth client ID and secret). Configure `audiences` and `groups.listings` with
-approved Group Host origins and service audiences. Set
-`groups.directoryActor` to the separate directory account DID. Its owner
-signs in through the issuer once with a discovery-only request to authorize
-the profile read scope. Set a high-entropy `groupsServiceKey`.
+approved Group Host origins and service audiences. Set a high-entropy
+`groupsServiceKey`.
 
 On the Worker, set `MCP_ORIGIN` and `MCP_ISSUER` to the exact public
 origins. For a Node pilot, `GROUPS_ORIGIN` is the HTTPS issuer origin and
@@ -237,13 +233,14 @@ A declaration identifies the group. The profile and join policy come from
 The pilot uses a configured list of candidates and verifies their declaration
 at the Group Host. It can later consume an index of those public declarations.
 
-The reference Group Host beta exposes the meta records through
-`org.atgrp.internal.getGroup`. Collective uses it with a non-member directory
-identity and requires the returned profile and policy to be readable to that
-identity. This internal method and `getActorGroups` are host adapters.
-A host implementing the public spec may expose different methods for these
-reads. Key the group by DID so a handle change or migration does not change
-its Collective identity.
+On compatible hosts, the issuer uses `com.atproto.space.authorizeSpaceSync`
+without a delegation token and reads the meta records with a signed,
+short-lived Space credential. Private meta Spaces cannot issue this public
+credential. Older custom bindings may use the beta
+`org.atgrp.internal.getGroup` projection with a non-member directory identity.
+Memberships and admission readback still use host adapters. Key the group
+by DID so a handle change or migration does not change its Collective identity.
+[Space sync guide](https://atproto.com/guides/space-sync)
 
 Collective lists publicly declared groups that allow open joins or approval
 requests. It shows the host's current policy. Invite-only groups stay out of
@@ -255,7 +252,7 @@ response is a join request, and admission still needs live membership readback.
 
 Once the two HTTPS origins, test account and group are approved, prepare a
 local inputs JSON with `issuer`, `worker`, absolute `filename` for SQLite,
-`directoryActor`, `clientCallback`, and `listings`. Key `listings` by each
+`clientCallback`, and `listings`. Key `listings` by each
 group DID and set each value's verified `origin` and service `audience`.
 The callback is the registered MCP client's callback. It is separate from
 the issuer's AT Protocol callback at `/atproto/callback`.
