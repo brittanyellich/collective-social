@@ -74,7 +74,7 @@ async function interaction(req, res, url) {
     const resumed = req.method === 'GET' && await bridge.resume({ uid: details.uid, accountId });
     if (req.method === 'GET' && !resumed) {
       const actions = ['list public groups'];
-      if (wantsJoin) actions.push('join open groups');
+      if (wantsJoin) actions.push('join open groups or request admission');
       if (wantsMemberships) actions.push('list my memberships');
       const action = 'Allow Collective to ' + actions.join(', ');
       return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
