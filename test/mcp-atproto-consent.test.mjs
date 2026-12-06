@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mcpAtprotoConsent } from '../src/mcp-atproto-consent.mjs';
+import { mcpIssuerBridge } from '../src/mcp-issuer-bridge.mjs';
 import { oauthStore, subjectSessionStore } from '../src/oauth-store.mjs';
 
 test('the AT Protocol callback completes the original MCP consent once', async () => {
@@ -15,9 +15,10 @@ test('the AT Protocol callback completes the original MCP consent once', async (
   const pending = oauthStore({ ...config, kind: 'mcp-pds-consent' });
   const sessions = oauthStore({ ...config, kind: 'mcp-pds-session' });
   let scope;
-  let finishes = 0;
-  const consent = mcpAtprotoConsent({
+  const consent = mcpIssuerBridge({
     callbackUrl, audiences: ['did:web:host.test#atproto_group'], pending,
+    completed: oauthStore({ ...config, kind: 'mcp-pds-completed' }),
+    interactionPath: (uid) => '/resume/' + uid,
     clientFor: ({ actor: expected, attempt }) => ({
       authorize: async (did, options) => {
         assert.equal(did, actor);
@@ -32,13 +33,10 @@ test('the AT Protocol callback completes the original MCP consent once', async (
         return { state: attempt, session: { did: actor, getTokenInfo: async () => ({ sub: actor, scope }) } };
       },
     }),
-    finish: async (result) => {
-      assert.deepEqual(result, { interaction: 'pending-mcp', actor });
-      finishes += 1;
-      return '/resume/pending-mcp';
-    },
   });
-  const begun = await consent.begin({ actor, interaction: 'pending-mcp' });
+  const interaction = { uid: 'pending-mcp', accountId: actor };
+  assert.equal(await consent.resume(interaction), false);
+  const begun = await consent.begin(interaction);
   assert.equal(begun.headers.get('location'), 'https://pds.test/authorize');
   const cookie = begun.headers.get('set-cookie').split(';')[0];
   const returned = callbackUrl + '?code=fixture&state=sdk-state';
@@ -48,6 +46,8 @@ test('the AT Protocol callback completes the original MCP consent once', async (
   assert.equal(result.headers.get('location'), 'https://issuer.test/resume/pending-mcp');
   assert.match(result.headers.get('set-cookie'), /Max-Age=0/);
   assert.equal((await consent.callback(request())).status, 400);
-  assert.equal(finishes, 1);
+  assert.equal(await consent.resume({ ...interaction, uid: 'other-mcp' }), false);
+  assert.equal(await consent.resume(interaction), true);
+  assert.equal(await consent.resume(interaction), false);
   assert.deepEqual(await sessions.get(actor), { refresh: 'fixture' });
 });

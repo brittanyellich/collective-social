@@ -130,3 +130,16 @@ AT Protocol account and grant access to an opted-in test group. Complete
 the join in a fresh MCP client, confirm membership, then revoke the grant
 and retry. That walkthrough needs the preview HTTPS origin, its OAuth
 issuer, and the test group's verified host and DID.
+
+The issuer can use `mcpIssuerBridge` to keep its interaction cookie on the
+issuer's interaction route. Set `completed` to the encrypted
+`mcp-pds-completed` store, and `interactionPath` to the issuer's same-origin
+interaction route builder. After the person confirms MCP join access in
+the issuer's authenticated interaction, pass its server-loaded UID and
+account DID to `begin`. Mount `callback` at the registered AT Protocol
+redirect URI. The callback creates a short-lived completion receipt and
+redirects to the issuer interaction. There, re-load the interaction from the
+issuer's own cookie and call `resume` with that trusted UID and DID.
+Only issue the MCP join scope after `resume` succeeds. A discovery-only
+consent needs no member PDS grant. The issuer's ordinary CSRF controls
+still apply when a person submits its consent form.
