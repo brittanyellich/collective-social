@@ -45,7 +45,10 @@ export function demoService(env, actor) {
   return {
     viewer: () => ({ id: actor.id, name: actor.name }),
     groups: async () => [...await memberships()].map((id) => groups[id]),
-    discoverGroups: () => ({ groups: [{ id: 'paperback', name: groups.paperback.name, joinPolicy: 'open' }] }),
+    discoverGroups: ({ query = '' } = {}) => {
+      const item = { id: 'paperback', name: groups.paperback.name, joinPolicy: 'open' };
+      return { groups: [item].filter(group => [group.id, group.name].some(value => value.toLowerCase().includes(query.toLowerCase()))) };
+    },
     async joinGroup(id) {
       if (id !== 'paperback') throw new RequestError(404, 'Group unavailable');
       await storage('put', `membership/${actor.id}/${id}`, { group: id });

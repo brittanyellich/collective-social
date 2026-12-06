@@ -231,3 +231,22 @@ requests. It shows the host's current policy. Invite-only groups stay out of
 this join directory and can still appear in the member's own list.
 `org.atgrp.requestJoin` uses service auth from the person. A pending
 response is a join request, and admission still needs live membership readback.
+
+### Public declaration index
+
+Enable `publicGroupIndex: true` in the issuer JSON to add network candidates.
+The issuer seeds SQLite from [Microcosm UFOs record samples](https://ufos-api.microcosm.blue/)
+and follows the [Jetstream v2 live feed](https://bsky.network/docs/jetstream/)
+for `org.atgrp.declaration/self` creates, updates and deletes. It persists the
+replay cursor with updates. Seed samples do not override stream deletions.
+Jetstream's live replay has a bounded lookback. If a saved cursor outlives the
+lookback, restore coverage with a historical backfill before cutting over to
+a fresh live cursor. UFOs samples alone are only a partial bootstrap.
+
+`collective_discover_groups` accepts a name, handle or DID in `query`. Follow
+`cursor` through the candidate pages, even when a page has no match.
+[Slingshot](https://slingshot.microcosm.blue/) resolves indexed DIDs to their
+current host for the pilot. The directory follows only configured host
+origins, then checks the declaration and public meta policy on the host.
+Only groups accepting a join or approval request show up. This index handles
+public declarations and never ingests private memberships or club data.

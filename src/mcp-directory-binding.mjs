@@ -32,7 +32,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, 
           case 'groups':
             return Response.json(await adapter.memberships(grant));
           case 'discoverGroups':
-            return Response.json(await adapter.discoverGroups());
+            return Response.json(await adapter.discoverGroups(...args));
           case 'joinGroup':
             return Response.json(await adapter.joinGroup(grant, ...args));
           default:
