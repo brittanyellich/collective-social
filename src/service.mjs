@@ -124,8 +124,11 @@ export async function liveService(env, request, channel, resource) {
     const body = JSON.stringify({ operation, args });
     const response = env.GROUPS
       ? await env.GROUPS.fetch('https://groups.internal/collective', { method: 'POST', headers, body })
-      : await fetch(new URL('/collective', remote), { method: 'POST', body, redirect: 'error',
+      : await fetch(new URL('/collective', remote), { method: 'POST', body, redirect: 'manual',
         headers: { ...Object.fromEntries(headers), 'x-collective-service-key': env.GROUPS_SERVICE_KEY } });
+    if (response.status >= 300 && response.status < 400) {
+      throw new RequestError(502, 'Group service request unavailable');
+    }
     if (!response.ok) throw new RequestError(response.status, 'Group service request unavailable');
     return response.json();
   }
