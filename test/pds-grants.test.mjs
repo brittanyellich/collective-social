@@ -81,3 +81,21 @@ test('PDS credentials are limited to the signed-in person, exact host and method
   status = 401;
   await assert.rejects(credential(input), { status: 403 });
 });
+
+test('separate MCP consents keep join and membership PDS grants usable', async () => {
+  const { scopedPdsSessions, sessionPartition } = await import('../src/issuer-pds-sessions.mjs');
+  const membershipsMethod = 'org.atgrp.internal.getActorGroups';
+  const join = groupPdsScopes([audience]);
+  const memberships = groupPdsScopes([audience], { joinAccess: false, memberships: true });
+  const combined = groupPdsScopes([audience], { memberships: true });
+  const session = (scope) => ({ did: actor, getTokenInfo: async () => ({ sub: actor, scope }) });
+  const rows = new Map([[sessionPartition(join), session(join)], [sessionPartition(memberships), session(memberships)]]);
+  assert.deepEqual([...rows.keys()], ['join', 'memberships']);
+  const client = scopedPdsSessions({ clientFor: (partition) => ({ restore: async () => rows.get(partition) }) });
+  assert.equal(await client.restoreFor(actor, { audience, method }), rows.get('join'));
+  assert.equal(await client.restoreFor(actor, { audience, method: membershipsMethod }), rows.get('memberships'));
+  assert.equal(await client.hasPermissions(actor, combined.split(' ')), true);
+  rows.delete('join');
+  assert.equal(await client.restoreFor(actor, { audience, method }), undefined);
+  assert.equal(await client.restoreFor(actor, { audience, method: membershipsMethod }), rows.get('memberships'));
+});
