@@ -107,3 +107,26 @@ and callback, secret and storage provisioning, and grant revocation at the
 upstream PDS still require the hosted pilot. Local verification used real
 Group Host and PDS service auth with disposable account-session fixtures for
 the AT Protocol side.
+
+### Connect the issuer callback
+
+Mount `mcpAtprotoConsent().callback` at the AT Protocol client metadata's
+exact HTTPS callback. In the issuer's consent handler, call `begin` with
+the verified person DID and the server-owned MCP interaction ID. Serve the
+response from the same origin as the callback. Use the encrypted
+`mcp-pds-consent` store for `pending`, with transactional storage for
+single-use callback consumption.
+
+In `clientFor({ actor, attempt })`, construct the AT Protocol OAuth SDK
+with an encrypted `mcp-pds-state` store partitioned by `attempt` and wrap
+the shared MCP session store with `subjectSessionStore(store, actor)`.
+Keep using the SDK's request lock. The SDK handles PKCE, DPoP, exchange,
+and refresh. Implement `finish` in the issuer to resume the original
+pending interaction for that DID and return its same-origin resume path.
+The issuer still owns MCP grant issuance and revocation.
+
+For the first hosted walkthrough, the operator can sign in with a real
+AT Protocol account and grant access to an opted-in test group. Complete
+the join in a fresh MCP client, confirm membership, then revoke the grant
+and retry. That walkthrough needs the preview HTTPS origin, its OAuth
+issuer, and the test group's verified host and DID.
