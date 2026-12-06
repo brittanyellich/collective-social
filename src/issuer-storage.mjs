@@ -5,7 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 
 // A single issuer process owns this database. Use a private persistent
 // volume. The SQLite file contains ciphertext produced by oauthStore.
-export function openIssuerStorage(filename) {
+export function openPrivateIssuerDb(filename) {
   if (typeof filename !== 'string' || !filename || filename === ':memory:') {
     throw new TypeError('Expected a persistent issuer database path');
   }
@@ -18,7 +18,11 @@ export function openIssuerStorage(filename) {
     closeSync(fd);
   }
 
-  const db = new DatabaseSync(path);
+  return new DatabaseSync(path);
+}
+
+export function openIssuerStorage(filename) {
+  const db = openPrivateIssuerDb(filename);
   try {
     db.exec(`
       PRAGMA busy_timeout = 5000;

@@ -152,3 +152,12 @@ receipt is consumed with an atomic delete. The OAuth SDK still owns the
 session refresh lock. Keep the website and MCP resource on the Cloudflare
 Worker. This storage is for the issuer's AT Protocol session and callback
 data. The issuer also needs its own persistent OAuth token and grant adapter.
+
+For the Node pilot using `oidc-provider`, open `openIssuerGrants({ filename,
+secret, issuer })` and pass its `Adapter` class to the provider configuration.
+Keep the database on the private persistent volume. Use a stable issuer URL
+and deployment-managed encryption secret across restarts, plus separately
+managed signing and cookie keys. Run `prune()` periodically and close the
+database on shutdown. This adapter encrypts provider payloads, hashes lookup
+keys, and removes tokens for the revoked grant. Issue browser and MCP grants
+separately so revoking one does not revoke the other.
