@@ -143,3 +143,12 @@ issuer's own cookie and call `resume` with that trusted UID and DID.
 Only issue the MCP join scope after `resume` succeeds. A discovery-only
 consent needs no member PDS grant. The issuer's ordinary CSRF controls
 still apply when a person submits its consent form.
+
+For the single-instance Node issuer pilot, `openIssuerStorage(filename)`
+backs the encrypted AT Protocol stores with SQLite. Set the filename on a
+private persistent volume and reuse the same encryption key across restarts.
+Open it when the issuer starts and close it during shutdown. A callback
+receipt is consumed with an atomic delete. The OAuth SDK still owns the
+session refresh lock. Keep the website and MCP resource on the Cloudflare
+Worker. This storage is for the issuer's AT Protocol session and callback
+data. The issuer also needs its own persistent OAuth token and grant adapter.

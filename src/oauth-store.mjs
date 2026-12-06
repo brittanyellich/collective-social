@@ -33,7 +33,7 @@ export function oauthStore({ storage, secret, clientId, kind, partition = null, 
     },
     async take(id) {
       const key = storageKey(id);
-      const row = await storage.transaction(async (txn) => {
+      const row = storage.take ? await storage.take(key) : await storage.transaction(async (txn) => {
         const saved = await txn.get(key);
         if (saved) await txn.delete(key);
         return saved;
