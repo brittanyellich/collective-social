@@ -166,7 +166,7 @@ test('hosted MCP challenges on the canonical origin and checks adapter authoriza
   assert.match(challenge.headers.get('www-authenticate'), /resource_metadata="https:\/\/collective.test\//);
   assert.deepEqual(await (await fetch(metadataUrl)).json(), {
     resource, authorization_servers: [issuer], bearer_methods_supported: ['header'],
-    scopes_supported: ['collective:mcp', 'collective:groups:join'],
+    scopes_supported: ['collective:mcp', 'collective:groups:join', 'collective:groups:read'],
   });
   assert.equal((await fetch('https://alias.test/mcp')).status, 503);
   const client = new Client({ name: 'hosted-test', version: '1.0.0' });

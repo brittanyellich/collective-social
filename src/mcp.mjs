@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { groupDid } from './group-directory.mjs';
+import { groupDid, membershipScope } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
@@ -32,7 +32,10 @@ export async function mcp(request, service) {
   }
   const group = z.object({ group: key.or(z.string().max(512).regex(groupDid)) });
   const section = group.extend({ section: key });
-  tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => ({ groups: await service.groups() }));
+  tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => {
+    const result = await service.groups();
+    return Array.isArray(result) ? { groups: result } : result;
+  });
   tool('collective_discover_groups', 'List public, open-to-join Atmosphere Groups listed in Collective.', z.object({}), false, () => service.discoverGroups());
   tool('collective_join_group', 'Join a listed public group as the signed-in person. Confirm the exact group with the person first.', group.extend({ confirm: z.literal(true) }), true,
     ({ group: id, confirm }) => service.joinGroup(id, confirm));
@@ -70,7 +73,7 @@ export function mcpResource(env) {
       resource: new URL('/mcp', origin).href,
       authorization_servers: [env.MCP_ISSUER],
       bearer_methods_supported: ['header'],
-      scopes_supported: ['collective:mcp', 'collective:groups:join'],
+      scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope],
     },
   };
 }

@@ -20,17 +20,15 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
   if (callback.protocol !== 'https:' || callback.username || callback.password || callback.search || callback.hash) {
     throw new TypeError('Expected an HTTPS AT Protocol callback');
   }
-  const joinScope = groupPdsScopes(audiences);
-  const directoryScope = groupPdsScopes(audiences, { directory: true });
 
   return {
-    async begin({ actor, interaction, join = true, directory = false }) {
+    async begin({ actor, interaction, join = true, directory = false, memberships = false }) {
       if (!groupDid.test(actor) || typeof interaction !== 'string' || !interaction) {
         throw new TypeError('Expected a verified person and pending MCP interaction');
       }
       const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)),
         (byte) => byte.toString(16).padStart(2, '0')).join('');
-      const scope = directory ? directoryScope : join ? joinScope : 'atproto';
+      const scope = groupPdsScopes(audiences, { directory, joinAccess: join, memberships });
       const client = clientFor({ actor, attempt });
       const authorization = await client.authorize(actor, { scope, state: attempt, redirect_uri: callback.href });
       await pending.set(attempt, { actor, interaction, scope });

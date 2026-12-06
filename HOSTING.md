@@ -191,3 +191,13 @@ Use a separate preview origin and pre-register the client you will use for
 the first walkthrough. The pilot exposes AT Protocol client metadata and
 public signing keys under `/atproto`, the issuer's OAuth discovery and
 token endpoints, and a sign-in screen that accepts an account DID.
+
+`collective_groups` reads memberships independently of the public directory.
+A client requests `collective:groups:read` to show the tool. The issuer asks for
+`org.atgrp.internal.getActorGroups` permission for the configured hosts, and
+each host receives the authenticated member's DID as both caller and subject.
+Configure optional `groups.hosts` with verified `{ origin, audience }` entries
+to include a host even if it has no public listing. Include their audiences in
+the issuer's `audiences` setting. The tool deduplicates results by group DID
+and reports when a host fails or pagination reaches the read limit. Private
+memberships stay out of `collective_discover_groups`.

@@ -1,4 +1,4 @@
-import { groupDirectory } from './group-directory.mjs';
+import { groupDirectory, membershipScope } from './group-directory.mjs';
 import { pdsServiceAuth } from './pds-service-auth.mjs';
 import { mcpIntrospection } from './mcp-introspection.mjs';
 import { RequestError } from './state.mjs';
@@ -12,7 +12,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, 
     credential: pdsServiceAuth({
       oauthClient: pdsOAuthClient,
       directoryActor: groups.directoryActor,
-      audiences: [...groups.listings.values()].map(({ audience }) => audience),
+      audiences: [...groups.listings.values(), ...(groups.hosts ?? [])].map(({ audience }) => audience),
     }),
   });
   return {
@@ -27,7 +27,10 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, 
         const { operation, args } = await request.json();
         switch (operation) {
           case 'viewer':
-            return Response.json({ id: grant.actor, mcpTools: ['collective_discover_groups', 'collective_join_group'] });
+            return Response.json({ id: grant.actor, mcpTools: ['collective_discover_groups', 'collective_join_group',
+              ...(grant.scopes.includes(membershipScope) ? ['collective_groups'] : [])] });
+          case 'groups':
+            return Response.json(await adapter.memberships(grant));
           case 'discoverGroups':
             return Response.json(await adapter.discoverGroups());
           case 'joinGroup':
