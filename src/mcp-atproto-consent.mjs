@@ -29,7 +29,7 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
       const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)),
         (byte) => byte.toString(16).padStart(2, '0')).join('');
       const scope = groupPdsScopes(audiences, { directory, joinAccess: join, memberships });
-      const client = clientFor({ actor, attempt });
+      const client = clientFor({ actor, attempt, scope });
       const authorization = await client.authorize(actor, { scope, state: attempt, redirect_uri: callback.href });
       await pending.set(attempt, { actor, interaction, scope });
       return redirect(authorization.href, attempt);
@@ -47,7 +47,7 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
       const record = await pending.take(attempt);
       if (!record) return failed();
       try {
-        const { session, state } = await clientFor({ actor: record.actor, attempt })
+        const { session, state } = await clientFor({ actor: record.actor, attempt, scope: record.scope })
           .callback(url.searchParams, { redirect_uri: callback.href });
         if (state !== attempt || session.did !== record.actor) return failed();
         const info = await session.getTokenInfo();

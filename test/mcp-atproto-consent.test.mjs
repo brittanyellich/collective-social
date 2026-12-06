@@ -14,20 +14,22 @@ test('the AT Protocol callback completes the original MCP consent once', async (
   const config = { storage, secret: crypto.getRandomValues(new Uint8Array(32)), clientId: 'https://issuer.test/client.json' };
   const pending = oauthStore({ ...config, kind: 'mcp-pds-consent' });
   const sessions = oauthStore({ ...config, kind: 'mcp-pds-session' });
-  let scope;
+  const signIns = oauthStore({ ...config, kind: 'mcp-pds-session', partition: 'identity-only' });
+  await sessions.set(actor, { refresh: 'existing-join-grant' });
   const consent = mcpIssuerBridge({
     callbackUrl, audiences: ['did:web:host.test#atproto_group'], pending,
     completed: oauthStore({ ...config, kind: 'mcp-pds-completed' }),
     interactionPath: (uid) => '/resume/' + uid,
-    clientFor: ({ actor: expected, attempt }) => ({
+    clientFor: ({ actor: expected, attempt, scope }) => ({
       authorize: async (did, options) => {
         assert.equal(did, actor);
         assert.equal(options.redirect_uri, callbackUrl);
-        scope = options.scope;
+        assert.equal(options.scope, 'atproto');
+        assert.equal(scope, 'atproto');
         return new URL('https://pds.test/authorize');
       },
       callback: async () => {
-        const scoped = subjectSessionStore(sessions, expected);
+        const scoped = subjectSessionStore(signIns, expected);
         await assert.rejects(scoped.set('did:plc:other', { refresh: 'unrelated' }));
         await scoped.set(actor, { refresh: 'fixture' });
         return { state: attempt, session: { did: actor, getTokenInfo: async () => ({ sub: actor, scope }) } };
@@ -36,7 +38,7 @@ test('the AT Protocol callback completes the original MCP consent once', async (
   });
   const interaction = { uid: 'pending-mcp', accountId: actor };
   assert.equal(await consent.resume(interaction), false);
-  const begun = await consent.begin(interaction);
+  const begun = await consent.begin({ ...interaction, join: false });
   assert.equal(begun.headers.get('location'), 'https://pds.test/authorize');
   const cookie = begun.headers.get('set-cookie').split(';')[0];
   const returned = callbackUrl + '?code=fixture&state=sdk-state';
@@ -49,5 +51,6 @@ test('the AT Protocol callback completes the original MCP consent once', async (
   assert.equal(await consent.resume({ ...interaction, uid: 'other-mcp' }), false);
   assert.equal(await consent.resume(interaction), true);
   assert.equal(await consent.resume(interaction), false);
-  assert.deepEqual(await sessions.get(actor), { refresh: 'fixture' });
+  assert.deepEqual(await signIns.get(actor), { refresh: 'fixture' });
+  assert.deepEqual(await sessions.get(actor), { refresh: 'existing-join-grant' });
 });

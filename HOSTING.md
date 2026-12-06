@@ -269,3 +269,13 @@ current host for the pilot. The directory follows only configured host
 origins, then checks the declaration and public meta policy on the host.
 Only groups accepting a join or approval request show up. This index handles
 public declarations and never ingests private memberships or club data.
+
+The issuer keeps identity-only PDS sign-ins in a separate encrypted session
+partition. Signing in to discover public groups leaves an existing scoped PDS
+grant available for MCP joins and membership reads.
+
+The issuer also partitions upstream PDS sessions by requested join and
+membership permissions. It looks up a session for the exact method and
+audience being called. Adding membership consent can therefore leave an
+earlier join session available, and failure of one upstream session does not
+prevent using a separate session with the required grant.

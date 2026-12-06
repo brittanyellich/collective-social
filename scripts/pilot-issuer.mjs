@@ -88,10 +88,8 @@ async function interaction(req, res, url) {
     if (!resumed) await form(req);
     if (wantsJoin || wantsMemberships) {
       if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only discovers public groups');
-      let pdsScope;
-      try { pdsScope = (await (await pdsOAuthClient.restore(accountId)).getTokenInfo()).scope; } catch {}
       const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships }).split(' ');
-      if (!needed.every(scope => pdsScope?.split(' ').includes(scope))) {
+      if (!await pdsOAuthClient.hasPermissions(accountId, needed)) {
         if (resumed) return send(res, 400, 'PDS authorization did not include group join access');
         return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships }));
       }
