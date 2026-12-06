@@ -1,0 +1,60 @@
+import { groupDid } from './group-directory.mjs';
+import { RequestError } from './state.mjs';
+
+const join = 'org.atgrp.requestJoin';
+const profile = 'org.atgrp.internal.getGroup';
+const fragment = /^#[a-zA-Z0-9_-]+$/;
+
+function validAudience(audience) {
+  const index = audience.indexOf('#');
+  return index > 0 && groupDid.test(audience.slice(0, index)) && fragment.test(audience.slice(index));
+}
+
+function permission(audience, method) {
+  return `rpc:${method}?${new URLSearchParams({ aud: audience })}`;
+}
+
+export function groupPdsScopes(audiences, { directory = false } = {}) {
+  const scopes = ['atproto'];
+  for (const audience of new Set(audiences)) {
+    if (!validAudience(audience)) throw new TypeError('Expected a Group Host DID and service fragment');
+    scopes.push(permission(audience, profile));
+    if (!directory) scopes.push(permission(audience, join));
+  }
+  return scopes.join(' ');
+}
+
+// Use a dedicated AT Protocol OAuth client for MCP PDS grants. The SDK owns
+// DID resolution, DPoP, expiry and refresh. Only the resulting short-lived,
+// method-specific service JWT goes to Group Host.
+export function pdsServiceAuth({ oauthClient, directoryActor, audiences }) {
+  const allowed = new Set(audiences);
+  groupPdsScopes(allowed);
+  return async function credential({ actor, audience, method }) {
+    if (!groupDid.test(actor) || !allowed.has(audience)
+      || (method !== profile && (method !== join || actor === directoryActor))) {
+      throw new RequestError(403, 'Group Host credential not allowed');
+    }
+
+    const session = await oauthClient.restore(actor);
+    if (!session || session.did !== actor) throw new RequestError(403, 'Connect your AT Protocol account first');
+    const info = await session.getTokenInfo();
+    if (info.sub !== actor || !info.scope?.split(' ').some((scope) => {
+      const [name, query] = scope.split('?');
+      const params = new URLSearchParams(query);
+      return name === `rpc:${method}` && params.size === 1 && params.get('aud') === audience;
+    })) throw new RequestError(403, 'Group Host permission missing');
+
+    const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(Math.floor(Date.now() / 1000) + 30) });
+    const response = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${params}`, {
+      method: 'GET', redirect: 'error',
+    });
+    if (!response.ok) throw new RequestError(response.status === 401 || response.status === 403 ? 403 : 502,
+      'PDS service authorization unavailable');
+    const { token } = await response.json();
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+      throw new RequestError(502, 'PDS returned an invalid service credential');
+    }
+    return token;
+  };
+}

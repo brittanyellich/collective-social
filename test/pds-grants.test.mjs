@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { oauthStore } from '../src/oauth-store.mjs';
+import { groupPdsScopes, pdsServiceAuth } from '../src/pds-service-auth.mjs';
+
+const clientId = 'https://collective.test/oauth/mcp-client.json';
+const actor = 'did:plc:reader';
+const directoryActor = 'did:plc:directory';
+const audience = 'did:web:host.test#atproto_group';
+const method = 'org.atgrp.requestJoin';
+
+test('encrypted OAuth sessions reopen, rotate, delete and reject cross-account rows', async () => {
+  const rows = new Map();
+  const storage = { put: (key, row) => rows.set(key, row), get: (key) => rows.get(key), delete: (key) => rows.delete(key) };
+  const config = { storage, secret: crypto.getRandomValues(new Uint8Array(32)), clientId, kind: 'mcp-pds-session' };
+  await oauthStore(config).set(actor, { refresh: 'first' });
+  const [key] = rows.keys();
+  const first = rows.get(key);
+  const reopened = oauthStore(config);
+  assert.deepEqual(await reopened.get(actor), { refresh: 'first' });
+  await reopened.set(actor, { refresh: 'rotated' });
+  assert.notDeepEqual(rows.get(key).iv, first.iv);
+  assert.deepEqual(await oauthStore(config).get(actor), { refresh: 'rotated' });
+  await reopened.set(directoryActor, { refresh: 'other' });
+  const [, otherKey] = rows.keys();
+  rows.set(otherKey, rows.get(key));
+  await assert.rejects(reopened.get(directoryActor));
+  assert.equal(await oauthStore({ ...config, clientId: 'other-client' }).get(actor), undefined);
+  await reopened.del(actor);
+  assert.equal(await reopened.get(actor), undefined);
+});
+
+test('OAuth callback state expires independently of sessions', async () => {
+  const rows = new Map();
+  let now = 100;
+  const store = oauthStore({ clientId, secret: crypto.getRandomValues(new Uint8Array(32)),
+    kind: 'mcp-pds-state', now: () => now, storage: {
+      put: (key, row) => rows.set(key, row), get: (key) => rows.get(key), delete: (key) => rows.delete(key),
+    } });
+  await store.set('state', { verifier: 'fixture' });
+  assert.deepEqual(await store.get('state'), { verifier: 'fixture' });
+  now += 600_000;
+  assert.equal(await store.get('state'), undefined);
+});
+
+test('PDS credentials are limited to the signed-in person, exact host and method', async () => {
+  let scope = groupPdsScopes([audience]);
+  let subject = actor;
+  let status = 200;
+  let fetches = 0;
+  assert.match(scope, /rpc:org\.atgrp\.requestJoin\?aud=did%3Aweb%3Ahost.test%23atproto_group/);
+  assert.doesNotMatch(groupPdsScopes([audience], { directory: true }), /requestJoin/);
+  assert.throws(() => groupPdsScopes(['did:web:host.test']));
+  const oauthClient = { restore: async (did) => ({
+    did,
+    getTokenInfo: async () => ({ sub: subject, scope }),
+    async fetchHandler(path, init) {
+      fetches += 1;
+      const url = new URL(path, 'https://pds.test');
+      assert.equal(url.pathname, '/xrpc/com.atproto.server.getServiceAuth');
+      assert.equal(url.searchParams.get('aud'), audience);
+      assert.equal(url.searchParams.get('lxm'), method);
+      assert.ok(Number(url.searchParams.get('exp')) <= Math.floor(Date.now() / 1000) + 30);
+      assert.equal(init.redirect, 'error');
+      return status === 200 ? Response.json({ token: 'header.payload.signature' }) : new Response(null, { status });
+    },
+  }) };
+  const credential = pdsServiceAuth({ oauthClient, directoryActor, audiences: [audience] });
+  const input = { actor, audience, method };
+  assert.equal(await credential(input), 'header.payload.signature');
+  await assert.rejects(credential({ ...input, actor: directoryActor }), { status: 403 });
+  await assert.rejects(credential({ ...input, audience: 'did:web:other.test#atproto_group' }), { status: 403 });
+  await assert.rejects(credential({ ...input, method: 'org.atgrp.leaveGroup' }), { status: 403 });
+  subject = directoryActor;
+  await assert.rejects(credential(input), { status: 403 });
+  subject = actor;
+  scope = groupPdsScopes([audience], { directory: true });
+  await assert.rejects(credential(input), { status: 403 });
+  assert.equal(fetches, 1);
+  scope = groupPdsScopes([audience]);
+  status = 401;
+  await assert.rejects(credential(input), { status: 403 });
+});
