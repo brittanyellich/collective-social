@@ -1,6 +1,9 @@
 import { RequestError } from './state.mjs';
 
 const declaration = 'org.atgrp.declaration';
+// The reference host beta projects org.atgrp.about/self and
+// org.atgrp.config/self from the meta Space through this internal RPC.
+// Its response is a transport detail, not a discovery record.
 const getGroup = 'org.atgrp.internal.getGroup';
 const getActorGroups = 'org.atgrp.internal.getActorGroups';
 const requestJoin = 'org.atgrp.requestJoin';
@@ -42,9 +45,9 @@ export function groupDirectory({ listings, hosts = [...listings.values()], direc
     const record = await xrpc(host, 'com.atproto.repo.getRecord', { repo: did, collection: declaration, rkey: 'self' });
     if (record?.uri !== `at://${did}/${declaration}/self` || record.value?.$type !== declaration) return;
     const { group } = await xrpc(host, getGroup, { group: did }, directoryActor) ?? {};
-    if (group?.did !== did || group.deactivated || group.joinPolicy !== 'open'
+    if (group?.did !== did || group.deactivated || !['open', 'approval'].includes(group.joinPolicy)
       || group.viewer?.member !== false || group.viewer.roles?.length !== 0) return;
-    return { id: did, name: group.displayName || group.handle, handle: group.handle, joinPolicy: 'open' };
+    return { id: did, name: group.displayName || group.handle, handle: group.handle, joinPolicy: group.joinPolicy };
   }
 
   return {

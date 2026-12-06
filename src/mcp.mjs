@@ -36,8 +36,8 @@ export async function mcp(request, service) {
     const result = await service.groups();
     return Array.isArray(result) ? { groups: result } : result;
   });
-  tool('collective_discover_groups', 'List public, open-to-join Atmosphere Groups listed in Collective.', z.object({}), false, () => service.discoverGroups());
-  tool('collective_join_group', 'Join a listed public group as the signed-in person. Confirm the exact group with the person first.', group.extend({ confirm: z.literal(true) }), true,
+  tool('collective_discover_groups', 'List publicly discoverable Atmosphere Groups that accept joins or join requests.', z.object({}), false, () => service.discoverGroups());
+  tool('collective_join_group', 'Join an open public group or request approval as the signed-in person. Confirm the exact group and its join policy first.', group.extend({ confirm: z.literal(true) }), true,
     ({ group: id, confirm }) => service.joinGroup(id, confirm));
   tool('collective_group', 'Read a group, its book list, current member reading and active club.', group, false,
     (args) => service.group(args.group));

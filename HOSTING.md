@@ -31,7 +31,7 @@ These headers describe expected values and do not assert that a token is valid.
 
 `collective_discover_groups` returns directory metadata only. Start with an
 opt-in list of group DIDs and resolve each group's host and current policy.
-Only include explicitly listed groups with public metadata and an open join
+Only include explicitly listed groups with public metadata and an open or approval-based join
 policy. `collective_groups` remains the signed-in member's memberships.
 
 `collective_join_group` requires explicit confirmation of the exact group and
@@ -207,3 +207,27 @@ The Cloudflare config `wrangler.mcp-preview.jsonc` targets a separate Worker nam
 state binding and leaves demo mode disabled. Check the bundle with
 `npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying, set the exact preview origin, issuer origin and protected
 group-adapter settings above. Keep the service key in a secret scoped to the preview Worker.
+
+### Atmosphere Groups discovery contract
+
+The [presence and discoverability spec](https://www.atmospheregroups.org/spec/#presence--discoverability)
+defines `org.atgrp.declaration/self` as an optional public discovery marker.
+A declaration identifies the group. The profile and join policy come from
+`org.atgrp.about/self` and `org.atgrp.config/self` in the group's meta Space
+(`org.atgrp.meta/self`). Public meta access applies to that Space only.
+The pilot uses a configured list of candidates and verifies their declaration
+at the Group Host. It can later consume an index of those public declarations.
+
+The reference Group Host beta exposes the meta records through
+`org.atgrp.internal.getGroup`. Collective uses it with a non-member directory
+identity and requires the returned profile and policy to be readable to that
+identity. This internal method and `getActorGroups` are host adapters.
+A host implementing the public spec may expose different methods for these
+reads. Key the group by DID so a handle change or migration does not change
+its Collective identity.
+
+Collective lists publicly declared groups that allow open joins or approval
+requests. It shows the host's current policy. Invite-only groups stay out of
+this join directory and can still appear in the member's own list.
+`org.atgrp.requestJoin` uses service auth from the person. A pending
+response is a join request, and admission still needs live membership readback.
