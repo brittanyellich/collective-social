@@ -88,7 +88,16 @@ export async function createPilotIssuer(config) {
       extraTokenClaims: (_ctx, token) => token.accountId ? { subject_type: 'person' } : {},
     });
     provider.proxy = config.trustProxy === true;
-    return { provider, bridge, pdsOAuthClient, clientId, clientMetadata, issuer, resource,
+    async function resolveAccountId(input) {
+      const value = input?.trim();
+      if (!value || value.length > 512) return;
+      if (groupDid.test(value)) return value;
+      const handle = value.replace(/^@/, '').toLowerCase();
+      if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(handle)) return;
+      const { did } = await lookupClients.get(null).identityResolver.resolve(handle, { signal: AbortSignal.timeout(8000) });
+      return did;
+    }
+    return { provider, bridge, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       prune: grants.prune, close() { state.close(); grants.close(); } };
   } catch (error) {
     state.close();
