@@ -190,7 +190,7 @@ inside the issuer process.
 Use a separate preview origin and pre-register the client you will use for
 the first walkthrough. The pilot exposes AT Protocol client metadata and
 public signing keys under `/atproto`, the issuer's OAuth discovery and
-token endpoints, and a sign-in screen that accepts an account DID.
+token endpoints, and a sign-in screen that accepts a handle or DID. The issuer resolves the handle before binding consent to the account DID.
 
 `collective_groups` reads memberships independently of the public directory.
 A client requests `collective:groups:read` to show the tool. The issuer asks for

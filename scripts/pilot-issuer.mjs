@@ -10,7 +10,7 @@ import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 if (!configPath) throw new Error('Set COLLECTIVE_ISSUER_CONFIG to the private issuer configuration file');
 const config = JSON.parse(await readFile(configPath, 'utf8'));
-const { provider, bridge, pdsOAuthClient, clientMetadata, issuer, resource, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.listings) {
@@ -43,7 +43,7 @@ async function forward(res, response) {
 
 async function form(req) {
   if (req.headers.origin !== issuer.origin
-    || req.headers['content-type'] !== 'application/x-www-form-urlencoded') throw new Error('Invalid consent request');
+    || req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') throw new Error('Invalid consent request');
   let body = '';
   for await (const chunk of req) {
     body += chunk;
@@ -63,12 +63,20 @@ async function interaction(req, res, url) {
       const actor = await bridge.resumeLogin(details.uid);
       if (actor) return provider.interactionFinished(req, res, { login: { accountId: actor } }, { mergeWithLastSubmission: false });
       return send(res, 200, '<!doctype html><title>Collective Social sign-in</title><h1>Connect your AT Protocol account</h1>'
-        + '<form method="post"><label>Account DID <input name="did" required></label><button>Continue to your PDS</button></form>',
+        + '<form method="post"><label>Handle or DID <input name="account" required autocapitalize="none" spellcheck="false"></label><button>Continue to your PDS</button></form>',
       'text/html; charset=utf-8');
     }
     if (req.method === 'POST') {
-      const accountId = (await form(req)).get('did');
-      return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships, directory: accountId === config.groups.directoryActor }));
+      const fields = await form(req);
+      let accountId;
+      try {
+        accountId = await resolveAccountId(fields.get('account') ?? fields.get('did'));
+      } catch {
+        return send(res, 400, 'That account could not be resolved. Go back and try your AT Protocol handle or DID.');
+      }
+      if (!accountId) return send(res, 400, 'Enter an AT Protocol handle or DID to continue.');
+      return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin,
+        memberships: wantsMemberships, directory: accountId === config.groups.directoryActor }));
     }
   }
 
