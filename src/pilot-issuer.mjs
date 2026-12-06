@@ -30,6 +30,7 @@ export async function createPilotIssuer(config) {
     grants = openIssuerGrants({ filename: config.filename, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
     const sessions = store('mcp-pds-session');
+    const signInSessions = store('mcp-pds-session', 'identity-only');
     const clientMetadata = {
       client_id: clientId, application_type: 'web', client_name: 'Collective Social MCP',
       redirect_uris: [callbackUrl], grant_types: ['authorization_code', 'refresh_token'],
@@ -50,10 +51,15 @@ export async function createPilotIssuer(config) {
         if (locks.get(key) === released) locks.delete(key);
       }
     }
-    const clientFor = ({ actor, attempt }) => new NodeOAuthClient({
-      clientMetadata, keyset, requestLock, stateStore: store('mcp-pds-state', attempt),
-      sessionStore: actor ? subjectSessionStore(sessions, actor) : sessions,
-    });
+    const clientFor = ({ actor, attempt, scope }) => {
+      // The SDK replaces any old session for a DID in this store. Keep
+      // identity-only sign-in from replacing a previously authorized grant.
+      const sessionStore = scope === 'atproto' ? signInSessions : sessions;
+      return new NodeOAuthClient({
+        clientMetadata, keyset, requestLock, stateStore: store('mcp-pds-state', attempt),
+        sessionStore: actor ? subjectSessionStore(sessionStore, actor) : sessionStore,
+      });
+    };
     const pdsOAuthClient = clientFor({ attempt: 'service' });
     const bridge = mcpIssuerBridge({
       callbackUrl, audiences: config.audiences, pending: store('mcp-pds-consent'),
