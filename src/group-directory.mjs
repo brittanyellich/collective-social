@@ -15,7 +15,7 @@ export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 // Listings are operator-approved DIDs mapped to previously verified hosts.
 // credential() mints method-specific service auth for that host. Its directory
 // identity is a person with no standing in the listed groups.
-export function groupDirectory({ listings, hosts = [...listings.values()], directoryActor, credential, fetch = globalThis.fetch }) {
+export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, credential, fetch = globalThis.fetch }) {
   async function xrpc(host, method, params, actor, body) {
     const url = new URL(`/xrpc/${method}`, host.origin);
     url.search = new URLSearchParams(params);
@@ -27,7 +27,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], direc
     }
     if (body) headers.set('content-type', 'application/json');
     const response = await fetch(url, {
-      method: body ? 'POST' : 'GET', headers, redirect: 'error',
+      method: body ? 'POST' : 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(5000),
       ...(body && { body: JSON.stringify(body) }),
     });
     if (!response.ok) {
@@ -40,14 +40,16 @@ export function groupDirectory({ listings, hosts = [...listings.values()], direc
   }
 
   async function publicGroup(did) {
-    if (!groupDid.test(did) || !listings.has(did)) return;
-    const host = listings.get(did);
+    if (!groupDid.test(did)) return;
+    const host = listings.get(did) ?? await index?.hostFor(did, hosts);
+    if (!host) return;
     const record = await xrpc(host, 'com.atproto.repo.getRecord', { repo: did, collection: declaration, rkey: 'self' });
     if (record?.uri !== `at://${did}/${declaration}/self` || record.value?.$type !== declaration) return;
     const { group } = await xrpc(host, getGroup, { group: did }, directoryActor) ?? {};
     if (group?.did !== did || group.deactivated || !['open', 'approval'].includes(group.joinPolicy)
       || group.viewer?.member !== false || group.viewer.roles?.length !== 0) return;
-    return { id: did, name: group.displayName || group.handle, handle: group.handle, joinPolicy: group.joinPolicy };
+    return { host, summary: { id: did, name: group.displayName || group.handle,
+      handle: group.handle, joinPolicy: group.joinPolicy } };
   }
 
   return {
@@ -79,19 +81,34 @@ export function groupDirectory({ listings, hosts = [...listings.values()], direc
       }
       return { groups: [...results.values()], incomplete };
     },
-    async discoverGroups() {
+    async discoverGroups({ query = '', cursor } = {}) {
+      const page = index?.candidates(cursor) ?? { dids: [] };
+      const candidates = [...new Set([...(cursor ? [] : listings.keys()),
+        ...page.dids.filter(did => !listings.has(did))])];
       const groups = [];
-      for (const did of listings.keys()) {
-        const group = await publicGroup(did);
-        if (group) groups.push(group);
+      let incomplete = false;
+      const search = query.trim().toLowerCase();
+      for (let offset = 0; offset < candidates.length; offset += 6) {
+        const summaries = await Promise.allSettled(candidates.slice(offset, offset + 6).map(publicGroup));
+        for (const item of summaries) {
+          if (item.status === 'rejected') {
+            incomplete = true;
+            continue;
+          }
+          const group = item.value?.summary;
+          if (group && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
+            groups.push(group);
+          }
+        }
       }
-      return { groups };
+      return { groups, ...(page.nextCursor && { cursor: page.nextCursor }), ...(incomplete && { incomplete }) };
     },
     async joinGroup(grant, did, confirmed) {
       if (confirmed !== true || grant.subjectType !== 'person' || !groupDid.test(grant.actor)
         || !grant.scopes.includes(joinScope)) throw new RequestError(403, 'Group join consent required');
-      if (!await publicGroup(did)) throw new RequestError(404, 'Group unavailable');
-      const host = listings.get(did);
+      const listed = await publicGroup(did);
+      if (!listed) throw new RequestError(404, 'Group unavailable');
+      const { host } = listed;
       const answer = await xrpc(host, requestJoin, {}, grant.actor, { group: did });
       if (answer?.status === 'pending') return { status: 'pending', group: did };
       if (answer?.status !== 'admitted') throw new RequestError(502, 'Group Host did not confirm admission');

@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
 import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
@@ -15,8 +16,12 @@ const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.listings) {
   throw new Error('Configure the private group directory and service secret');
 }
+const index = config.publicGroupIndex ? openGroupIndex(config.filename) : undefined;
+const warn = (message) => process.stderr.write(message + '\n');
+const stopIndex = index && syncGroupIndex(index, { warn });
+const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
-  groups: { directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
+  groups: { index, directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
   pdsOAuthClient,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
@@ -133,7 +138,12 @@ const interval = setInterval(prune, 60_000).unref();
 server.listen(config.port ?? 4400, '127.0.0.1');
 function stop() {
   clearInterval(interval);
-  server.close(close);
+  stopIndex?.();
+  server.close(async () => {
+    await seedIndex;
+    index?.close();
+    close();
+  });
 }
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
