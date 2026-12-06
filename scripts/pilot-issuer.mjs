@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+import { membershipScope } from '../src/group-directory.mjs';
 import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 
@@ -15,7 +16,7 @@ if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.l
   throw new Error('Configure the private group directory and service secret');
 }
 const groupBinding = mcpDirectoryBinding({
-  groups: { directoryActor: config.groups.directoryActor, listings: new Map(Object.entries(config.groups.listings)) },
+  groups: { directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
   pdsOAuthClient,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
@@ -51,6 +52,7 @@ async function interaction(req, res, url) {
   if (url.pathname !== '/interaction/' + details.uid) return send(res, 404, 'Unknown interaction');
   const scopes = new Set(String(details.params.scope ?? '').split(' '));
   const wantsJoin = scopes.has(joinScope);
+  const wantsMemberships = scopes.has(membershipScope);
   if (details.prompt.name === 'login') {
     if (req.method === 'GET') {
       const actor = await bridge.resumeLogin(details.uid);
@@ -61,7 +63,7 @@ async function interaction(req, res, url) {
     }
     if (req.method === 'POST') {
       const accountId = (await form(req)).get('did');
-      return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, directory: accountId === config.groups.directoryActor }));
+      return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships, directory: accountId === config.groups.directoryActor }));
     }
   }
 
@@ -71,24 +73,27 @@ async function interaction(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, 'Method unavailable');
     const resumed = req.method === 'GET' && await bridge.resume({ uid: details.uid, accountId });
     if (req.method === 'GET' && !resumed) {
-      const action = wantsJoin ? 'Allow listing and joining public groups' : 'Allow listing public groups';
+      const actions = ['list public groups'];
+      if (wantsJoin) actions.push('join open groups');
+      if (wantsMemberships) actions.push('list my memberships');
+      const action = 'Allow Collective to ' + actions.join(', ');
       return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
         + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
-    if (wantsJoin) {
-      if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only lists groups');
+    if (wantsJoin || wantsMemberships) {
+      if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only discovers public groups');
       let pdsScope;
       try { pdsScope = (await (await pdsOAuthClient.restore(accountId)).getTokenInfo()).scope; } catch {}
-      const needed = groupPdsScopes(config.audiences).split(' ');
+      const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships }).split(' ');
       if (!needed.every(scope => pdsScope?.split(' ').includes(scope))) {
         if (resumed) return send(res, 400, 'PDS authorization did not include group join access');
-        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: true }));
+        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships }));
       }
     }
     const grant = details.grantId ? await provider.Grant.find(details.grantId) :
       new provider.Grant({ accountId, clientId: details.params.client_id });
-    const grantScopes = pendingScopes.filter(scope => scope === mcpScope || scope === joinScope);
+    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope].includes(scope));
     if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
     if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
     const grantId = await grant.save();
