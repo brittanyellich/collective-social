@@ -208,6 +208,25 @@ state binding and leaves demo mode disabled. Check the bundle with
 `npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying, set the exact preview origin, issuer origin and protected
 group-adapter settings above. Keep the service key in a secret scoped to the preview Worker.
 
+### Backfill the public declaration index
+
+For archive replay, keep archive credentials in the process that fetches the
+export. Export newline-delimited Jetstream v2 JSON message envelopes from the
+same US East stream, filtered to declaration commits and account events,
+in increasing sequence order. Omit heartbeat and control frames.
+
+```sh
+node scripts/import-group-index.mjs /private/path/groups.sqlite < declarations.ndjson
+```
+
+Start a historical backfill in a fresh index file. The importer commits
+each event and its cursor together. After interruption, `--resume` skips
+events through the saved cursor. Point `groupIndexFilename` in the issuer
+configuration to the imported file, and enable `publicGroupIndex`. The issuer
+will resume its live feed from the saved cursor. Complete the export close
+enough to the stream tip to be inside the live replay lookback. Keep archive
+exports and the index database out of Git.
+
 ### Atmosphere Groups discovery contract
 
 The [presence and discoverability spec](https://www.atmospheregroups.org/spec/#presence--discoverability)
@@ -250,22 +269,3 @@ current host for the pilot. The directory follows only configured host
 origins, then checks the declaration and public meta policy on the host.
 Only groups accepting a join or approval request show up. This index handles
 public declarations and never ingests private memberships or club data.
-
-#### Import a historical export
-
-For archive replay, keep archive credentials in the process that fetches the
-export. Export newline-delimited Jetstream v2 JSON message envelopes from the
-same US East stream, filtered to declaration commits and account events,
-in increasing sequence order. Omit heartbeat and control frames.
-
-```sh
-node scripts/import-group-index.mjs /private/path/groups.sqlite < declarations.ndjson
-```
-
-Start a historical backfill in a fresh index file. The importer commits
-each event and its cursor together. After interruption, `--resume` skips
-events through the saved cursor. Point `groupIndexFilename` in the issuer
-configuration to the imported file, and enable `publicGroupIndex`. The issuer
-will resume its live feed from the saved cursor. Complete the export close
-enough to the stream tip to be inside the live replay lookback. Keep archive
-exports and the index database out of Git.
