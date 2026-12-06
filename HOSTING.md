@@ -161,3 +161,33 @@ managed signing and cookie keys. Run `prune()` periodically and close the
 database on shutdown. This adapter encrypts provider payloads, hashes lookup
 keys, and removes tokens for the revoked grant. Issue browser and MCP grants
 separately so revoking one does not revoke the other.
+
+### Run the Node issuer
+
+Run `npm ci`, then `COLLECTIVE_ISSUER_CONFIG=/private/path/issuer.json npm run
+issuer` on Node 24 LTS. The process binds loopback. Front it with a trusted
+HTTPS reverse proxy that overwrites forwarded headers, and set `trustProxy`
+to true for this topology. Keep the JSON and database on private storage.
+
+The JSON contains `issuer` (the HTTPS origin), `resource` (the exact Worker
+HTTPS `/mcp` URL), `filename` (database path), `storageKey` (32 random bytes
+in base64), `cookieKeys`, `issuerJwks` (private issuer signing JWKS),
+`pdsKeyset` (separate private ES256 AT Protocol client JWKs), `clients`
+(registered MCP OAuth clients), and `introspection` (the Worker verifier's
+OAuth client ID and secret). Configure `audiences` and `groups.listings` with
+approved Group Host origins and service audiences. Set
+`groups.directoryActor` to the separate directory account DID. Its owner
+signs in through the issuer once with a discovery-only request to authorize
+the profile read scope. Set a high-entropy `groupsServiceKey`.
+
+On the Worker, set `MCP_ORIGIN` and `MCP_ISSUER` to the exact public
+origins. For a Node pilot, `GROUPS_ORIGIN` is the HTTPS issuer origin and
+`GROUPS_SERVICE_KEY` is the matching secret. The Worker uses this private
+credential only for MCP requests to the issuer's group adapter. This route
+still introspects the MCP access token and keeps member PDS credentials
+inside the issuer process.
+
+Use a separate preview origin and pre-register the client you will use for
+the first walkthrough. The pilot exposes AT Protocol client metadata and
+public signing keys under `/atproto`, the issuer's OAuth discovery and
+token endpoints, and a sign-in screen that accepts an account DID.

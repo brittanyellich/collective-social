@@ -14,11 +14,15 @@ export function mcpIssuerBridge({ interactionPath, completed, ...consentOptions 
   });
 
   return {
-    async begin({ uid, accountId }) {
+    async begin({ uid, accountId, join, directory }) {
       if (!interactionId.test(uid ?? '')) throw new TypeError('Invalid issuer interaction');
-      return consent.begin({ actor: accountId, interaction: uid });
+      return consent.begin({ actor: accountId, interaction: uid, join, directory });
     },
     callback: consent.callback,
+    async resumeLogin(uid) {
+      if (!interactionId.test(uid ?? '')) return;
+      return (await completed.take(uid))?.actor;
+    },
     async resume({ uid, accountId }) {
       if (!interactionId.test(uid ?? '')) return false;
       const result = await completed.take(uid);

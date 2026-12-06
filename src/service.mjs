@@ -102,7 +102,10 @@ export function demoService(env, actor) {
 // A service binding is the only route from the public app to a production
 // Atmosphere Groups adapter. The adapter owns membership, OAuth and PDS writes.
 export async function liveService(env, request, channel, resource) {
-  if (!env.GROUPS) return;
+  const remote = env.GROUPS_ORIGIN && URL.parse(env.GROUPS_ORIGIN);
+  const useRemote = channel === 'mcp' && remote?.protocol === 'https:'
+    && remote.origin === env.GROUPS_ORIGIN && env.GROUPS_SERVICE_KEY;
+  if (!env.GROUPS && !useRemote) return;
   const headers = new Headers({ 'content-type': 'application/json', 'x-collective-channel': channel });
   if (channel === 'mcp') {
     const authorization = request.headers.get('authorization');
@@ -115,9 +118,11 @@ export async function liveService(env, request, channel, resource) {
     if (cookies) headers.set('cookie', cookies);
   }
   async function call(operation, args) {
-    const response = await env.GROUPS.fetch('https://groups.internal/collective', {
-      method: 'POST', headers, body: JSON.stringify({ operation, args }),
-    });
+    const body = JSON.stringify({ operation, args });
+    const response = env.GROUPS
+      ? await env.GROUPS.fetch('https://groups.internal/collective', { method: 'POST', headers, body })
+      : await fetch(new URL('/collective', remote), { method: 'POST', body, redirect: 'error',
+        headers: { ...Object.fromEntries(headers), 'x-collective-service-key': env.GROUPS_SERVICE_KEY } });
     if (!response.ok) throw new RequestError(response.status, 'Group service request unavailable');
     return response.json();
   }
