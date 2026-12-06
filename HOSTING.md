@@ -80,3 +80,30 @@ authorization code with PKCE, wrong-resource rejection, and issuer
 revocation while a separate browser-resource token stayed active. The
 deployed issuer still needs real AT Protocol sign-in and durable grant
 storage, plus the member-authorized PDS credential provider for production.
+
+### PDS authorization for MCP
+
+Pass `groups: { listings, directoryActor }` and `pdsOAuthClient` to the
+directory binding to use member-authorized service credentials. Each listing
+has a verified Group Host origin and an audience of the form
+`did:…#atproto_group`. Use the same exact service audience when configuring
+the AT Protocol OAuth metadata and requesting scopes with `groupPdsScopes`.
+The directory account needs the profile scope only. It cannot mint a join
+credential. A member grant must include the exact method and audience.
+The credential provider calls the member's verified PDS through the SDK's
+DPoP session and sends only a short-lived service JWT onward to Group Host.
+
+Use a dedicated AT Protocol OAuth client identity for MCP. Pass the encrypted
+`oauthStore` adapters as `sessionStore` and `stateStore`, with their
+`mcp-pds-session` and `mcp-pds-state` namespaces, a deployment secret holding
+32 random bytes, and private durable storage with get/put/delete semantics.
+Supply the SDK's session lock across instances so refresh rotation cannot
+race. Callback state expires after ten minutes and should be swept by the
+storage owner. Bind the single-use OAuth callback to the exact pending MCP
+consent and verify the returned DID before issuing Collective credentials.
+Keep the browser OAuth client and storage separate. The credential adapter
+and encrypted stores are implemented here. The deployed AT Protocol login
+and callback, secret and storage provisioning, and grant revocation at the
+upstream PDS still require the hosted pilot. Local verification used real
+Group Host and PDS service auth with disposable account-session fixtures for
+the AT Protocol side.

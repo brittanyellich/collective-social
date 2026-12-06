@@ -1,10 +1,20 @@
+import { groupDirectory } from './group-directory.mjs';
+import { pdsServiceAuth } from './pds-service-auth.mjs';
 import { mcpIntrospection } from './mcp-introspection.mjs';
 import { RequestError } from './state.mjs';
 
 // Private service-binding handler for the MCP-first slice. authenticate()
 // validates live credentials against deployment-pinned OAuth settings and
 // returns the person's DID and granted scopes on each call.
-export function mcpDirectoryBinding({ directory, oauth, authenticate = mcpIntrospection(oauth) }) {
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, authenticate = mcpIntrospection(oauth) }) {
+  const adapter = directory ?? groupDirectory({
+    ...groups,
+    credential: pdsServiceAuth({
+      oauthClient: pdsOAuthClient,
+      directoryActor: groups.directoryActor,
+      audiences: [...groups.listings.values()].map(({ audience }) => audience),
+    }),
+  });
   return {
     async fetch(request) {
       if (request.method !== 'POST' || new URL(request.url).pathname !== '/collective'
@@ -19,9 +29,9 @@ export function mcpDirectoryBinding({ directory, oauth, authenticate = mcpIntros
           case 'viewer':
             return Response.json({ id: grant.actor, mcpTools: ['collective_discover_groups', 'collective_join_group'] });
           case 'discoverGroups':
-            return Response.json(await directory.discoverGroups());
+            return Response.json(await adapter.discoverGroups());
           case 'joinGroup':
-            return Response.json(await directory.joinGroup(grant, ...args));
+            return Response.json(await adapter.joinGroup(grant, ...args));
           default:
             return new Response(null, { status: 501 });
         }
