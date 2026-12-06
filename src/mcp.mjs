@@ -58,7 +58,7 @@ export async function mcp(request, service) {
 }
 
 export function mcpResource(env) {
-  if (!env.GROUPS || !env.MCP_ORIGIN || !env.MCP_ISSUER) return;
+  if ((!env.GROUPS && !(env.GROUPS_ORIGIN && env.GROUPS_SERVICE_KEY)) || !env.MCP_ORIGIN || !env.MCP_ISSUER) return;
   const origin = URL.parse(env.MCP_ORIGIN);
   const issuer = URL.parse(env.MCP_ISSUER);
   if (origin?.protocol !== 'https:' || origin.origin !== env.MCP_ORIGIN

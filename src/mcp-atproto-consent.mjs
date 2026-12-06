@@ -20,18 +20,20 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
   if (callback.protocol !== 'https:' || callback.username || callback.password || callback.search || callback.hash) {
     throw new TypeError('Expected an HTTPS AT Protocol callback');
   }
-  const scope = groupPdsScopes(audiences);
+  const joinScope = groupPdsScopes(audiences);
+  const directoryScope = groupPdsScopes(audiences, { directory: true });
 
   return {
-    async begin({ actor, interaction }) {
+    async begin({ actor, interaction, join = true, directory = false }) {
       if (!groupDid.test(actor) || typeof interaction !== 'string' || !interaction) {
         throw new TypeError('Expected a verified person and pending MCP interaction');
       }
       const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)),
         (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const scope = directory ? directoryScope : join ? joinScope : 'atproto';
       const client = clientFor({ actor, attempt });
       const authorization = await client.authorize(actor, { scope, state: attempt, redirect_uri: callback.href });
-      await pending.set(attempt, { actor, interaction });
+      await pending.set(attempt, { actor, interaction, scope });
       return redirect(authorization.href, attempt);
     },
     async callback(request) {
@@ -53,7 +55,7 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
         const info = await session.getTokenInfo();
         if (info.sub !== record.actor) return failed();
         const granted = new Set(info.scope?.split(' '));
-        if (!scope.split(' ').every((permission) => granted.has(permission))) return failed();
+        if (!record.scope.split(' ').every((permission) => granted.has(permission))) return failed();
         const resume = new URL(await finish({ interaction: record.interaction, actor: record.actor }), callback);
         if (resume.origin !== callback.origin || resume.username || resume.password) return failed();
         return redirect(resume.href, '');

@@ -1,0 +1,134 @@
+import { timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
+import { groupPdsScopes } from '../src/pds-service-auth.mjs';
+
+const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
+if (!configPath) throw new Error('Set COLLECTIVE_ISSUER_CONFIG to the private issuer configuration file');
+const config = JSON.parse(await readFile(configPath, 'utf8'));
+const { provider, bridge, pdsOAuthClient, clientMetadata, issuer, resource, prune, close } = await createPilotIssuer(config);
+const oidc = provider.callback();
+const callerKey = Buffer.from(config.groupsServiceKey ?? '');
+if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.listings) {
+  throw new Error('Configure the private group directory and service secret');
+}
+const groupBinding = mcpDirectoryBinding({
+  groups: { directoryActor: config.groups.directoryActor, listings: new Map(Object.entries(config.groups.listings)) },
+  pdsOAuthClient,
+  oauth: {
+    issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
+    clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,
+  },
+});
+
+function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
+  res.writeHead(status, { 'content-type': contentType, 'cache-control': 'no-store',
+    'content-security-policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    'referrer-policy': 'no-referrer' });
+  res.end(body);
+}
+
+async function forward(res, response) {
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(await response.text());
+}
+
+async function form(req) {
+  if (req.headers.origin !== issuer.origin
+    || req.headers['content-type'] !== 'application/x-www-form-urlencoded') throw new Error('Invalid consent request');
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) throw new Error('Consent request too large');
+  }
+  return new URLSearchParams(body);
+}
+
+async function interaction(req, res, url) {
+  const details = await provider.interactionDetails(req, res);
+  if (url.pathname !== '/interaction/' + details.uid) return send(res, 404, 'Unknown interaction');
+  const scopes = new Set(String(details.params.scope ?? '').split(' '));
+  const wantsJoin = scopes.has(joinScope);
+  if (details.prompt.name === 'login') {
+    if (req.method === 'GET') {
+      const actor = await bridge.resumeLogin(details.uid);
+      if (actor) return provider.interactionFinished(req, res, { login: { accountId: actor } }, { mergeWithLastSubmission: false });
+      return send(res, 200, '<!doctype html><title>Collective Social sign-in</title><h1>Connect your AT Protocol account</h1>'
+        + '<form method="post"><label>Account DID <input name="did" required></label><button>Continue to your PDS</button></form>',
+      'text/html; charset=utf-8');
+    }
+    if (req.method === 'POST') {
+      const accountId = (await form(req)).get('did');
+      return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, directory: accountId === config.groups.directoryActor }));
+    }
+  }
+
+  if (details.prompt.name === 'consent' && details.session?.accountId) {
+    const accountId = details.session.accountId;
+    const pendingScopes = details.prompt.details.missingResourceScopes?.[resource.href] ?? [];
+    if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, 'Method unavailable');
+    const resumed = req.method === 'GET' && await bridge.resume({ uid: details.uid, accountId });
+    if (req.method === 'GET' && !resumed) {
+      const action = wantsJoin ? 'Allow listing and joining public groups' : 'Allow listing public groups';
+      return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
+        + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
+    }
+    if (!resumed) await form(req);
+    if (wantsJoin) {
+      if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only lists groups');
+      let pdsScope;
+      try { pdsScope = (await (await pdsOAuthClient.restore(accountId)).getTokenInfo()).scope; } catch {}
+      const needed = groupPdsScopes(config.audiences).split(' ');
+      if (!needed.every(scope => pdsScope?.split(' ').includes(scope))) {
+        if (resumed) return send(res, 400, 'PDS authorization did not include group join access');
+        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: true }));
+      }
+    }
+    const grant = details.grantId ? await provider.Grant.find(details.grantId) :
+      new provider.Grant({ accountId, clientId: details.params.client_id });
+    const grantScopes = pendingScopes.filter(scope => scope === mcpScope || scope === joinScope);
+    if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
+    if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
+    const grantId = await grant.save();
+    return provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
+  }
+  return send(res, 400, 'Unsupported issuer interaction');
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, issuer);
+    if (url.origin !== issuer.origin) return send(res, 404, 'Not found');
+    if (url.pathname === '/atproto/client.json' && req.method === 'GET') {
+      return send(res, 200, JSON.stringify(clientMetadata), 'application/json');
+    }
+    if (url.pathname === '/atproto/jwks.json' && req.method === 'GET') {
+      return send(res, 200, JSON.stringify(pdsOAuthClient.jwks), 'application/json');
+    }
+    if (url.pathname === '/collective') {
+      const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
+      if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
+      const request = new Request(url, { method: req.method, headers: req.headers,
+        ...(req.method === 'POST' && { body: req, duplex: 'half' }) });
+      return forward(res, await groupBinding.fetch(request));
+    }
+    if (url.pathname === '/atproto/callback') {
+      return forward(res, await bridge.callback(new Request(url, { method: req.method, headers: req.headers })));
+    }
+    if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
+    return oidc(req, res);
+  } catch {
+    if (res.headersSent) return res.end();
+    return send(res, 400, 'Issuer request could not be completed');
+  }
+});
+const interval = setInterval(prune, 60_000).unref();
+server.listen(config.port ?? 4400, '127.0.0.1');
+function stop() {
+  clearInterval(interval);
+  server.close(close);
+}
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
