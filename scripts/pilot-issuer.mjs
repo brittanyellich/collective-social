@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+import { publicGroupMeta } from '../src/public-group-meta.mjs';
 import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
 import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
@@ -13,7 +14,7 @@ const config = JSON.parse(await readFile(configPath, 'utf8'));
 const { provider, bridge, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
-if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.listings) {
+if (callerKey.length < 32 || !config.groups?.listings) {
   throw new Error('Configure the private group directory and service secret');
 }
 const index = config.publicGroupIndex ? openGroupIndex(config.groupIndexFilename ?? config.filename) : undefined;
@@ -21,7 +22,7 @@ const warn = (message) => process.stderr.write(message + '\n');
 const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
-  groups: { index, directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
+  groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
   pdsOAuthClient,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
