@@ -16,7 +16,7 @@ const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.directoryActor || !config.groups?.listings) {
   throw new Error('Configure the private group directory and service secret');
 }
-const index = config.publicGroupIndex ? openGroupIndex(config.filename) : undefined;
+const index = config.publicGroupIndex ? openGroupIndex(config.groupIndexFilename ?? config.filename) : undefined;
 const warn = (message) => process.stderr.write(message + '\n');
 const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
