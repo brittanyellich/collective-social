@@ -2,15 +2,17 @@ import { RequestError } from './state.mjs';
 
 const declaration = 'org.atgrp.declaration';
 const getGroup = 'org.atgrp.internal.getGroup';
+const getActorGroups = 'org.atgrp.internal.getActorGroups';
 const requestJoin = 'org.atgrp.requestJoin';
 const joinScope = 'collective:groups:join';
+export const membershipScope = 'collective:groups:read';
 
 export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 
 // Listings are operator-approved DIDs mapped to previously verified hosts.
 // credential() mints method-specific service auth for that host. Its directory
 // identity is a person with no standing in the listed groups.
-export function groupDirectory({ listings, directoryActor, credential, fetch = globalThis.fetch }) {
+export function groupDirectory({ listings, hosts = [...listings.values()], directoryActor, credential, fetch = globalThis.fetch }) {
   async function xrpc(host, method, params, actor, body) {
     const url = new URL(`/xrpc/${method}`, host.origin);
     url.search = new URLSearchParams(params);
@@ -46,6 +48,34 @@ export function groupDirectory({ listings, directoryActor, credential, fetch = g
   }
 
   return {
+    async memberships(grant) {
+      if (grant.subjectType !== 'person' || !groupDid.test(grant.actor) || !grant.scopes.includes(membershipScope)) {
+        throw new RequestError(403, 'Group membership consent required');
+      }
+      const results = new Map();
+      let incomplete = false;
+      const uniqueHosts = new Map(hosts.map(host => [host.audience, host]));
+      for (const host of uniqueHosts.values()) {
+        let cursor;
+        try {
+          for (let page = 0; page < 10; page += 1) {
+            const result = await xrpc(host, getActorGroups,
+              { actor: grant.actor, limit: 100, ...(cursor && { cursor }) }, grant.actor);
+            for (const group of result.groups) {
+              if (groupDid.test(group.did) && !group.deactivated) {
+                results.set(group.did, { id: group.did, name: group.displayName || group.handle, handle: group.handle });
+              }
+            }
+            cursor = result.cursor;
+            if (!cursor) break;
+          }
+          if (cursor) incomplete = true;
+        } catch {
+          incomplete = true;
+        }
+      }
+      return { groups: [...results.values()], incomplete };
+    },
     async discoverGroups() {
       const groups = [];
       for (const did of listings.keys()) {

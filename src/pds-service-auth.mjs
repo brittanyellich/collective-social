@@ -2,6 +2,7 @@ import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 const join = 'org.atgrp.requestJoin';
+const membershipsMethod = 'org.atgrp.internal.getActorGroups';
 const profile = 'org.atgrp.internal.getGroup';
 const fragment = /^#[a-zA-Z0-9_-]+$/;
 
@@ -14,12 +15,13 @@ function permission(audience, method) {
   return `rpc:${method}?${new URLSearchParams({ aud: audience })}`;
 }
 
-export function groupPdsScopes(audiences, { directory = false } = {}) {
+export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false } = {}) {
   const scopes = ['atproto'];
   for (const audience of new Set(audiences)) {
     if (!validAudience(audience)) throw new TypeError('Expected a Group Host DID and service fragment');
-    scopes.push(permission(audience, profile));
-    if (!directory) scopes.push(permission(audience, join));
+    if (directory || joinAccess) scopes.push(permission(audience, profile));
+    if (!directory && joinAccess) scopes.push(permission(audience, join));
+    if (!directory && memberships) scopes.push(permission(audience, membershipsMethod));
   }
   return scopes.join(' ');
 }
@@ -32,7 +34,8 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences }) {
   groupPdsScopes(allowed);
   return async function credential({ actor, audience, method }) {
     if (!groupDid.test(actor) || !allowed.has(audience)
-      || (method !== profile && (method !== join || actor === directoryActor))) {
+      || ![profile, join, membershipsMethod].includes(method)
+      || (actor === directoryActor && method !== profile)) {
       throw new RequestError(403, 'Group Host credential not allowed');
     }
 

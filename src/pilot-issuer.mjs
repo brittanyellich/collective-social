@@ -2,7 +2,7 @@ import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
 import { openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
-import { groupDid } from './group-directory.mjs';
+import { groupDid, membershipScope } from './group-directory.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { groupPdsScopes } from './pds-service-auth.mjs';
@@ -35,7 +35,7 @@ export async function createPilotIssuer(config) {
       redirect_uris: [callbackUrl], grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: 'private_key_jwt',
       token_endpoint_auth_signing_alg: 'ES256', dpop_bound_access_tokens: true,
-      scope: groupPdsScopes(config.audiences), jwks_uri: new URL('/atproto/jwks.json', issuer).href,
+      scope: groupPdsScopes(config.audiences, { memberships: true }), jwks_uri: new URL('/atproto/jwks.json', issuer).href,
     };
     const keyset = await Promise.all(config.pdsKeyset.map(key => JoseKey.fromJWK(key)));
     const locks = new Map();
@@ -71,7 +71,7 @@ export async function createPilotIssuer(config) {
         resourceIndicators: { enabled: true, defaultResource: () => resource.href,
           getResourceServerInfo: (_ctx, indicator) => {
             if (indicator !== resource.href) throw new Error('Unknown resource');
-            return { audience: indicator, scope: `${mcpScope} ${joinScope}`, accessTokenFormat: 'opaque' };
+            return { audience: indicator, scope: `${mcpScope} ${joinScope} ${membershipScope}`, accessTokenFormat: 'opaque' };
           } },
       },
       findAccount: async (_ctx, id) => groupDid.test(id) ? { accountId: id, claims: async () => ({ sub: id }) } : undefined,

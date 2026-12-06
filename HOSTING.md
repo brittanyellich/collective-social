@@ -192,9 +192,18 @@ the first walkthrough. The pilot exposes AT Protocol client metadata and
 public signing keys under `/atproto`, the issuer's OAuth discovery and
 token endpoints, and a sign-in screen that accepts an account DID.
 
+`collective_groups` reads memberships independently of the public directory.
+A client requests `collective:groups:read` to show the tool. The issuer asks for
+`org.atgrp.internal.getActorGroups` permission for the configured hosts, and
+each host receives the authenticated member's DID as both caller and subject.
+Configure optional `groups.hosts` with verified `{ origin, audience }` entries
+to include a host even if it has no public listing. Include their audiences in
+the issuer's `audiences` setting. The tool deduplicates results by group DID
+and reports when a host fails or pagination reaches the read limit. Private
+memberships stay out of `collective_discover_groups`.
+
 The Cloudflare config `wrangler.mcp-preview.jsonc` targets a separate Worker named
 `collective-social-mcp-preview` on workers.dev. It has no fictional member
 state binding and leaves demo mode disabled. Check the bundle with
-`npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying that
-Worker, set the exact preview origin, issuer origin and protected
-group-adapter settings above. Keep the service key in an secret scoped to the preview Worker.
+`npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying, set the exact preview origin, issuer origin and protected
+group-adapter settings above. Keep the service key in a secret scoped to the preview Worker.
