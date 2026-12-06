@@ -191,3 +191,10 @@ Use a separate preview origin and pre-register the client you will use for
 the first walkthrough. The pilot exposes AT Protocol client metadata and
 public signing keys under `/atproto`, the issuer's OAuth discovery and
 token endpoints, and a sign-in screen that accepts an account DID.
+
+The Cloudflare config `wrangler.mcp-preview.jsonc` targets a separate Worker named
+`collective-social-mcp-preview` on workers.dev. It has no fictional member
+state binding and leaves demo mode disabled. Check the bundle with
+`npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying that
+Worker, set the exact preview origin, issuer origin and protected
+group-adapter settings above. Keep the service key in an secret scoped to the preview Worker.
