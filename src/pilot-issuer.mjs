@@ -193,7 +193,7 @@ export async function createPilotIssuer(config) {
             },
           };
         };
-        club = { group, steward, rehearsal, metadata: clubMetadata, ...clubSpaceConsent({
+        club = { group, steward, rehearsal, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
           origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };

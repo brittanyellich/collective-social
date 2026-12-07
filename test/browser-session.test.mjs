@@ -17,7 +17,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
   let active = true;
   let revoked = 0;
   const group = 'did:plc:club';
+  const receipts = new Map();
   const club = { group, steward: actor, rehearsal: true,
+    setupReceipts: { set: (key, value) => receipts.set(key, value), get: key => receipts.get(key) },
     begin: async (did, target) => {
       assert.equal(did, actor);
       assert.equal(target, group);
@@ -86,6 +88,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await second.handle(new Request(callback))).status, 401);
     const completed = await second.handle(new Request(callback, { headers: { cookie: browserCookie } }));
     assert.equal(completed.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=ready');
+    const verified = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
+      { headers: { cookie: browserCookie } }));
+    assert.match((await verified.json()).clubSpaceVerifiedAt, /^\d{4}-\d{2}-\d{2}T/);
     const writeBegin = await second.handle(new Request(origin + '/browser/club-space/write/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     }));
