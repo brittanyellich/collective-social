@@ -340,3 +340,20 @@ The pilot requires an active browser session, a separate Group Host approval,
 and the Group Host's approving-member field in the token response. The
 temporary provisioning grant is revoked after policy readback. Existing
 browser sign-in and MCP consent use their own sessions.
+### Private group-owned lists
+
+The local list prototype uses demo storage. The Space record definitions in
+`lexicons/collective` describe the next storage layer. The group's DID and
+its verified private Space identify the owner. An entry's `list` is scoped
+to the list collection in that same Space. Book and episode entries use a
+strong reference resolved from the source PDS. Links use HTTPS.
+
+Before enabling this feature on either hosted preview, exercise an actual
+write with a disposable group. Confirm that a group-authorized writer can
+persist records owned by that group and that changing the steward leaves
+the list available. The adapter must check current membership on reads and
+current contribution policy on writes, derive the contributor from the
+authenticated session, and preserve a single entry across retries. Verify
+that the same entry is visible over MCP and the browser, and that a second
+group cannot read or modify it. Group Host membership projections and
+public meta Space access alone do not grant this write authority.
