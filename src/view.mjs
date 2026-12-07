@@ -79,15 +79,16 @@ ${shelves.statuses.length ? `<form class="panel compact" method="post" action="$
 }
 export function shelvesView(viewer, data, demo) {
   const statuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
+  const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);
   return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div>
 ${demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : ''}</div>
 <h2>Shelves</h2><div class="grid">${statuses.map((status) => {
     const items = data.statuses.filter(({ value }) => value.status?.endsWith('#' + status));
     return `<section class="panel"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') : '<p>No books yet.</p>'}</section>`;
-  }).join('')}</div><h2>Collections</h2><div class="grid">${data.shelves.map((shelf) =>
+  }).join('')}</div>${bookLists.length ? `<h2>Book lists</h2><div class="grid">${bookLists.map((shelf) =>
     `<section class="panel"><h3>${h(shelf.name)}</h3>${shelf.books.map(card).join('')}
 ${(shelf.unmatched ?? []).map(({ title, author }) => `<div class="row"><span class="spine" aria-hidden="true"></span>
-<div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>`;
+<div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>` : ''}`;
 }
 export function bookView(book, own) {
   const { title, authors, review, stars, status } = book.value;
