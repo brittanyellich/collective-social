@@ -8,7 +8,7 @@ test('the steward rehearsal can seed and add only inside the pinned group and Sp
   const group = 'did:plc:club';
   const steward = 'did:plc:admin';
   const origin = 'https://host.test';
-  const { space } = clubSpaceTarget(group);
+  const { space } = clubSpaceTarget(group, { rehearsal: true });
   let writes = 0;
   let active = true;
   const session = { did: group, getTokenInfo: async () => ({ sub: group, iss: origin, aud: origin + '/', scope: rehearsalScope(group) }),
@@ -33,4 +33,26 @@ test('the steward rehearsal can seed and add only inside the pinned group and Sp
   active = false;
   await assert.rejects(writer.createEntry(entry), { status: 403 });
   assert.equal(writes, 2);
+});
+
+test('rehearsal provisioning puts only steward creation permissions on a separate Space', async () => {
+  const { provisionClubSpace, rehearsalWriteScopes } = await import('../src/club-space.mjs');
+  const group = 'did:plc:club';
+  const { space, scope } = clubSpaceTarget(group, { rehearsal: true });
+  let policy;
+  const session = { did: group, getTokenInfo: async () => ({ sub: group, scope }),
+    async fetchHandler(path, init) {
+      if (init.method === 'GET') return policy ? Response.json({ space, policy })
+        : Response.json({ error: 'SpaceNotFound' }, { status: 400 });
+      assert.ok(path.endsWith('.createSpace'));
+      const body = JSON.parse(init.body);
+      assert.equal(body.skey, 'book-club-rehearsal');
+      policy = body.policy;
+      return Response.json({ space });
+    } };
+  assert.deepEqual(await provisionClubSpace({ group, session, rehearsal: true }), { space, status: 'ready' });
+  assert.notEqual(space, clubSpaceTarget(group).space);
+  assert.equal(policy.publicRead, false);
+  assert.deepEqual(policy.grants.find(role => role.role === 'admin').permissions, rehearsalWriteScopes(group));
+  assert.equal(policy.grants.find(role => role.role === 'member').permissions, undefined);
 });

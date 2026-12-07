@@ -2,29 +2,39 @@ import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 const spaceType = 'app.collectivesocial.group.space';
-const skey = 'book-club';
+const defaultKey = 'book-club';
+export const rehearsalSpaceKey = 'book-club-rehearsal';
 const policyType = 'org.atgrp.policy';
 const roles = ['admin', 'member'];
 
-export function clubSpaceTarget(group) {
+export function clubSpaceTarget(group, { rehearsal = false } = {}) {
+  const skey = rehearsal ? rehearsalSpaceKey : defaultKey;
   if (typeof group !== 'string' || !groupDid.test(group)) throw new RequestError(400, 'Expected a group DID');
   const params = new URLSearchParams({ authority: group, skey, action: 'read_self', manage: 'create' });
-  return { space: `at:space/${group}/${spaceType}/${skey}`, scope: `space:${spaceType}?${params}` };
+  return { spaceType, skey, space: `at:space/${group}/${spaceType}/${skey}`, scope: `space:${spaceType}?${params}` };
 }
 
-function privatePolicy(result, space) {
+export function rehearsalWriteScopes(group) {
+  const { skey } = clubSpaceTarget(group, { rehearsal: true });
+  return ['app.collectivesocial.group.list', 'app.collectivesocial.group.listitem'].map(collection =>
+    `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`);
+}
+
+function privatePolicy(result, space, permissions) {
   const policy = result?.policy;
   return result?.space === space && policy?.$type === policyType
     && policy.publicRead === false && policy.unlisted === true
     && Array.isArray(policy.grants) && policy.grants.length === roles.length
     && roles.every(role => policy.grants.some(grant => grant?.role === role && grant.read === true
       && (grant.write === undefined || grant.write === false)
-      && (grant.permissions === undefined || (Array.isArray(grant.permissions) && !grant.permissions.length))));
+      && Array.isArray(grant.permissions ?? [])
+      && [...(grant.permissions ?? [])].sort().join(' ') === (role === 'admin' ? [...permissions].sort().join(' ') : '')));
 }
 
 // session is an isolated host OAuth session obtained for a steward's explicit group consent.
-export async function provisionClubSpace({ group, session }) {
-  const { space, scope } = clubSpaceTarget(group);
+export async function provisionClubSpace({ group, session, rehearsal = false }) {
+  const { space, scope, skey } = clubSpaceTarget(group, { rehearsal });
+  const permissions = rehearsal ? rehearsalWriteScopes(group) : [];
   const token = await session.getTokenInfo();
   const [name, query] = scope.split('?');
   const expected = new URLSearchParams(query);
@@ -50,7 +60,7 @@ export async function provisionClubSpace({ group, session }) {
     const query = '?' + new URLSearchParams({ space });
     const result = await call('GET', 'getSpace', query);
     if (result.ok) {
-      if (!privatePolicy(result.data, space)) throw new RequestError(409, 'Existing Space policy needs review');
+      if (!privatePolicy(result.data, space, permissions)) throw new RequestError(409, 'Existing Space policy needs review');
       return true;
     }
     if (result.status === 400 && result.data?.error === 'SpaceNotFound') return false;
@@ -61,7 +71,7 @@ export async function provisionClubSpace({ group, session }) {
   let created;
   try {
     created = await call('POST', 'createSpace', '', { spaceType, skey, policy: {
-      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true })),
+      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true, ...(role === 'admin' && rehearsal && { permissions }) })),
     } });
   } catch {
     // The host may have persisted the Space before the connection dropped.

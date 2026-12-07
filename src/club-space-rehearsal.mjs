@@ -1,19 +1,12 @@
-import { clubSpaceTarget } from './club-space.mjs';
+import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { groupListCollection, groupListItemCollection, groupListRecord } from './group-list-records.mjs';
 import { RequestError } from './state.mjs';
 
 export const rehearsalList = 'space-rehearsal';
 
-function parameters(group, collection) {
-  return new URLSearchParams({ authority: group, skey: 'book-club', collection, action: 'create' });
-}
-
 export function rehearsalScope(group) {
-  const { scope } = clubSpaceTarget(group);
-  const resource = scope.split('?')[0];
-  return ['atproto', ...[groupListCollection, groupListItemCollection]
-    .map(collection => `${resource}?${parameters(group, collection)}`)].join(' ');
+  return ['atproto', ...rehearsalWriteScopes(group)].join(' ');
 }
 
 // Permit only the dedicated steward rehearsal. Configured contribution policies
@@ -22,7 +15,7 @@ export function stewardRehearsal({ group, steward, origin, session, approver, me
   if (!groupDid.test(steward ?? '') || URL.parse(origin)?.origin !== origin || !origin.startsWith('https://')) {
     throw new TypeError('Expected a pinned host and steward');
   }
-  const { space } = clubSpaceTarget(group);
+  const { space } = clubSpaceTarget(group, { rehearsal: true });
   const listUri = `${space}/${group}/${groupListCollection}/${rehearsalList}`;
 
   async function create(actor, collection, key, record) {
