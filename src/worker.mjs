@@ -119,13 +119,15 @@ async function handler(request, env) {
   }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
   if (browser && request.method === 'GET' && !boundListRoute) {
-    const groupPath = /^\/groups\/([^/]+)(\/lists)?$/.exec(url.pathname);
+    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+))?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
+    const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
+    if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
-    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : 'group') :
+    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : 'group') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
-    const params = new URLSearchParams({ view, ...(group && { group }) });
+    const params = new URLSearchParams({ view, ...(group && { group }), ...(section && { section }) });
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
@@ -134,7 +136,7 @@ async function handler(request, env) {
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
-    if (response.status === 403 && view === 'club-lists') return text('Sign out and sign in again to approve private list access.', 403);
+    if (response.status === 403 && ['club-lists', 'club-thread'].includes(view)) return text('Sign out and sign in again to approve private club access.', 403);
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
@@ -142,6 +144,7 @@ async function handler(request, env) {
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
     if (view === 'groups') return html('Groups', note + groupsView(data.groups) + signOut, data.viewer, '/groups');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
+    if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: true }) + signOut, data.viewer, '/groups');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');

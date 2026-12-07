@@ -77,3 +77,26 @@ test('hosted rehearsal list route renders only records approved by the issuer', 
   assert.match(await (await read('fixture=member')).text(), /Collective test list/);
   assert.equal((await read('fixture=outsider')).status, 404);
 });
+
+test('hosted section renders the approved private thread without write controls', async t => {
+  const origin = 'https://preview.test';
+  const issuer = 'https://issuer.test';
+  const group = 'did:plc:bookclub';
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.origin, issuer);
+    assert.equal(url.pathname, '/browser/read');
+    assert.equal(url.searchParams.get('view'), 'club-thread');
+    assert.equal(url.searchParams.get('section'), 'opening');
+    if (init.headers.get('cookie') !== 'fixture=member') return new Response(null, { status: 404 });
+    return Response.json({ viewer: { id: 'did:plc:reader', name: 'Reader' }, group: { id: group, name: 'Book club' },
+      thread: { section: { name: 'Opening', id: 'opening', range: 'Pages 3–21' },
+        posts: [{ ref: 'fixture', name: 'Member', text: 'Private discussion fixture' }] } });
+  });
+  const env = { BROWSER_ORIGIN: origin, GROUPS_ORIGIN: issuer, GROUPS_SERVICE_KEY: 'fixture' };
+  const read = cookie => worker.fetch(new Request(`${origin}/groups/${encodeURIComponent(group)}/sections/opening`,
+    { headers: { cookie } }), env);
+  const page = await (await read('fixture=member')).text();
+  assert.match(page, /Private discussion fixture/);
+  assert.doesNotMatch(page, /Post response|Post reply/);
+  assert.equal((await read('fixture=outsider')).status, 404);
+});

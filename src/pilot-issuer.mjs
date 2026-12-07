@@ -1,3 +1,4 @@
+import { spaceClubDiscussion } from './space-club-discussion.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
 import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
@@ -135,8 +136,9 @@ export async function createPilotIssuer(config) {
       const listings = Object.entries(config.groups?.listings ?? {});
       const hosts = [...new Map([...listings.map(([, host]) => host), ...(config.groups?.hosts ?? [])]
         .map(host => [host.audience, host])).values()];
+      const readClubDiscussion = readClubAgenda && config.clubSpace?.readDiscussion === true;
       const agendaReader = readClubAgenda && clubSpaceReader({
-        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], readAgenda: true,
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], readAgenda: true, readDiscussion: readClubDiscussion,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
@@ -200,6 +202,10 @@ export async function createPilotIssuer(config) {
           origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (readClubDiscussion) {
+          club.readThread = (actor, group, section, agenda) =>
+            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...agendaReader })(group, section);
+        }
         if (readClubSpace) {
           const reader = clubSpaceReader({ host: config.groups.listings[group], group, rehearsal: true,
             credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace }),

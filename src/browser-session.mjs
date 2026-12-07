@@ -125,10 +125,20 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
-        const result = await read(saved, view === 'club-lists' ? 'group' : view, group);
+        if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
+          return new Response(null, { status: 404, headers: defaults });
+        }
+        const result = await read(saved, ['club-lists', 'club-thread'].includes(view) ? 'group' : view, group);
+        if (view === 'club-thread') {
+          const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
+          return Response.json({ viewer: result.viewer, group: result.group, thread }, { headers: defaults });
+        }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
+        }
+        if (view === 'group' && club?.readThread && group === club.group && result.group?.club) {
+          result.group.hasDiscussion = true;
         }
         if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
