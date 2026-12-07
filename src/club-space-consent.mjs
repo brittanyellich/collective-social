@@ -6,7 +6,7 @@ import { RequestError } from './state.mjs';
 export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision }) {
   const redirectUri = new URL('/browser/club-space/callback', origin).href;
   const { scope } = clubSpaceTarget(group);
-  const validState = /^[a-zA-Z0-9_-]{43}$/;
+  const validState = /^[a-zA-Z0-9_-]{22,128}$/;
 
   return {
     async begin(actor, target) {
@@ -14,11 +14,12 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
         throw new RequestError(403, 'Space creation requires group administrator permission');
       }
       const state = randomBytes(32).toString('base64url');
-      const url = await clientFor(state).authorize(group, {
+      const { url, callbackState } = await clientFor(state).authorize(group, {
         scope: 'atproto ' + scope, state, redirect_uri: redirectUri,
       });
       if (url.origin !== hostOrigin) throw new RequestError(502, 'Unexpected Group Host authorization server');
-      await attempts.set(state, { actor, expires: Date.now() + 600_000 });
+      if (!validState.test(callbackState ?? '')) throw new RequestError(502, 'Group Host callback state unavailable');
+      await attempts.set(callbackState, { actor, applicationState: state, expires: Date.now() + 600_000 });
       return url;
     },
     async complete(actor, params) {
@@ -33,10 +34,10 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       }
       const saved = await attempts.take(state);
       if (!saved || !await canProvision(actor, group)) throw new RequestError(403, 'Group Space approval is no longer valid');
-      const { session, state: callbackState, approver } = await clientFor(state).callback(params, { redirect_uri: redirectUri });
+      const { session, state: callbackState, approver } = await clientFor(saved.applicationState).callback(params, { redirect_uri: redirectUri });
       try {
         const token = await session.getTokenInfo();
-        if (callbackState !== state || approver !== actor || token.iss !== hostOrigin || token.aud !== hostOrigin) {
+        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || token.aud !== hostOrigin) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
         return await provisionClubSpace({ group, session });
