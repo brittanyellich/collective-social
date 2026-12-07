@@ -16,6 +16,18 @@ test('browser session survives restart, checks upstream access, and clears at lo
   const secret = crypto.getRandomValues(new Uint8Array(32));
   let active = true;
   let revoked = 0;
+  const group = 'did:plc:club';
+  const club = { group, steward: actor,
+    begin: async (did, target) => {
+      assert.equal(did, actor);
+      assert.equal(target, group);
+      return new URL('https://groups.test/oauth/authorize');
+    },
+    complete: async (did, params) => {
+      assert.equal(did, actor);
+      assert.equal(params.get('state'), 'space-approval');
+    },
+  };
   const pds = {
     did: actor, getTokenInfo: async () => ({ sub: actor }),
     fetchHandler: async (path) => {
@@ -27,7 +39,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
     return { storage, handle: browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
-      resolveAccountId: async () => actor,
+      resolveAccountId: async () => actor, club, read: async () => ({ group: { id: group } }),
       clientFor: ({ attempt }) => ({
         authorize: async () => new URL('https://pds.test/authorize'),
         callback: async () => ({ state: attempt, session: pds }),
@@ -52,6 +64,17 @@ test('browser session survives restart, checks upstream access, and clears at lo
   try {
     const session = () => second.handle(new Request(origin + '/browser/session', { headers: { cookie: browserCookie } }));
     assert.deepEqual(await (await session()).json(), { id: actor });
+    const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
+      { headers: { cookie: browserCookie } }));
+    assert.equal((await read.json()).canSetUpSpace, true);
+    const begin = () => new Request(origin + '/browser/club-space/begin', {
+      method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
+    });
+    assert.equal((await second.handle(begin())).headers.get('location'), 'https://groups.test/oauth/authorize');
+    const callback = origin + '/browser/club-space/callback?state=space-approval';
+    assert.equal((await second.handle(new Request(callback))).status, 401);
+    const completed = await second.handle(new Request(callback, { headers: { cookie: browserCookie } }));
+    assert.equal(completed.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=ready');
     active = false;
     assert.equal((await session()).status, 401);
     active = true;

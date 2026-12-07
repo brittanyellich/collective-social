@@ -24,7 +24,7 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read }) {
+export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
   const denied = () => new Response(null, { status: 401, headers: defaults });
@@ -95,11 +95,32 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const saved = await current(request);
       return saved ? Response.json({ id: saved.actor }, { headers: defaults }) : denied();
     }
+    if (club && url.pathname.startsWith('/browser/club-space/')) {
+      const saved = await current(request);
+      if (!saved) return denied();
+      try {
+        if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
+          const body = await request.text();
+          if (body.length > 1024) return new Response(null, { status: 400, headers: defaults });
+          const approval = await club.begin(saved.actor, new URLSearchParams(body).get('group'));
+          return redirect(approval.href);
+        }
+        if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
+          await club.complete(saved.actor, url.searchParams);
+          return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=ready');
+        }
+      } catch {
+        return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
+      }
+    }
     if (read && request.method === 'GET' && url.pathname === '/browser/read') {
       const saved = await current(request);
       if (!saved) return denied();
       try {
-        return Response.json(await read(saved, url.searchParams.get('view'), url.searchParams.get('group')), { headers: defaults });
+        const group = url.searchParams.get('group');
+        const result = await read(saved, url.searchParams.get('view'), group);
+        const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: error.status === 404 ? 404 : 502, headers: defaults });
       }
