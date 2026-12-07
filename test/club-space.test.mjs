@@ -27,6 +27,9 @@ test('provisions a verified private Space once and recovers a lost create respon
   assert.deepEqual(await provisionClubSpace({ group, session }), { space, status: 'ready' });
   assert.equal(writes, 1);
   await assert.rejects(provisionClubSpace({ group: 'did:plc:other', session }), { status: 403 });
+  stored.policy.grants[1].write = true;
+  await assert.rejects(provisionClubSpace({ group, session }), { status: 409 });
+  delete stored.policy.grants[1].write;
   stored.policy.publicRead = true;
   await assert.rejects(provisionClubSpace({ group, session }), { status: 409 });
   assert.equal(writes, 1);

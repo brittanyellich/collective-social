@@ -15,8 +15,11 @@ export function clubSpaceTarget(group) {
 function privatePolicy(result, space) {
   const policy = result?.policy;
   return result?.space === space && policy?.$type === policyType
-    && policy.publicRead === false && Array.isArray(policy.grants)
-    && roles.every(role => policy.grants.some(grant => grant.role === role && grant.read === true));
+    && policy.publicRead === false && policy.unlisted === true
+    && Array.isArray(policy.grants) && policy.grants.length === roles.length
+    && roles.every(role => policy.grants.some(grant => grant?.role === role && grant.read === true
+      && (grant.write === undefined || grant.write === false)
+      && (grant.permissions === undefined || (Array.isArray(grant.permissions) && !grant.permissions.length))));
 }
 
 // session is an isolated host OAuth session obtained for a steward's explicit group consent.
