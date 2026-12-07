@@ -85,11 +85,6 @@ export function groupListsView(group, data) {
   const policy = value => value.kind === 'anyMember' ? 'Any member can add'
     : value.kind === 'selectedRoles' ? 'Can add: ' + value.roles.join(', ')
     : 'Can add: selected members';
-  const policyFields = (value = { kind: 'anyMember' }) => `<label>Who can add
-<select name="kind"><option value="anyMember"${value.kind === 'anyMember' ? ' selected' : ''}>Any member</option>
-<option value="selectedRoles"${value.kind === 'selectedRoles' ? ' selected' : ''}>Selected roles</option>
-<option value="specificPeople"${value.kind === 'specificPeople' ? ' selected' : ''}>Specific people</option></select></label>
-<label>Role names or member DIDs, separated by commas<input name="who" value="${h((value.roles ?? value.people ?? []).join(', '))}"></label>`;
   const addSource = list => `<form method="post" action="${base}/${path(list.id)}">
 ${field('retryId', crypto.randomUUID())}<label>Book or episode<select name="reference">
 <option value="">Choose an item or enter a link below</option>${data.choices.map(item =>
@@ -97,17 +92,37 @@ ${field('retryId', crypto.randomUUID())}<label>Book or episode<select name="refe
 <label>HTTPS link <input type="url" name="url"></label><label>Link title <input name="title" maxlength="100"></label>
 <button>Add to ${h(list.name)}</button></form>`;
   return `<div class="stack"><a href="${groupLink(group.id)}">← ${h(group.name)}</a><h1>Group lists</h1>
+${data.canManage ? `<a href="${groupLink(group.id)}/settings">Group settings</a>` : ''}
+${data.lists.some(list => list.canAdd) ? `<form method="get" action="${base}">
+<label>Search books and podcast episodes<input name="q" required maxlength="100" value="${h(data.filters?.query ?? '')}"></label>
+<label>Source<select name="kind"><option value="">All sources</option>
+<option value="book"${data.filters?.kind === 'book' ? ' selected' : ''}>BookHive</option>
+<option value="podcastEpisode"${data.filters?.kind === 'podcastEpisode' ? ' selected' : ''}>Voxport</option></select></label>
+<button>Search</button></form>${data.filters && !data.choices.length ? '<p>No matching books or episodes.</p>' : ''}` : ''}
 ${data.lists.map(list => `<section class="panel"><h2>${h(list.name)}</h2><p>${h(policy(list.policy))}</p>
 ${list.entries.length ? list.entries.map(({ item, contributor, contributorName }) =>
     `<a class="row" rel="noreferrer" href="${h(item.url ?? ('https://pdsls.dev/' + encodeURIComponent(item.uri)))}">
 <div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}
 ${list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
-${data.canManage ? `<details><summary>Edit contributors</summary><form method="post" action="/list-policy/${path(group.id)}/${path(list.id)}">
-${policyFields(list.policy)}<button>Save contributors</button></form></details>` : ''}</section>`).join('')}
-${data.canManage ? `<section class="panel"><h2>Create a group list</h2>
+</section>`).join('')}</div>`;
+}
+
+export function groupListSettingsView(group, data) {
+  const base = groupLink(group.id) + '/lists';
+  const policyFields = (value = { kind: 'anyMember' }) => `<label>Who can add
+<select name="kind"><option value="anyMember"${value.kind === 'anyMember' ? ' selected' : ''}>Any member</option>
+<option value="selectedRoles"${value.kind === 'selectedRoles' ? ' selected' : ''}>Selected roles</option>
+<option value="specificPeople"${value.kind === 'specificPeople' ? ' selected' : ''}>Specific people</option></select></label>
+<label>Role names or member DIDs, separated by commas<input name="who" value="${h((value.roles ?? value.people ?? []).join(', '))}"></label>`;
+  return `<div class="stack"><a href="${base}">← Group lists</a><h1>Group settings</h1>
+<h2>List contribution permissions</h2>
 <p>Roles: member, organizer, admin.</p><p>Members: ${data.people.map(person => h(person.name + ' ' + person.did)).join(', ')}</p>
+${data.lists.map(list => `<section class="panel"><h3>${h(list.name)}</h3>
+<form method="post" action="/list-policy/${path(group.id)}/${path(list.id)}">
+${policyFields(list.policy)}<button>Save contributors</button></form></section>`).join('')}
+<section class="panel"><h2>Create a group list</h2>
 <form method="post" action="${base}"><label>List name<input name="name" required maxlength="100"></label>
-<label>List ID<input name="list" required pattern="[a-z0-9-]{1,64}"></label>${policyFields()}<button>Create list</button></form></section>` : ''}</div>`;
+<label>List ID<input name="list" required pattern="[a-z0-9-]{1,64}"></label>${policyFields()}<button>Create list</button></form></section></div>`;
 }
 
 export function shelvesView(viewer, data, demo) {

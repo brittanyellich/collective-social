@@ -83,7 +83,7 @@ export function demoService(env, actor) {
     })));
   }
   const choices = [
-    ...Object.entries(books).map(([id, book]) => ({ id, kind: 'book', title: book.value.title, uri: book.uri })),
+    ...Object.entries(books).map(([id, book]) => ({ id, kind: 'book', title: book.value.title, creator: book.value.authors, uri: book.uri })),
     { id: 'qubit-episode', ...podcast },
   ];
   return {
@@ -105,6 +105,16 @@ export function demoService(env, actor) {
       const people = canManage ? await Promise.all(Object.values(members).map(async person =>
         (await memberships(person)).has(id) ? { did: person.did, name: person.name } : undefined)) : [];
       return { lists: await groupLists(id, item), choices, canManage, people: people.filter(Boolean) };
+    },
+    async searchListItems(id, { query, kind }) {
+      await group(id);
+      const terms = query.toLowerCase().split(/\s+/);
+      return { items: choices.filter(item => (!kind || kind === item.kind)
+        && terms.every(term => `${item.title} ${item.creator ?? ''}`.toLowerCase().includes(term))).slice(0, 30) };
+    },
+    async groupListSettings(id) {
+      requireAdmin(await group(id));
+      return this.groupLists(id);
     },
     async createGroupList(id, { list, name, policy }) {
       const item = await group(id);
