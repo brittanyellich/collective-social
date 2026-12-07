@@ -246,6 +246,22 @@ test('group-owned lists share current contribution rules between browser and MCP
   const changed = await member('add_list_item', { ...addition, source: { kind: 'link', url: 'https://example.test/', title: 'Different' } });
   assert.equal(changed.isError, true);
   assert.equal((await admin('group_list', { group, list })).structuredContent.entries.length, 1);
+  const search = await member('search_list_items', { group, query: 'Austen', kind: 'book' });
+  assert.ok(search.structuredContent.items.some(item => item.uri === books.persuasion.uri));
+  const episodes = await member('search_list_items', { group, query: 'qubits', kind: 'podcastEpisode' });
+  assert.equal(episodes.structuredContent.items[0].title, 'Taking Care of Your Qubits');
+  assert.equal((await outsider('search_list_items', { group, query: 'Austen' })).isError, true);
+  const searchPage = await request('/groups/overcommitted/lists?q=Austen&kind=book', { headers: browser('theo') });
+  assert.match(await searchPage.text(), /<option value="at:\/\/[^"]+">Book · Persuasion/);
+  const settings = await request('/groups/overcommitted/settings', { headers: browser('maya') });
+  assert.match(await settings.text(), /List contribution permissions/);
+  assert.equal((await request('/groups/overcommitted/settings', { headers: browser('theo') })).status, 403);
+  const policyUpdate = await request('/list-policy/overcommitted/club-picks', {
+    method: 'POST', headers: browser('maya', { origin }),
+    body: new URLSearchParams({ kind: 'selectedRoles', who: 'organizer' }),
+  });
+  assert.equal(policyUpdate.status, 303);
+  assert.equal((await member('add_list_item', addition)).isError, true);
   const page = await request('/groups/overcommitted/lists', { headers: browser('theo') });
   assert.match(await page.text(), /Club picks.*Persuasion.*Added by Theo Rivera/s);
   const created = await request('/groups/overcommitted/lists', {

@@ -21,3 +21,8 @@ export function canContribute(policy, { roles, did }) {
     || (policy.kind === 'selectedRoles' && roles.some(role => policy.roles.includes(role)))
     || (policy.kind === 'specificPeople' && policy.people.includes(did));
 }
+
+export const listSearch = z.object({
+  query: z.string().trim().min(1).max(100),
+  kind: z.enum(['book', 'podcastEpisode']).optional(),
+});

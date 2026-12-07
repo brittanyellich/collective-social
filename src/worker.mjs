@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
 import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
-import { listKey, listName, listPolicy, listSource, retryId } from './group-list.mjs';
+import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupListsView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -182,15 +182,26 @@ ${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
     && four === undefined) {
     const input = await form(request, z.object({ kind: z.enum(['anyMember', 'selectedRoles', 'specificPeople']), who: z.string().max(4096) }));
     await service.setGroupListPolicy(two, three, contributionPolicy(input));
-    return redirect(`/groups/${two}/lists`);
+    return redirect(`/groups/${two}/settings`);
   }
   if (one === 'groups') {
     if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
     if (!key.safeParse(two).success) return text('Not found', 404);
+    if (demo && method === 'GET' && three === 'settings' && four === undefined) {
+      const settings = await service.groupListSettings(two);
+      const group = await service.group(two);
+      return html('Group settings', groupListSettingsView(group, settings), viewer, '/groups');
+    }
     if (demo && three === 'lists') {
       if (method === 'GET' && four === undefined) {
         const group = await service.group(two);
-        return html('Group lists', groupListsView(group, await service.groupLists(two)), viewer, '/groups');
+        const data = await service.groupLists(two);
+        const filters = url.searchParams.has('q') ? listSearch.safeParse({
+          query: url.searchParams.get('q'), kind: url.searchParams.get('kind') || undefined,
+        }) : undefined;
+        if (filters && !filters.success) throw new RequestError(400, 'Enter a search of up to 100 characters');
+        const choices = filters ? (await service.searchListItems(two, filters.data)).items : [];
+        return html('Group lists', groupListsView(group, { ...data, choices, filters: filters?.data }), viewer, '/groups');
       }
       if (method === 'POST' && four === undefined) {
         const { list, name, ...input } = await form(request, z.object({ list: listKey, name: listName,

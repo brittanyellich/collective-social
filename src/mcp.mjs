@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { groupDid, membershipScope } from './group-directory.mjs';
-import { listKey, listName, listPolicy, listSource, retryId } from './group-list.mjs';
+import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
 export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
@@ -55,6 +55,10 @@ export async function mcp(request, service) {
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
     section.merge(post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
   if (service.groupLists) {
+    if (service.searchListItems) {
+      tool('collective_search_list_items', 'Search books and podcast episodes available to add to a group list.',
+        group.merge(listSearch), false, ({ group: id, ...filters }) => service.searchListItems(id, filters));
+    }
     const list = group.extend({ list: listKey });
     tool('collective_group_lists', 'List private group lists and who can contribute.', group, false,
       ({ group: id }) => service.groupLists(id));
