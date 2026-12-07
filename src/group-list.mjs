@@ -9,8 +9,9 @@ export const listPolicy = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('selectedRoles'), roles: z.array(role).min(1).max(20) }),
   z.strictObject({ kind: z.literal('specificPeople'), people: z.array(did).min(1).max(50) }),
 ]);
+export const bookListUri = z.string().max(768).regex(/^at:\/\/did:[a-z0-9]+:[A-Za-z0-9.:%_-]+\/buzz\.bookhive\.book\/[A-Za-z0-9._~:-]+$/);
 export const listSource = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('book'), uri: z.string().max(768).regex(/^at:\/\/did:[a-z0-9]+:[A-Za-z0-9.:%_-]+\/buzz\.bookhive\.book\/[A-Za-z0-9._~:-]+$/) }),
+  z.strictObject({ kind: z.literal('book'), uri: bookListUri }),
   z.strictObject({ kind: z.literal('podcastEpisode'), uri: z.string().max(768).regex(/^at:\/\/did:[a-z0-9]+:[A-Za-z0-9.:%_-]+\/live\.voxport\.podcast\.episode\/[A-Za-z0-9._~:-]+$/) }),
   z.strictObject({ kind: z.literal('link'), url: z.url({ protocol: /^https$/ }).max(2048), title: listName }),
 ]);

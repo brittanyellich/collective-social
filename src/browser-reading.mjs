@@ -13,14 +13,17 @@ function summary(group) {
     initials: name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() };
 }
 
+export async function browserBookHive(did, { resolveIdentity, fetch }) {
+  const identity = await resolveIdentity(did);
+  const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
+    && service.type === 'AtprotoPersonalDataServer')?.serviceEndpoint;
+  if (identity.did !== did || typeof endpoint !== 'string') throw new RequestError(502, 'BookHive library unavailable');
+  return bookHivePds({ repo: did, pds: endpoint, fetch });
+}
+
+
 export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
-  async function library(did) {
-    const identity = await resolveIdentity(did);
-    const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
-      && service.type === 'AtprotoPersonalDataServer')?.serviceEndpoint;
-    if (identity.did !== did || typeof endpoint !== 'string') throw new RequestError(502, 'BookHive library unavailable');
-    return bookHivePds({ repo: did, pds: endpoint, fetch });
-  }
+  const library = did => browserBookHive(did, { resolveIdentity, fetch });
 
   function reader(host, actor) {
     return atmosphereReader({ actor, library, async query(method, parameters) {
