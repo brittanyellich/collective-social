@@ -711,6 +711,8 @@ main.sign-in {
 .club-discussion .button {
   background: var(--yellow);
   color: #29231d;
+}
+
 .reader-profile {
   padding: 0;
   overflow: hidden;
