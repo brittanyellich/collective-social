@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
 import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
+import { listKey, listName, listPolicy, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupListsView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -42,6 +43,14 @@ async function form(request, schema) {
   const result = schema.strict().safeParse(Object.fromEntries(new URLSearchParams(payload + decoder.decode())));
   if (!result.success) throw new RequestError(400, 'Check the form and try again');
   return result.data;
+}
+
+function contributionPolicy({ kind, who }) {
+  const entries = who.split(',').map(value => value.trim()).filter(Boolean);
+  const policy = listPolicy.safeParse(kind === 'selectedRoles' ? { kind, roles: entries }
+    : kind === 'specificPeople' ? { kind, people: entries } : { kind });
+  if (!policy.success) throw new RequestError(400, 'Choose at least one valid role or person');
+  return policy.data;
 }
 
 const demoEnabled = (url, env) => env.COLLECTIVE_DEMO === 'true'
@@ -156,9 +165,37 @@ async function handler(request, env) {
   if (method === 'GET' && one === 'shelves' && two === undefined) {
     return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
   }
+  if (demo && one === 'list-policy' && method === 'POST' && key.safeParse(two).success && listKey.safeParse(three).success
+    && four === undefined) {
+    const input = await form(request, z.object({ kind: z.enum(['anyMember', 'selectedRoles', 'specificPeople']), who: z.string().max(4096) }));
+    await service.setGroupListPolicy(two, three, contributionPolicy(input));
+    return redirect(`/groups/${two}/lists`);
+  }
   if (one === 'groups') {
     if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
     if (!key.safeParse(two).success) return text('Not found', 404);
+    if (demo && three === 'lists') {
+      if (method === 'GET' && four === undefined) {
+        const group = await service.group(two);
+        return html('Group lists', groupListsView(group, await service.groupLists(two)), viewer, '/groups');
+      }
+      if (method === 'POST' && four === undefined) {
+        const { list, name, ...input } = await form(request, z.object({ list: listKey, name: listName,
+          kind: z.enum(['anyMember', 'selectedRoles', 'specificPeople']), who: z.string().max(4096) }));
+        await service.createGroupList(two, { list, name, policy: contributionPolicy(input) });
+        return redirect(`/groups/${two}/lists`);
+      }
+      if (method === 'POST' && listKey.safeParse(four).success) {
+        const input = await form(request, z.object({ reference: z.string().max(768), url: z.string().max(2048),
+          title: z.string().max(100), retryId }));
+        const selected = input.reference ? { kind: input.reference.includes('/live.voxport.podcast.episode/') ? 'podcastEpisode' : 'book',
+          uri: input.reference } : { kind: 'link', url: input.url, title: input.title };
+        const source = listSource.safeParse(selected);
+        if (!source.success) throw new RequestError(400, 'Choose a book or episode, or enter a titled HTTPS link');
+        await service.addGroupListItem(two, four, source.data, input.retryId);
+        return redirect(`/groups/${two}/lists`);
+      }
+    }
     if (method === 'GET' && three === undefined) {
       const group = await service.group(two);
       return html(group.name, groupView(group, await service.shelves()), viewer, '/groups');
