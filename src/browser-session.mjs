@@ -136,6 +136,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
         }
         if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (view === 'groups' && club && saved.actor === club.steward) {
+          const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
+          if (setupGroup) result.setupGroup = setupGroup;
+        }
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;

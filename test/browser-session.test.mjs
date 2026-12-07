@@ -52,7 +52,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
     return { storage, handle: browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
-      resolveAccountId: async () => actor, club, read: async () => ({ group: { id: group } }),
+      resolveAccountId: async () => actor, club, read: async (_saved, view) => view === 'groups' ? { groups: [{ id: group, name: 'Book club' }] } : { group: { id: group } },
       clientFor: ({ attempt }) => ({
         authorize: async () => new URL('https://pds.test/authorize'),
         callback: async () => ({ state: attempt, session: pds }),
@@ -77,6 +77,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
   try {
     const session = () => second.handle(new Request(origin + '/browser/session', { headers: { cookie: browserCookie } }));
     assert.deepEqual(await (await session()).json(), { id: actor });
+    const groups = await second.handle(new Request(origin + '/browser/read?view=groups',
+      { headers: { cookie: browserCookie } }));
+    assert.deepEqual((await groups.json()).setupGroup, { id: group, name: 'Book club' });
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
     assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });

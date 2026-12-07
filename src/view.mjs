@@ -60,8 +60,11 @@ ${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="ro
 <a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
 }
 
-export function groupsView(groups) {
-  return `<h1>Groups</h1><h2>My groups</h2><div class="grid">${groups.map((group) =>
+export function groupsView(groups, { setupGroup } = {}) {
+  const setup = setupGroup ? `<section class="panel"><h2>Set up a book club</h2>
+<p>Choose your Atmosphere Group to set up its private club Space.</p>
+${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : '';
+  return `<h1>Groups</h1>${setup}<h2>My groups</h2><div class="grid">${groups.map((group) =>
     `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
 <div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>`;
 }
