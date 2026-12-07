@@ -141,7 +141,7 @@ const server = createServer(async (req, res) => {
     if (browser && req.method === 'GET' && url.pathname === '/browser/atproto/jwks.json') {
       return send(res, 200, JSON.stringify(browser.jwks), 'application/json');
     }
-    if (browser && /^\/browser\/(login|callback|logout|session)$/.test(url.pathname)) {
+    if (browser && /^\/browser\/(login|callback|logout|session|read)$/.test(url.pathname)) {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(new URL(url.pathname + url.search, browser.origin), {
@@ -174,7 +174,7 @@ function stop() {
   server.close(async () => {
     await seedIndex;
     index?.close();
-    close();
+    await close();
   });
 }
 process.once('SIGINT', stop);

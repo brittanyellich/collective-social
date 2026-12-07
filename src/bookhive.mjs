@@ -78,6 +78,10 @@ export function bookHivePds({ repo, pds, fetch: run = fetch }) {
       if (record.uri !== uri || record.value.$type !== bookType) throw new Error('Unexpected BookHive record returned');
       return record;
     },
+    async books() {
+      const { records, truncated } = await collection(bookType);
+      return { statuses: records, truncated };
+    },
     async shelves() {
       const [books, lists, items] = await Promise.all([bookType, shelfType, itemType].map(collection));
       return { statuses: books.records, shelves: shelfView(books.records, lists.records, items.records),

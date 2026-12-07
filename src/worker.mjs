@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
 import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
+import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 import { bookView, groupsView, groupView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
 
@@ -99,17 +100,30 @@ async function handler(request, env) {
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
     return browser(request, url.pathname + url.search);
   }
-  if (browser && request.method === 'GET' && url.pathname === '/') {
-    const session = await browser(request, '/browser/session');
-    if (session.ok) {
-      return html('Home', '<section class="panel"><h1>You’re signed in</h1>'
-        + '<p>Group reading will appear here once the group connection is enabled.</p>'
-        + '<form method="post" action="/browser/logout"><button>Sign out</button></form></section>');
+  if (browser && request.method === 'GET') {
+    const groupPath = /^\/groups\/([^/]+)$/.exec(url.pathname);
+    const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
+    const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
+    const view = group && groupDid.test(group) ? 'group' :
+      (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
+    if (!view) return text('Not found', 404);
+    const params = new URLSearchParams({ view, ...(group && { group }) });
+    const response = await browser(request, '/browser/read?' + params);
+    if (response.status === 401) {
+      if (view !== 'home') return redirect('/');
+      const page = html('Sign in', welcome(false, { browser: true, failed: url.searchParams.get('signin') === 'failed' }));
+      page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
+      return page;
     }
-    if (session.status !== 401) return text('Sign-in service unavailable', 503);
-    const page = html('Sign in', welcome(false, { browser: true, failed: url.searchParams.get('signin') === 'failed' }));
-    page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
-    return page;
+    if (response.status === 404) return text('Group unavailable', 404);
+    if (!response.ok) return text('Reading data is temporarily unavailable', 503);
+    const data = await response.json();
+    const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
+    const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
+    if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
+    if (view === 'groups') return html('Groups', note + groupsView(data.groups) + signOut, data.viewer, '/groups');
+    if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
+    return html(data.group.name, note + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
   let service;

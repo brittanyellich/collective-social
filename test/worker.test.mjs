@@ -110,7 +110,7 @@ test('Atmosphere reader queries only group-authorized member libraries and Space
     throw new Error('Unexpected XRPC method');
   }, library(did) {
     assert.equal(did, actor);
-    return { shelves: async () => ({ statuses: [books.quantum, books.frankenstein] }) };
+    return { books: async () => ({ statuses: [books.quantum, books.frankenstein] }) };
   } });
   await assert.rejects(reader.reading(other), { status: 404 });
   const result = await reader.reading(group);

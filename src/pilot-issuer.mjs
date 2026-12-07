@@ -1,3 +1,5 @@
+import { createSafeFetch } from '@atproto-labs/fetch-node';
+import { browserReading } from './browser-reading.mjs';
 import { browserSessions } from './browser-session.mjs';
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
@@ -7,7 +9,7 @@ import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, membershipScope } from './group-directory.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
-import { groupPdsScopes } from './pds-service-auth.mjs';
+import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
 
 export const mcpScope = 'collective:mcp';
 export const joinScope = 'collective:groups:join';
@@ -28,6 +30,7 @@ export async function createPilotIssuer(config) {
   const secret = Buffer.from(config.storageKey, 'base64');
   const state = openIssuerStorage(config.filename);
   let grants;
+  let browserFetch;
   try {
     grants = openIssuerGrants({ filename: config.filename, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
@@ -106,29 +109,41 @@ export async function createPilotIssuer(config) {
       }
       const id = new URL('/browser/atproto/client.json', issuer).href;
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
-        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: 'atproto',
+        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
         throw new TypeError('Use separate browser and MCP signing keys');
       }
       const browserStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: id, kind, partition });
+      browserFetch = createSafeFetch({ allowImplicitRedirect: true });
       const sdkSessions = browserStore('browser-pds-session');
       const browserClientFor = ({ actor, attempt }) => new NodeOAuthClient({
-        clientMetadata: browserClientMetadata, keyset: browserKeys, requestLock,
+        clientMetadata: browserClientMetadata, keyset: browserKeys, requestLock, fetch: browserFetch,
         sessionStore: actor ? subjectSessionStore(sdkSessions, actor) : sdkSessions,
         stateStore: browserStore('browser-pds-state', attempt),
       });
       const browserClient = browserClientFor({ attempt: 'service' });
+      const listings = Object.entries(config.groups?.listings ?? {});
+      const hosts = [...new Map([...listings.map(([, host]) => host), ...(config.groups?.hosts ?? [])]
+        .map(host => [host.audience, host])).values()];
+      const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did),
+        credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
+        resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
+        fetch: browserFetch });
       browser = { origin: browserUrl.origin, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
-          sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient }) };
+          sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
+          scope: browserClientMetadata.scope, read }) };
     }
     return { provider, bridge, browser, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
-      prune: grants.prune, close() { state.close(); grants.close(); } };
+      prune: grants.prune, async close() {
+        state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose]();
+      } };
   } catch (error) {
     state.close();
     grants?.close();
+    await browserFetch?.[Symbol.asyncDispose]();
     throw error;
   }
 }

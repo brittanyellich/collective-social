@@ -24,7 +24,7 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client }) {
+export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
   const denied = () => new Response(null, { status: 401, headers: defaults });
@@ -38,7 +38,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const pds = await client.restore(saved.actor);
       if (pds.did !== saved.actor) return;
       const response = await pds.fetchHandler('/xrpc/com.atproto.server.getSession', { method: 'GET', redirect: 'error' });
-      if (response.ok && (await response.json()).did === saved.actor) return saved;
+      if (response.ok) {
+        const account = await response.json();
+        if (account.did === saved.actor) return { ...saved, name: account.handle };
+      }
     } catch {
       // A temporary PDS outage should not erase the durable session.
     }
@@ -60,7 +63,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (!actor) return failure();
         const attempt = newId();
         const authorization = await clientFor({ actor, attempt }).authorize(actor, {
-          scope: 'atproto', state: attempt, redirect_uri: callback.href,
+          scope, state: attempt, redirect_uri: callback.href,
         });
         await attempts.set(hash(attempt), { actor });
         return redirect(authorization.href, setCookie(attemptName, attempt, 600));
@@ -76,7 +79,9 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       try {
         const { session, state } = await clientFor({ actor: saved.actor, attempt })
           .callback(url.searchParams, { redirect_uri: callback.href });
-        if (state !== attempt || session.did !== saved.actor || (await session.getTokenInfo()).sub !== saved.actor) return failure();
+        const token = await session.getTokenInfo();
+        if (state !== attempt || session.did !== saved.actor || token.sub !== saved.actor
+          || (scope !== 'atproto' && !scope.split(' ').every(value => token.scope?.split(' ').includes(value)))) return failure();
         const previous = cookie(request, sessionName);
         if (previous) await sessions.del(hash(previous));
         const id = newId();
@@ -89,6 +94,15 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
     if (request.method === 'GET' && url.pathname === '/browser/session') {
       const saved = await current(request);
       return saved ? Response.json({ id: saved.actor }, { headers: defaults }) : denied();
+    }
+    if (read && request.method === 'GET' && url.pathname === '/browser/read') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      try {
+        return Response.json(await read(saved, url.searchParams.get('view'), url.searchParams.get('group')), { headers: defaults });
+      } catch (error) {
+        return new Response(null, { status: error.status === 404 ? 404 : 502, headers: defaults });
+      }
     }
     if (request.method === 'POST' && url.pathname === '/browser/logout') {
       const id = cookie(request, sessionName);
