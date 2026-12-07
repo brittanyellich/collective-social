@@ -126,7 +126,7 @@ ${shelves.statuses.length ? `<form class="panel compact" method="post" action="$
 <a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
 ${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }
-export function groupListsView(group, data, { readOnly = false } = {}) {
+export function groupListsView(group, data, { readOnly = false, editStatus } = {}) {
   const base = groupLink(group.id) + '/lists';
   const types = { book: 'Book', podcastEpisode: 'Episode', link: 'Link' };
   const policy = value => value.kind === 'anyMember' ? 'Any member can add'
@@ -138,7 +138,15 @@ ${field('retryId', crypto.randomUUID())}${data.canSearch ? `<label>Book or episo
     `<option value="${h(item.uri)}">${h(types[item.kind])} · ${h(item.title)}</option>`).join('')}</select></label>` : '<label>BookHive or Voxport AT URI <input name="reference" maxlength="768"></label>'}
 <label>HTTPS link <input type="url" name="url"></label><label>Link title <input name="title" maxlength="100"></label>
 <button>Add to ${h(list.name)}</button></form>`;
+  const edit = list => `<details><summary>Edit list or add a book</summary>
+<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'rename')}
+<label>List name <input name="name" required maxlength="100" value="${h(list.name)}"></label>
+<button>Approve rename</button></form>
+<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('retryId', crypto.randomUUID())}
+<label>BookHive book AT URI <input name="uri" required maxlength="768"></label>
+<button>Approve adding book</button></form></details>`;
   return `<div class="stack"><a href="${groupLink(group.id)}">← ${h(group.name)}</a><h1>Group lists</h1>
+${editStatus === 'saved' ? '<p role="status">List change saved.</p>' : editStatus === 'failed' ? '<p role="alert">The list change could not be saved. Check group approval and try again.</p>' : ''}
 ${data.canManage ? `<a href="${groupLink(group.id)}/settings">Group settings</a>` : ''}
 ${data.canSearch && data.lists.some(list => list.canAdd) ? `<form method="get" action="${base}">
 <label>Search books and podcast episodes<input name="q" required maxlength="100" value="${h(data.filters?.query ?? '')}"></label>
@@ -150,7 +158,7 @@ ${data.lists.map(list => `<section class="panel"><h2>${h(list.name)}</h2><p>${h(
 ${list.entries.length ? list.entries.map(({ item, contributor, contributorName }) =>
     `<a class="row" rel="noreferrer" href="${h(item.url ?? ('https://pdsls.dev/' + encodeURIComponent(item.uri)))}">
 <div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}
-${readOnly ? '<p>List editing and additions are unavailable on this page.</p>' : list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
+${list.canApproveEdit ? edit(list) : readOnly ? '<p>List editing and additions are unavailable on this page.</p>' : list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
 </section>`).join('')}</div>`;
 }
 

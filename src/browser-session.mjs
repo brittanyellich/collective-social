@@ -1,3 +1,5 @@
+import { rehearsalListEdit } from './rehearsal-list-editor.mjs';
+import { rehearsalList } from './club-space-rehearsal.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
 const sessionName = '__Host-collective-browser';
@@ -100,24 +102,31 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const saved = await current(request);
       if (!saved) return denied();
       const write = url.pathname.startsWith('/browser/club-space/write/');
+      const edit = url.pathname.startsWith('/browser/club-space/edit/');
       const item = url.pathname.startsWith('/browser/club-space/item/');
-      const flow = item ? club.item : write ? club.write : club;
+      const flow = edit ? club.edit : item ? club.item : write ? club.write : club;
       if (!flow) return new Response(null, { status: 404, headers: defaults });
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
           const body = await request.text();
           if (body.length > 1024) return new Response(null, { status: 400, headers: defaults });
-          const approval = await flow.begin(saved.actor, new URLSearchParams(body).get('group'));
+          const fields = new URLSearchParams(body);
+          const group = fields.get('group');
+          fields.delete('group');
+          const intent = edit ? rehearsalListEdit.parse(Object.fromEntries(fields)) : undefined;
+          const approval = await flow.begin(saved.actor, group, intent);
           return redirect(approval.href);
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           await flow.complete(saved.actor, url.searchParams);
-          if (!write && !item && club.setupReceipts) {
+          if (!write && !item && !edit && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
+          if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
           return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
+        if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=failed');
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
       }
     }
@@ -164,6 +173,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
+          const canEdit = club.edit && saved.actor === club.steward;
+          if (canEdit) for (const list of lists.lists) list.canApproveEdit = list.id === rehearsalList;
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
         }
         if (view === 'group' && club?.readThread && group === club.group && result.group?.club) {

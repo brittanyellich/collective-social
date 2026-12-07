@@ -13,17 +13,17 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
   const validState = /^[a-zA-Z0-9_-]{22,128}$/;
 
   return {
-    async begin(actor, target) {
+    async begin(actor, target, intent) {
       if (!groupDid.test(actor ?? '') || target !== group || !await canProvision(actor, group)) {
         throw new RequestError(403, 'Space creation requires group administrator permission');
       }
       const state = randomBytes(32).toString('base64url');
       const { url, callbackState } = await clientFor(state).authorize(group, {
-        scope, state, redirect_uri: redirectUri,
+        scope: typeof scope === 'function' ? scope(intent) : scope, state, redirect_uri: redirectUri,
       });
       if (url.origin !== hostOrigin) throw new RequestError(502, 'Unexpected Group Host authorization server');
       if (!validState.test(callbackState ?? '')) throw new RequestError(502, 'Group Host callback state unavailable');
-      await attempts.set(callbackState, { actor, applicationState: state, expires: Date.now() + 600_000 });
+      await attempts.set(callbackState, { actor, applicationState: state, ...(intent && { intent }), expires: Date.now() + 600_000 });
       return url;
     },
     async complete(actor, params) {
@@ -45,7 +45,7 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
         if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
-        const approved = await afterApproval({ session, approver, actor });
+        const approved = await afterApproval({ session, approver, actor, intent: saved.intent });
         installed = true;
         return approved;
       } finally {

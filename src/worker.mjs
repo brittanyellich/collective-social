@@ -107,11 +107,14 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
   }
-  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item)\/)?begin$/.test(url.pathname)) {
-    const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid) }));
+  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit)\/)?begin$/.test(url.pathname)) {
+    const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid),
+      action: z.enum(['rename', 'add']).optional(), name: z.string().max(100).optional(), uri: z.string().max(768).optional(),
+      retryId: z.string().max(128).optional(),
+    }));
     return browser(request, url.pathname, new URLSearchParams(input).toString());
   }
-  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item)\/)?callback$/.test(url.pathname)) {
+  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit)\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
@@ -168,7 +171,7 @@ async function handler(request, env) {
     }
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
-    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true }) + signOut, data.viewer, '/groups');
+    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>

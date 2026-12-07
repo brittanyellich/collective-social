@@ -407,3 +407,20 @@ callback read uses a single DELETE RETURNING statement. Before switching the
 apex, verify issuer metadata and browser sign-in, then replace the hosted
 container and check that the browser session survives and a revoked MCP
 fixture grant remains revoked.
+
+### Steward rehearsal list editor
+
+The browser list editor is off by default. Enable it with
+`clubSpace.editRehearsalList` on the rehearsal issuer only after checking the
+Space's group-admin permissions. For a rename the Group Host must allow
+`action=update` on `app.collectivesocial.group.list`. The original rehearsal
+policy provides only list creation and item creation permissions. Adding a
+BookHive book uses the existing `action=create` item permission.
+
+Each form requests its own Group Host approval and stores the intended
+operation in single-use OAuth state. It can only target the existing
+`space-rehearsal` list. The editor rechecks admin membership and the list's
+contribution policy, and discards the group grant after the callback. The
+list revision check before item creation is an app check. The reference
+Space write schemas do not provide an atomic cross-record condition, so
+this flow stays restricted to the rehearsal steward and test list.

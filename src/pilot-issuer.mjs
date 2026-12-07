@@ -1,3 +1,5 @@
+import { bookReference } from './bookhive.mjs';
+import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
 import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
@@ -9,7 +11,7 @@ import { rehearsalItemLease, rehearsalList, stewardRehearsal } from './club-spac
 import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
-import { browserReading } from './browser-reading.mjs';
+import { browserBookHive, browserReading } from './browser-reading.mjs';
 import { browserSessions } from './browser-session.mjs';
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
@@ -239,6 +241,29 @@ export async function createPilotIssuer(config) {
             credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace }),
             fetch: browserFetch });
           club.readLists = (actor, target) => spaceGroupLists({ actor, rehearsal: true, ...reader }).groupLists(target);
+          if (config.clubSpace.editRehearsalList === true) {
+            const callbackPath = '/browser/club-space/edit/callback';
+            const clientId = new URL('/browser/club-space/edit/client.json', issuer).href;
+            const scopes = rehearsalListEditScopes(group);
+            const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Rehearsal List Editor',
+              redirect_uris: [new URL(callbackPath, browserUrl).href], scope: ['atproto', ...scopes].join(' ') };
+            const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+            const resolveSource = async ({ uri }) => {
+              const { repo } = bookReference(uri);
+              const library = await browserBookHive(repo, { fetch: browserFetch,
+                resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }) });
+              const record = await library.book(uri);
+              return { title: record.value.title, cid: record.cid };
+            };
+            club.edit = { metadata, ...clubSpaceConsent({
+              origin: browserUrl.origin, hostOrigin, group, callbackPath, attempts: store('club-consent'),
+              scope: intent => 'atproto ' + scopes[intent?.action === 'rename' ? 0 : 1],
+              clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+              afterApproval: ({ intent, ...approval }) => editRehearsalList({
+                group, steward, origin: hostOrigin, ...approval, ...reader, resolveSource,
+              }, intent),
+            }) };
+          }
           if (itemPilot) {
             itemLease = rehearsalItemLease({ steward });
             const clientId = new URL('/browser/club-space/item/client.json', issuer).href;

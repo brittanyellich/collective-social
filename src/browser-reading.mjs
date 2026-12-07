@@ -13,18 +13,20 @@ function summary(group) {
     initials: name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() };
 }
 
-export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
-  async function activePds(did) {
-    const identity = await resolveIdentity(did);
-    const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
-      && service.type === 'AtprotoPersonalDataServer')?.serviceEndpoint;
-    if (identity.did !== did || typeof endpoint !== 'string') throw new RequestError(502, 'BookHive library unavailable');
-    return endpoint;
-  }
+async function activePds(did, resolveIdentity) {
+  const identity = await resolveIdentity(did);
+  const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
+    && service.type === 'AtprotoPersonalDataServer')?.serviceEndpoint;
+  if (identity.did !== did || typeof endpoint !== 'string') throw new RequestError(502, 'BookHive library unavailable');
+  return endpoint;
+}
 
-  async function library(did) {
-    return bookHivePds({ repo: did, pds: await activePds(did), fetch });
-  }
+export async function browserBookHive(did, { resolveIdentity, fetch }) {
+  return bookHivePds({ repo: did, pds: await activePds(did, resolveIdentity), fetch });
+}
+
+export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
+  const library = did => browserBookHive(did, { resolveIdentity, fetch });
 
   async function publicProfile(actor, pds) {
     const endpoint = new URL('/xrpc/com.atproto.repo.getRecord', pds);
@@ -87,7 +89,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
   return async function read({ actor, name }, view, id) {
     const viewer = { id: actor, name: name || actor };
     if (view === 'shelves' || view === 'profile') {
-      const pds = await activePds(actor);
+      const pds = await activePds(actor, resolveIdentity);
       const [shelves, profile, memberships] = await Promise.all([
         bookHivePds({ repo: actor, pds, fetch }).shelves(),
         view === 'profile' ? publicProfile(actor, pds).catch(() => undefined) : undefined,
