@@ -135,17 +135,17 @@ export async function createPilotIssuer(config) {
         fetch: browserFetch });
       let club;
       if (config.clubSpace) {
-        const { group, steward } = config.clubSpace;
+        const { group, steward, rehearsal = false } = config.clubSpace;
         const hostOrigin = config.groups?.listings?.[group]?.origin;
         const host = URL.parse(hostOrigin);
-        if (!groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
+        if (typeof rehearsal !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
           throw new TypeError('Expected a pinned Group Host and approved Space steward');
         }
         const clubId = new URL('/browser/club-space/client.json', issuer).href;
         const clubMetadata = {
           ...browserClientMetadata, client_id: clubId, client_name: 'Collective Social Space Setup',
           redirect_uris: [new URL('/browser/club-space/callback', browserUrl).href],
-          scope: 'atproto ' + clubSpaceTarget(group).scope,
+          scope: 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
         };
         const clubStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: clubId, kind, partition });
         const clientFor = attempt => {
@@ -183,8 +183,8 @@ export async function createPilotIssuer(config) {
             },
           };
         };
-        club = { group, steward, metadata: clubMetadata, ...clubSpaceConsent({
-          origin: browserUrl.origin, hostOrigin, group, attempts: clubStore('club-consent'), clientFor,
+        club = { group, steward, rehearsal, metadata: clubMetadata, ...clubSpaceConsent({
+          origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor,
           canProvision: actor => actor === steward,
         }) };
       }
