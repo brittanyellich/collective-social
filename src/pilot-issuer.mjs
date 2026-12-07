@@ -150,9 +150,17 @@ export async function createPilotIssuer(config) {
         const clubStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: clubId, kind, partition });
         const clientFor = attempt => {
           let approver;
+          let callbackState;
+          const oauthStates = clubStore('club-oauth-state', attempt);
           const oauth = new NodeOAuthClient({
             clientMetadata: clubMetadata, keyset: browserKeys, requestLock,
-            stateStore: clubStore('club-oauth-state', attempt),
+            stateStore: {
+              ...oauthStates,
+              set(id, value) {
+                callbackState = id;
+                return oauthStates.set(id, value);
+              },
+            },
             sessionStore: subjectSessionStore(clubStore('club-oauth-session', attempt), group),
             async fetch(input, init) {
               const target = new URL(input instanceof Request ? input.url : input);
@@ -165,7 +173,10 @@ export async function createPilotIssuer(config) {
             },
           });
           return {
-            authorize: (...args) => oauth.authorize(...args),
+            async authorize(...args) {
+              const url = await oauth.authorize(...args);
+              return { url, callbackState };
+            },
             async callback(...args) {
               const result = await oauth.callback(...args);
               return { ...result, approver };

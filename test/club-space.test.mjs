@@ -46,9 +46,15 @@ test('only the initiating browser can consume the steward approval', async () =>
       take(key) { const value = attempts.get(key); attempts.delete(key); return value; } },
     canProvision: did => did === actor,
     clientFor: state => ({
-      authorize: async () => new URL('/authorize?' + new URLSearchParams({ state }), host),
-      callback: async () => ({ state, approver: 'did:plc:another-admin',
-        session: { getTokenInfo: async () => ({ iss: host, aud: host }), signOut: async () => { signedOut = true; } } }),
+      authorize: async () => {
+        const callbackState = 'sdk-generated-state-that-differs-from-app-state';
+        return { callbackState, url: new URL('/authorize?' + new URLSearchParams({ state: callbackState }), host) };
+      },
+      callback: async params => {
+        assert.notEqual(params.get('state'), state);
+        return { state, approver: 'did:plc:another-admin',
+        session: { getTokenInfo: async () => ({ iss: host, aud: host }), signOut: async () => { signedOut = true; } } };
+      },
     }),
   });
   const url = await consent.begin(actor, group);
