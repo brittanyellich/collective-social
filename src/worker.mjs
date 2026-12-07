@@ -107,11 +107,11 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
   }
-  if (browser && request.method === 'POST' && url.pathname === '/browser/club-space/begin') {
+  if (browser && request.method === 'POST' && /^\/browser\/club-space\/(write\/)?begin$/.test(url.pathname)) {
     const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid) }));
     return browser(request, url.pathname, new URLSearchParams(input).toString());
   }
-  if (browser && request.method === 'GET' && url.pathname === '/browser/club-space/callback') {
+  if (browser && request.method === 'GET' && /^\/browser\/club-space\/(write\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
@@ -144,9 +144,11 @@ async function handler(request, env) {
     const status = url.searchParams.get('club-space');
     const setup = data.canSetUpSpace ? `<section class="panel"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
 ${status === 'ready' ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` :
-  status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
+  status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form></section>` : '';
+<input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form>
+${data.canSeedRehearsal && status === 'ready' ? `<form method="post" action="/browser/club-space/write/begin">
+<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}</section>` : '';
     return html(data.group.name, note + setup + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 

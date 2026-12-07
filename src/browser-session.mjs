@@ -98,16 +98,19 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
     if (club && url.pathname.startsWith('/browser/club-space/')) {
       const saved = await current(request);
       if (!saved) return denied();
+      const write = url.pathname.startsWith('/browser/club-space/write/');
+      const flow = write ? club.write : club;
+      if (!flow) return new Response(null, { status: 404, headers: defaults });
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
           const body = await request.text();
           if (body.length > 1024) return new Response(null, { status: 400, headers: defaults });
-          const approval = await club.begin(saved.actor, new URLSearchParams(body).get('group'));
+          const approval = await flow.begin(saved.actor, new URLSearchParams(body).get('group'));
           return redirect(approval.href);
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
-          await club.complete(saved.actor, url.searchParams);
-          return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=ready');
+          await flow.complete(saved.actor, url.searchParams);
+          return redirect('/groups/' + encodeURIComponent(club.group) + (write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
@@ -120,7 +123,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const group = url.searchParams.get('group');
         const result = await read(saved, url.searchParams.get('view'), group);
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
-        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true }) }) }, { headers: defaults });
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }) }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: error.status === 404 ? 404 : 502, headers: defaults });
       }

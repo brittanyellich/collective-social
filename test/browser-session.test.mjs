@@ -35,6 +35,17 @@ test('browser session survives restart, checks upstream access, and clears at lo
       return active ? Response.json({ did: actor }) : new Response(null, { status: 401 });
     },
   };
+  club.write = {
+    begin: async (did, target) => {
+      assert.equal(did, actor);
+      assert.equal(target, group);
+      return new URL('https://groups.test/oauth/authorize?step=write');
+    },
+    complete: async (did, params) => {
+      assert.equal(did, actor);
+      assert.equal(params.get('state'), 'write-approval');
+    },
+  };
   function open() {
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
@@ -66,7 +77,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.deepEqual(await (await session()).json(), { id: actor });
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true });
+    assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });
@@ -75,6 +86,13 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await second.handle(new Request(callback))).status, 401);
     const completed = await second.handle(new Request(callback, { headers: { cookie: browserCookie } }));
     assert.equal(completed.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=ready');
+    const writeBegin = await second.handle(new Request(origin + '/browser/club-space/write/begin', {
+      method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
+    }));
+    assert.equal(writeBegin.headers.get('location'), 'https://groups.test/oauth/authorize?step=write');
+    const write = await second.handle(new Request(origin + '/browser/club-space/write/callback?state=write-approval',
+      { headers: { cookie: browserCookie } }));
+    assert.equal(write.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=list-ready');
     active = false;
     assert.equal((await session()).status, 401);
     active = true;
