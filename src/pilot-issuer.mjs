@@ -14,7 +14,8 @@ import { browserSessions } from './browser-session.mjs';
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
 import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
-import { openIssuerStorage } from './issuer-storage.mjs';
+import { openIssuerD1 } from './issuer-d1.mjs';
+import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, membershipScope } from './group-directory.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
@@ -38,7 +39,8 @@ export async function createPilotIssuer(config) {
   const clientId = new URL('/atproto/client.json', issuer).href;
   const interactionPath = (id) => '/interaction/' + id;
   const secret = Buffer.from(config.storageKey, 'base64');
-  const state = openIssuerStorage(config.filename);
+  const database = config.d1 && await openIssuerD1({ ...config.d1, token: process.env.COLLECTIVE_ISSUER_D1_TOKEN });
+  const state = database ? issuerStorage(database) : openIssuerStorage(config.filename);
   let grants;
   let browserFetch;
   let itemLease;
@@ -46,7 +48,7 @@ export async function createPilotIssuer(config) {
   const itemPilot = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true
     && config.clubSpace?.writeItems === true;
   try {
-    grants = openIssuerGrants({ filename: config.filename, secret, issuer: issuer.origin });
+    grants = openIssuerGrants({ filename: config.filename, database, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
     const clientMetadata = {
       client_id: clientId, application_type: 'web', client_name: 'Collective Social MCP',

@@ -1,0 +1,9 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY src ./src
+COPY scripts/pilot-issuer.mjs ./scripts/pilot-issuer.mjs
+ENV COLLECTIVE_ISSUER_BIND=0.0.0.0
+USER node
+CMD ["node", "scripts/pilot-issuer.mjs"]

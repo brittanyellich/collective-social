@@ -1,38 +1,42 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { openPrivateIssuerDb } from './issuer-storage.mjs';
 
-export function openIssuerGrants({ filename, secret, issuer, now = Date.now }) {
+export const issuerGrantSchema = `
+  CREATE TABLE IF NOT EXISTS issuer_grants (
+    model TEXT NOT NULL, key TEXT NOT NULL, payload BLOB NOT NULL,
+    grant_id TEXT, uid TEXT, user_code TEXT, expires INTEGER, consumed INTEGER,
+    PRIMARY KEY (model, key)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS issuer_grant_members ON issuer_grants (grant_id);
+  CREATE INDEX IF NOT EXISTS issuer_grant_uid ON issuer_grants (model, uid);
+  CREATE INDEX IF NOT EXISTS issuer_grant_user_code ON issuer_grants (model, user_code);
+  CREATE INDEX IF NOT EXISTS issuer_grant_expiry ON issuer_grants (expires);
+`;
+
+export function openIssuerGrants({ filename, database, secret, issuer, now = Date.now }) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32 || !issuer) {
     throw new TypeError('Expected issuer and 32-byte storage secret');
   }
   const payloadKey = Buffer.from(hkdfSync('sha256', secret, issuer, 'collective issuer payload', 32));
   const indexKey = Buffer.from(hkdfSync('sha256', secret, issuer, 'collective issuer index', 32));
   const index = (kind, id) => createHmac('sha256', indexKey).update(JSON.stringify([kind, id])).digest('hex');
-  const db = openPrivateIssuerDb(filename);
+  const db = database ?? openPrivateIssuerDb(filename);
   try {
-    db.exec(`
-      PRAGMA busy_timeout = 5000;
-      CREATE TABLE IF NOT EXISTS issuer_grants (
-        model TEXT NOT NULL, key TEXT NOT NULL, payload BLOB NOT NULL,
-        grant_id TEXT, uid TEXT, user_code TEXT, expires INTEGER, consumed INTEGER,
-        PRIMARY KEY (model, key)
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS issuer_grant_members ON issuer_grants (grant_id);
-      CREATE INDEX IF NOT EXISTS issuer_grant_uid ON issuer_grants (model, uid);
-      CREATE INDEX IF NOT EXISTS issuer_grant_user_code ON issuer_grants (model, user_code);
-      CREATE INDEX IF NOT EXISTS issuer_grant_expiry ON issuer_grants (expires);
-    `);
+    if (!database) {
+      db.exec('PRAGMA busy_timeout = 5000');
+      db.exec(issuerGrantSchema);
+    }
     const active = '(expires IS NULL OR expires > ?)';
-    const find = db.prepare(`SELECT * FROM issuer_grants WHERE model = ? AND key = ? AND ${active}`);
-    const findUid = db.prepare(`SELECT * FROM issuer_grants WHERE model = ? AND uid = ? AND ${active}`);
-    const findCode = db.prepare(`SELECT * FROM issuer_grants WHERE model = ? AND user_code = ? AND ${active}`);
+    const find = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND key = ? AND ${active}`);
+    const findUid = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND uid = ? AND ${active}`);
+    const findCode = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND user_code = ? AND ${active}`);
     const consume = db.prepare(`UPDATE issuer_grants SET consumed = COALESCE(consumed, ?) WHERE model = ? AND key = ? AND ${active}`);
     const destroy = db.prepare('DELETE FROM issuer_grants WHERE model = ? AND key = ?');
     const revoke = db.prepare('DELETE FROM issuer_grants WHERE grant_id = ?');
     const prune = db.prepare('DELETE FROM issuer_grants WHERE expires <= ?');
     const store = db.prepare(`
       INSERT INTO issuer_grants (model, key, payload, grant_id, uid, user_code, expires, consumed)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, unhex(?), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))
       ON CONFLICT (model, key) DO UPDATE SET payload = excluded.payload, grant_id = excluded.grant_id,
         uid = excluded.uid, user_code = excluded.user_code, expires = excluded.expires,
         consumed = COALESCE(issuer_grants.consumed, excluded.consumed)
@@ -42,7 +46,7 @@ export function openIssuerGrants({ filename, secret, issuer, now = Date.now }) {
 
     function decode(row) {
       if (!row) return;
-      const bytes = Buffer.from(row.payload);
+      const bytes = Buffer.from(row.payload, 'hex');
       const decipher = createDecipheriv('aes-256-gcm', payloadKey, bytes.subarray(0, 12));
       decipher.setAAD(aad(row.model, row.key));
       decipher.setAuthTag(bytes.subarray(12, 28));
@@ -62,19 +66,19 @@ export function openIssuerGrants({ filename, secret, issuer, now = Date.now }) {
         const cipher = createCipheriv('aes-256-gcm', payloadKey, iv);
         cipher.setAAD(aad(this.model, key));
         const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload)), cipher.final()]);
-        store.run(this.model, key, Buffer.concat([iv, cipher.getAuthTag(), encrypted]),
-          payload.grantId ? index('grant', payload.grantId) : null,
-          payload.uid ? index('uid', payload.uid) : null,
-          payload.userCode ? index('code', payload.userCode) : null,
-          Number.isFinite(expiresIn) ? now() + expiresIn * 1000 : null, payload.consumed ?? null);
+        await store.run(this.model, key, Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('hex'),
+          payload.grantId ? index('grant', payload.grantId) : '',
+          payload.uid ? index('uid', payload.uid) : '',
+          payload.userCode ? index('code', payload.userCode) : '',
+          Number.isFinite(expiresIn) ? now() + expiresIn * 1000 : '', payload.consumed ?? '');
       }
 
-      async find(id) { return decode(find.get(this.model, index(this.model, id), now())); }
-      async findByUid(uid) { return decode(findUid.get(this.model, index('uid', uid), now())); }
-      async findByUserCode(code) { return decode(findCode.get(this.model, index('code', code), now())); }
-      async consume(id) { consume.run(seconds(), this.model, index(this.model, id), now()); }
-      async destroy(id) { destroy.run(this.model, index(this.model, id)); }
-      async revokeByGrantId(grantId) { revoke.run(index('grant', grantId)); }
+      async find(id) { return decode(await find.get(this.model, index(this.model, id), now())); }
+      async findByUid(uid) { return decode(await findUid.get(this.model, index('uid', uid), now())); }
+      async findByUserCode(code) { return decode(await findCode.get(this.model, index('code', code), now())); }
+      async consume(id) { await consume.run(seconds(), this.model, index(this.model, id), now()); }
+      async destroy(id) { await destroy.run(this.model, index(this.model, id)); }
+      async revokeByGrantId(grantId) { await revoke.run(index('grant', grantId)); }
     }
 
     return { Adapter, prune: () => prune.run(now()), close: () => db.close() };
