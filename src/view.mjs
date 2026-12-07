@@ -26,8 +26,10 @@ export function layout(title, body, viewer, current) {
   const nav = [['/', 'Home'], ['/groups', 'Groups'], ['/shelves', 'Shelves']].map(([href, text]) =>
     `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css"></head>
-<body><header class="site"><div class="bar"><a class="wordmark" href="/"><span class="mark" aria-hidden="true">C</span> Collective</a>
+<title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>
+<body><header class="site"><div class="bar"><a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>
 ${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/shelves" aria-label="${h(viewer.name)}’s shelves">${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>
 <main>${body}</main></body></html>`;
 }
@@ -68,7 +70,7 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const club = group.club;
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
-  return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p></div>
+  return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p>${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</div>
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(date(club.meeting.startsAt))}</strong></div>` : ''}
@@ -79,6 +81,37 @@ ${shelves.statuses.length ? `<form class="panel compact" method="post" action="$
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
 <section><h2>What members are reading</h2>${group.reading.length ? group.reading.map(({ member, book: item }) => `<div class="row"><span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong><p><a href="${h(bookTarget(item))}">${h(item.value.title)}</a></p></div></div>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div></div>`;
 }
+export function groupListsView(group, data) {
+  const base = groupLink(group.id) + '/lists';
+  const types = { book: 'Book', podcastEpisode: 'Episode', link: 'Link' };
+  const policy = value => value.kind === 'anyMember' ? 'Any member can add'
+    : value.kind === 'selectedRoles' ? 'Can add: ' + value.roles.join(', ')
+    : 'Can add: selected members';
+  const policyFields = (value = { kind: 'anyMember' }) => `<label>Who can add
+<select name="kind"><option value="anyMember"${value.kind === 'anyMember' ? ' selected' : ''}>Any member</option>
+<option value="selectedRoles"${value.kind === 'selectedRoles' ? ' selected' : ''}>Selected roles</option>
+<option value="specificPeople"${value.kind === 'specificPeople' ? ' selected' : ''}>Specific people</option></select></label>
+<label>Role names or member DIDs, separated by commas<input name="who" value="${h((value.roles ?? value.people ?? []).join(', '))}"></label>`;
+  const addSource = list => `<form method="post" action="${base}/${path(list.id)}">
+${field('retryId', crypto.randomUUID())}<label>Book or episode<select name="reference">
+<option value="">Choose an item or enter a link below</option>${data.choices.map(item =>
+    `<option value="${h(item.uri)}">${h(types[item.kind])} · ${h(item.title)}</option>`).join('')}</select></label>
+<label>HTTPS link <input type="url" name="url"></label><label>Link title <input name="title" maxlength="100"></label>
+<button>Add to ${h(list.name)}</button></form>`;
+  return `<div class="stack"><a href="${groupLink(group.id)}">← ${h(group.name)}</a><h1>Group lists</h1>
+${data.lists.map(list => `<section class="panel"><h2>${h(list.name)}</h2><p>${h(policy(list.policy))}</p>
+${list.entries.length ? list.entries.map(({ item, contributor, contributorName }) =>
+    `<a class="row" rel="noreferrer" href="${h(item.url ?? ('https://pdsls.dev/' + encodeURIComponent(item.uri)))}">
+<div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}
+${list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
+${data.canManage ? `<details><summary>Edit contributors</summary><form method="post" action="/list-policy/${path(group.id)}/${path(list.id)}">
+${policyFields(list.policy)}<button>Save contributors</button></form></details>` : ''}</section>`).join('')}
+${data.canManage ? `<section class="panel"><h2>Create a group list</h2>
+<p>Roles: member, organizer, admin.</p><p>Members: ${data.people.map(person => h(person.name + ' ' + person.did)).join(', ')}</p>
+<form method="post" action="${base}"><label>List name<input name="name" required maxlength="100"></label>
+<label>List ID<input name="list" required pattern="[a-z0-9-]{1,64}"></label>${policyFields()}<button>Create list</button></form></section>` : ''}</div>`;
+}
+
 export function shelvesView(viewer, data, demo) {
   const statuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
   const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);
