@@ -374,3 +374,18 @@ Space. Provisioning there grants admins only list and list-item creation as
 the group. Members only read. The original `book-club` Space has a different
 address and this operation leaves it alone. Record writing requires a
 separate OAuth grant and is a later step.
+
+### Member discussion prerequisites
+
+The discussion pilot reads the configured group's private Space using the
+signed-in member's Group Host service authorization. Member writes also
+require the intended roles to have own-repo write access in the Space
+policy, and the member's PDS to grant the exact response and progress
+collection scopes. The reference Group Host harness publishes Space
+Lexicons to a dedicated repo so its test PDS can resolve them before
+granting Space scopes.
+
+Before enabling member writes, verify that the member PDS can resolve
+`app.collectivesocial.group.space` and grants both requested scopes.
+Group-owned rehearsal writes exercise a different OAuth flow. They do not
+verify member writes through a personal PDS.
