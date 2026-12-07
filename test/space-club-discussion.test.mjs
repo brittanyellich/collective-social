@@ -36,3 +36,30 @@ test('private discussion uses the record owner and hides spoilers, including the
   assert.deepEqual(read.posts.map(({ actor: did, text }) => [did, text]), [[author, 'Spoiler'], [actor, 'Reply']]);
   assert.equal(read.finished, true);
 });
+
+test('MCP discussion read and write scopes are separate', async () => {
+  const { mcpDirectoryBinding, discussionReadScope, discussionWriteScope } = await import('../src/mcp-directory-binding.mjs');
+  const actor = 'did:plc:member';
+  let scopes = ['collective:mcp', discussionReadScope];
+  let writes = 0;
+  const binding = mcpDirectoryBinding({ directory: {},
+    authenticate: async () => ({ actor, subjectType: 'person', scopes }),
+    clubDiscussion: grant => {
+      assert.equal(grant.actor, actor);
+      return { thread: async () => ({ posts: [] }), post: async () => { writes += 1; return { actor }; },
+        finishSection: async () => ({ finished: true }) };
+    },
+  });
+  const call = (operation, args = []) => binding.fetch(new Request('https://issuer.test/collective', {
+    method: 'POST', headers: { 'x-collective-channel': 'mcp' }, body: JSON.stringify({ operation, args }),
+  }));
+  const args = ['did:plc:club', 'opening', { text: 'Test reply' }];
+  assert.ok((await (await call('viewer')).json()).mcpTools.includes('collective_discussion'));
+  assert.equal((await call('post', args)).status, 403);
+  scopes = ['collective:mcp', discussionWriteScope];
+  assert.equal((await call('post', args)).status, 403);
+  scopes.push(discussionReadScope);
+  assert.ok((await (await call('viewer')).json()).mcpTools.includes('collective_finish_section'));
+  assert.deepEqual(await (await call('post', args)).json(), { actor });
+  assert.equal(writes, 1);
+});

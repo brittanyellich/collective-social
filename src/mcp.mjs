@@ -18,7 +18,8 @@ export const post = z.object({
 export async function mcp(request, service) {
   const server = new McpServer({ name: 'collective-social', version: '0.1.0' });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  const enabledTools = (await service.viewer()).mcpTools;
+  const viewer = await service.viewer();
+  const enabledTools = viewer.mcpTools;
   function tool(name, description, inputSchema, writes, run) {
     if (enabledTools && !enabledTools.includes(name)) return;
     server.registerTool(name, { description, inputSchema: inputSchema.strict(),
@@ -51,10 +52,12 @@ export async function mcp(request, service) {
     (args) => service.add(args.group, args.book));
   tool('collective_review', 'Set a rating (integer 1–10) and review on your own BookHive book record.', z.object({ book: key, stars: stars.optional(), review }), true,
     (args) => service.review(args.book, args.stars, args.review));
+  if (service.finishSection) tool('collective_finish_section', 'Mark a section as read for the signed-in member.',
+    section, true, ({ group: id, section: part }) => service.finishSection(id, part));
   tool('collective_discussion', 'Read posts and replies in a specific club section.', section, false,
     (args) => service.thread(args.group, args.section));
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
-    section.merge(post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
+    section.merge(viewer.discussionSpoilers ? post.extend({ spoiler: z.boolean().optional() }) : post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
   if (service.scheduleMeeting) {
     tool('collective_schedule_meeting', 'Set the current club book, section and date. Group admin required.',
       group.merge(meetingInput), true, ({ group: id, ...input }) => service.scheduleMeeting(id, input));
