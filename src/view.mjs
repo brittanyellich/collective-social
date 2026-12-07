@@ -71,9 +71,18 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
   return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p>${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</div>
+${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
+<form method="post" action="${groupLink(group.id)}/meeting">
+<label>Book<select name="book">${group.list.map(item => `<option value="${h(item.id)}"${item.id === club?.book ? ' selected' : ''}>${h(item.value.title)}</option>`).join('')}</select></label>
+<label>Meeting name<input name="name" required maxlength="100"></label>
+<label>Start time with time zone<input name="startsAt" required placeholder="2026-12-11T18:00:00-08:00"></label>
+<label>Reading section<input name="sectionName" required maxlength="100"></label>
+<label>First page<input name="startPage" type="number" min="1"></label>
+<label>Last page<input name="endPage" type="number" min="1"></label>
+<button>Save meetup</button></form></details>` : ''}
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
-${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(date(club.meeting.startsAt))}</strong></div>` : ''}
+${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
 <div class="actions">${pill('Open discussion', threadLink(group.id, chapter.id))}<a href="${bookLink(book.id)}">View book</a></div></div></section>
 <section><h2>Reading schedule</h2>${club.sections.map((item) => `<a class="row" href="${threadLink(group.id, item.id)}"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></a>`).join('')}</section>` : ''}
 <div class="columns">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}

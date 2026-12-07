@@ -1,3 +1,4 @@
+import { meetingInput } from './club-meeting.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -54,6 +55,10 @@ export async function mcp(request, service) {
     (args) => service.thread(args.group, args.section));
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
     section.merge(post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
+  if (service.scheduleMeeting) {
+    tool('collective_schedule_meeting', 'Set the current club book, section and date. Group admin required.',
+      group.merge(meetingInput), true, ({ group: id, ...input }) => service.scheduleMeeting(id, input));
+  }
   if (service.groupLists) {
     if (service.searchListItems) {
       tool('collective_search_list_items', 'Search books and podcast episodes available to add to a group list.',

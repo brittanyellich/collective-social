@@ -271,3 +271,25 @@ test('group-owned lists share current contribution rules between browser and MCP
   assert.equal(created.status, 303);
   assert.equal((await member('group_list', { group, list: 'resources' })).structuredContent.owner, group);
 });
+
+test('a steward schedules the next meeting and members see the exact book and section', async t => {
+  const { request, fetch } = harness();
+  const group = 'overcommitted';
+  const meeting = { book: 'quantum', name: 'First live rehearsal', startsAt: '2026-12-11T18:00:00-08:00',
+    sectionName: 'Read the opening', startPage: '2', endPage: '15' };
+  const post = id => request(`/groups/${group}/meeting`, { method: 'POST',
+    headers: browser(id, { origin }), body: new URLSearchParams(meeting) });
+  assert.equal((await post('theo')).status, 403);
+  assert.equal((await post('maya')).status, 303);
+  const page = await request(`/groups/${group}`, { headers: browser('theo') });
+  assert.match(await page.text(), /Pages 2–15.*Read the opening.*Next meetup/s);
+  const client = new Client({ name: 'meeting-test', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+    fetch, requestInit: { headers: { authorization: 'Bearer collective-demo-theo' } },
+  }));
+  const read = await client.callTool({ name: 'collective_group', arguments: { group } });
+  assert.equal(read.structuredContent.club.bookUri, books.quantum.uri);
+  assert.equal(read.structuredContent.club.meeting.$type, 'community.lexicon.calendar.event');
+  assert.equal(read.structuredContent.club.meeting.name, meeting.name);
+});
