@@ -43,3 +43,31 @@ test('private club overview resolves only the selected group’s event and exact
   wrongEdition = true;
   await assert.rejects(read(group), /BookHive edition is unavailable/);
 });
+
+
+test('MCP only advertises and reads the private agenda under explicit consent', async () => {
+  const { mcpDirectoryBinding, clubAgendaScope } = await import('../src/mcp-directory-binding.mjs');
+  const group = 'did:plc:club';
+  const actor = 'did:plc:reader';
+  let consent = false;
+  let reads = 0;
+  const binding = mcpDirectoryBinding({
+    directory: {},
+    authenticate: async () => ({ subjectType: 'person', actor, scopes: ['collective:mcp', ...(consent ? [clubAgendaScope] : [])] }),
+    clubAgenda: async context => {
+      reads += 1;
+      assert.deepEqual(context, { actor, group });
+      return { club: { current: 'opening' } };
+    },
+  });
+  const call = (operation, args = []) => binding.fetch(new Request('https://issuer.test/collective', {
+    method: 'POST', headers: { 'x-collective-channel': 'mcp' }, body: JSON.stringify({ operation, args }),
+  }));
+  assert.equal((await call('group', [group])).status, 403);
+  assert.ok(!(await (await call('viewer')).json()).mcpTools.includes('collective_group'));
+  assert.equal(reads, 0);
+  consent = true;
+  assert.ok((await (await call('viewer')).json()).mcpTools.includes('collective_group'));
+  assert.deepEqual(await (await call('group', [group])).json(), { club: { current: 'opening' } });
+  assert.equal(reads, 1);
+});

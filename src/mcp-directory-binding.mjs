@@ -6,9 +6,10 @@ import { RequestError } from './state.mjs';
 // Private service-binding handler for the MCP-first slice. authenticate()
 // validates live credentials against deployment-pinned OAuth settings and
 // returns the person's DID and granted scopes on each call.
+export const clubAgendaScope = 'collective:club:read';
 export const rehearsalItemScope = 'collective:rehearsal:item';
 
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, oauth, authenticate = mcpIntrospection(oauth) }) {
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, clubAgenda, oauth, authenticate = mcpIntrospection(oauth) }) {
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -27,6 +28,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
           return new Response(null, { status: 401 });
         }
         const { operation, args } = await request.json();
+        const allowedAgenda = clubAgenda && grant.scopes.includes(clubAgendaScope);
         const allowedLists = rehearsalLists && grant.scopes.includes(rehearsalItemScope);
         if (['groupLists', 'readGroupList', 'addGroupListItem'].includes(operation)) {
           if (!allowedLists) return new Response(null, { status: 403 });
@@ -41,9 +43,14 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
             return Response.json({ id: grant.actor, ...(service && { groupLists: true }),
               mcpTools: ['collective_discover_groups', 'collective_join_group',
                 ...(grant.scopes.includes(membershipScope) ? ['collective_groups'] : []),
+                ...(allowedAgenda ? ['collective_group'] : []),
                 ...(service ? ['collective_group_lists', 'collective_group_list'] : []),
                 ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] });
           }
+          case 'group':
+            if (!allowedAgenda) return new Response(null, { status: 403 });
+            if (!Array.isArray(args) || args.length !== 1) return new Response(null, { status: 400 });
+            return Response.json(await clubAgenda({ actor: grant.actor, group: args[0] }));
           case 'groups':
             return Response.json(await adapter.memberships(grant));
           case 'discoverGroups':
