@@ -6,7 +6,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -15,8 +15,8 @@ const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosnif
   'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'referrer-policy': 'same-origin' };
 
-function html(title, body, viewer, active, status = 200) {
-  return new Response(layout(title, body, viewer, active), { status, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
+function html(title, body, viewer, active, status = 200, options) {
+  return new Response(layout(title, body, viewer, active, options), { status, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
 }
 const text = (value, status) => new Response(value, { status, headers });
 const redirect = (location, cookie) => new Response(null, {
@@ -147,7 +147,8 @@ async function handler(request, env) {
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
-      const page = html('Sign in', welcome(false, { browser: true, failed: url.searchParams.get('signin') === 'failed' }));
+      const page = html('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed' }),
+        undefined, undefined, 200, { standalone: true });
       page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
       return page;
     }

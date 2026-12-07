@@ -22,29 +22,53 @@ function card(book) {
 const field = (name, value) => `<input type="hidden" name="${name}" value="${h(value)}">`;
 const pill = (text, href) => `<a class="button" href="${h(href)}">${h(text)}</a>`;
 
-export function layout(title, body, viewer, current) {
+function wordmark() {
+  return '<a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>';
+}
+
+export function layout(title, body, viewer, current, { standalone = false } = {}) {
   const nav = [['/', 'Home'], ['/groups', 'Groups'], ['/shelves', 'Shelves']].map(([href, text]) =>
     `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
+  const header = `<header class="site"><div class="bar">${wordmark()}
+${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>
-<body><header class="site"><div class="bar"><a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>
-${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>
-<main>${body}</main></body></html>`;
+<body>${standalone ? '' : header}<main${standalone ? ' class="sign-in"' : ''}>${body}</main></body></html>`;
 }
 
-export function welcome(demo, { browser = false, failed = false } = {}) {
+export function welcome(demo) {
   return `<div class="welcome"><div><h1>Read together,<br> at your own pace.</h1>
 <p>Find your people, see what they’re reading, and make time to talk about books.</p></div>
 <section class="panel"><h2>Sign in to Collective</h2>${demo
     ? `<p>Choose a fictional reader for the local preview.</p><form method="post" action="/demo">
 <label for="reader">Reader</label><select required id="reader" name="reader"><option value="maya">Maya Chen</option><option value="theo">Theo Rivera</option><option value="priya">Priya Patel</option></select>
-<button>Open preview</button></form>` : browser
-    ? `${failed ? '<p role="alert">Sign-in could not be completed. Please try again.</p>' : ''}
-<form method="post" action="/browser/login"><label for="account">Atmosphere handle</label>
-<input id="account" name="account" required autocapitalize="none" spellcheck="false"><button>Sign in</button></form>`
+<button>Open preview</button></form>`
     : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
+}
+
+export function signInView({ failed = false } = {}) {
+  return `<section class="sign-in-brand" aria-label="About Collective">
+${wordmark()}
+<div class="sign-in-books" aria-hidden="true"><span></span><span></span>
+<img src="/sign-in-book.webp" width="398" height="599" alt=""><span></span><span></span></div>
+<div class="sign-in-intro"><p class="sign-in-tagline">Read together, at your own pace.</p>
+<p>See what your club is reading this week, when it’s due, and what everyone else has on their nightstand.</p></div>
+</section>
+<section class="sign-in-content" aria-labelledby="sign-in-title"><div class="sign-in-card">
+<h1 id="sign-in-title">Sign in to Collective</h1>
+<p>Use your Atmosphere handle. It’s the same one you use on Bluesky and other atproto apps.</p>
+${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed. Please try again.</p>' : ''}
+<form method="post" action="/browser/login">
+<label for="account">Atmosphere handle</label>
+<div class="sign-in-input"><span aria-hidden="true">@</span><input id="account" name="account" required autocapitalize="none" spellcheck="false" aria-describedby="account-hint"></div>
+<p class="sign-in-hint" id="account-hint">Like alice.bsky.social or your own domain</p>
+<button>Continue <span aria-hidden="true">→</span></button></form>
+<div class="sign-in-privacy"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+<p>You’ll approve access on your account’s own sign-in page. Collective never sees your password.</p></div>
+<p class="sign-in-signup">New to the Atmosphere? <a href="https://bsky.app">Create a Bluesky account</a></p>
+</div></section>`;
 }
 
 export function home(viewer, groups, first) {
