@@ -328,9 +328,11 @@ reading lists, or discussions from group Spaces.
 
 Set the issuer's optional `clubSpace` object with `group` and `steward` DIDs
 to expose setup for that approved steward on that group page. The group must
-have a pinned HTTPS host in `groups.listings`. Switch on the feature only
-after the target host can resolve the `app.collectivesocial.group.space`
-Lexicon. Collective's group OAuth client metadata is served at
+have a pinned HTTPS host in `groups.listings`. The reference Group Host uses
+Space Lexicon discovery to describe the type in the consent screen. Its
+creation procedure checks the scoped grant, steward role and policy. Verify
+the deployed host's approval and readback behavior before enabling the
+feature for other groups. Collective's group OAuth client metadata is served at
 `/browser/club-space/client.json` on the issuer. Its callback is
 `/browser/club-space/callback` on the browser origin.
 
