@@ -49,6 +49,21 @@ function demoActor(request, channel) {
   if (channel === 'mcp') return member(/^Bearer collective-demo-([a-z]+)$/.exec(request.headers.get('authorization') ?? '')?.[1]);
   return member(/(?:^|;\s*)collective_demo=([a-z]+)(?:;|$)/.exec(request.headers.get('cookie') ?? '')?.[1]);
 }
+function browserGateway(env, url) {
+  const issuer = env.GROUPS_ORIGIN && URL.parse(env.GROUPS_ORIGIN);
+  if (env.BROWSER_ORIGIN !== url.origin || !env.GROUPS_SERVICE_KEY
+    || issuer?.protocol !== 'https:' || issuer.origin !== env.GROUPS_ORIGIN) return;
+  return async (request, pathname, body) => {
+    const target = new URL(pathname, issuer);
+    const forwarded = new Headers({ 'x-collective-service-key': env.GROUPS_SERVICE_KEY });
+    for (const header of ['cookie', 'origin', 'content-type']) {
+      const value = request.headers.get(header);
+      if (value) forwarded.set(header, value);
+    }
+    return fetch(target, { method: request.method, headers: forwarded, body, redirect: 'manual' });
+  };
+}
+
 async function handler(request, env) {
   const url = new URL(request.url);
   const demo = demoEnabled(url, env);
@@ -72,6 +87,30 @@ async function handler(request, env) {
   }
   if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
   if (request.method === 'GET' && url.pathname === '/style.css') return env.ASSETS.fetch(request);
+
+  const browser = !demo && !isMcp && browserGateway(env, url);
+  if (browser && request.method === 'POST' && url.pathname === '/browser/login') {
+    const account = await form(request, z.object({ account: z.string().trim().min(1).max(512) }));
+    return browser(request, url.pathname, new URLSearchParams(account).toString());
+  }
+  if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
+    return browser(request, url.pathname);
+  }
+  if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
+    return browser(request, url.pathname + url.search);
+  }
+  if (browser && request.method === 'GET' && url.pathname === '/') {
+    const session = await browser(request, '/browser/session');
+    if (session.ok) {
+      return html('Home', '<section class="panel"><h1>You’re signed in</h1>'
+        + '<p>Group reading will appear here once the group connection is enabled.</p>'
+        + '<form method="post" action="/browser/logout"><button>Sign out</button></form></section>');
+    }
+    if (session.status !== 401) return text('Sign-in service unavailable', 503);
+    const page = html('Sign in', welcome(false, { browser: true, failed: url.searchParams.get('signin') === 'failed' }));
+    page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
+    return page;
+  }
 
   let service;
   try {

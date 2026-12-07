@@ -5,10 +5,11 @@ const decoder = new TextDecoder();
 // Run SDK refresh and storage use under the SDK's per-session request lock.
 export function oauthStore({ storage, secret, clientId, kind, partition = null, now = Date.now }) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32 || !clientId
-    || !['mcp-pds-session', 'mcp-pds-state', 'mcp-pds-consent', 'mcp-pds-completed'].includes(kind)) throw new TypeError('Invalid OAuth store config');
+    || !['mcp-pds-session', 'mcp-pds-state', 'mcp-pds-consent', 'mcp-pds-completed', 'browser-pds-session', 'browser-pds-state', 'browser-attempt', 'browser-session'].includes(kind)) throw new TypeError('Invalid OAuth store config');
   const encryptionKey = crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const namespace = JSON.stringify(partition === null ? [1, clientId, kind] : [1, clientId, kind, partition]);
-  const expires = kind !== 'mcp-pds-session';
+  const lifetime = kind === 'browser-session' ? 400 * 86_400_000
+    : kind.endsWith('pds-session') ? undefined : 600_000;
   const storageKey = (id) => JSON.stringify([namespace, id]);
   const parameters = (key, iv) => ({ name: 'AES-GCM', iv, additionalData: encoder.encode(key) });
 
@@ -16,14 +17,14 @@ export function oauthStore({ storage, secret, clientId, kind, partition = null, 
     if (!row) return;
     const clear = await crypto.subtle.decrypt(parameters(key, row.iv), await encryptionKey, row.ciphertext);
     const { value, until } = JSON.parse(decoder.decode(clear));
-    if (!expires || until > now()) return value;
+    if (!lifetime || until > now()) return value;
   }
 
   return {
     async set(id, value) {
       const key = storageKey(id);
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const clear = encoder.encode(JSON.stringify({ value, ...(expires && { until: now() + 600_000 }) }));
+      const clear = encoder.encode(JSON.stringify({ value, ...(lifetime && { until: now() + lifetime }) }));
       const ciphertext = await crypto.subtle.encrypt(parameters(key, iv), await encryptionKey, clear);
       await storage.put(key, { iv, ciphertext });
     },

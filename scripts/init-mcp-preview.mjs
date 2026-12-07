@@ -49,6 +49,8 @@ function prepare(input) {
     groupsServiceKey: secret(),
     issuerJwks: { keys: [jwk('rsa', { modulusLength: 2048 }, 'collective-issuer', 'RS256')] },
     pdsKeyset: [jwk('ec', { namedCurve: 'P-256' }, 'collective-atproto', 'ES256')],
+    ...(input.browser && { browserOrigin: origin(input.browser),
+      browserPdsKeyset: [jwk('ec', { namedCurve: 'P-256' }, 'collective-browser-atproto', 'ES256')] }),
     audiences,
     groups: { listings: input.listings },
     publicGroupIndex: true,

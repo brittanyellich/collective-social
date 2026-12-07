@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { browserSessions } from '../src/browser-session.mjs';
+import { openIssuerStorage } from '../src/issuer-storage.mjs';
+import { oauthStore } from '../src/oauth-store.mjs';
+
+test('browser session survives restart, checks upstream access, and clears at logout', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-browser-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const origin = 'https://browser.test';
+  const actor = 'did:plc:reader';
+  const clientId = 'https://issuer.test/browser/atproto/client.json';
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  let active = true;
+  let revoked = 0;
+  const pds = {
+    did: actor, getTokenInfo: async () => ({ sub: actor }),
+    fetchHandler: async (path) => {
+      assert.equal(path, '/xrpc/com.atproto.server.getSession');
+      return active ? Response.json({ did: actor }) : new Response(null, { status: 401 });
+    },
+  };
+  function open() {
+    const storage = openIssuerStorage(join(directory, 'state.sqlite'));
+    const store = kind => oauthStore({ storage, secret, clientId, kind });
+    return { storage, handle: browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
+      resolveAccountId: async () => actor,
+      clientFor: ({ attempt }) => ({
+        authorize: async () => new URL('https://pds.test/authorize'),
+        callback: async () => ({ state: attempt, session: pds }),
+      }),
+      client: { restore: async () => pds, revoke: async () => { revoked += 1; } },
+    }) };
+  }
+  const first = open();
+  const form = { method: 'POST', body: new URLSearchParams({ account: 'reader.test' }),
+    headers: { origin, 'content-type': 'application/x-www-form-urlencoded' } };
+  let browserCookie;
+  try {
+    const login = await first.handle(new Request(origin + '/browser/login', form));
+    const attempt = login.headers.getSetCookie()[0].split(';')[0];
+    const finish = await first.handle(new Request(origin + '/browser/callback?state=fixture', { headers: { cookie: attempt } }));
+    browserCookie = finish.headers.getSetCookie()[0];
+    assert.match(browserCookie, /^__Host-collective-browser=.+Secure; HttpOnly; SameSite=Lax; Max-Age=34560000$/);
+    browserCookie = browserCookie.split(';')[0];
+  } finally { first.storage.close(); }
+
+  const second = open();
+  try {
+    const session = () => second.handle(new Request(origin + '/browser/session', { headers: { cookie: browserCookie } }));
+    assert.deepEqual(await (await session()).json(), { id: actor });
+    active = false;
+    assert.equal((await session()).status, 401);
+    active = true;
+    const logout = await second.handle(new Request(origin + '/browser/logout', { method: 'POST',
+      headers: { origin, cookie: browserCookie } }));
+    assert.match(logout.headers.getSetCookie()[0], /Max-Age=0/);
+    assert.equal(revoked, 1);
+    assert.equal((await session()).status, 401);
+  } finally { second.storage.close(); }
+});

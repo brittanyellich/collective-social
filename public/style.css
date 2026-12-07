@@ -357,7 +357,8 @@ label {
   font-weight: 600;
 }
 select,
-textarea {
+textarea,
+.welcome input {
   padding: 10px;
   border: 1px solid #b9ad9f;
   border-radius: 10px;
