@@ -1,3 +1,4 @@
+import { clubProgressCollection, clubResponseCollection } from './space-club-discussion.mjs';
 import { agendaCollection } from './space-club-agenda.mjs';
 import { calendarEvent } from './club-meeting.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
@@ -5,7 +6,7 @@ import { groupDid } from './group-directory.mjs';
 import { groupListCollection, groupListItemCollection } from './group-list-records.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, readAgenda = false }) {
+export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, readAgenda = false, readDiscussion = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
   const { space } = clubSpaceTarget(group, { rehearsal });
@@ -24,7 +25,8 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     return response.json();
   }
 
-  const collections = [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : [])];
+  const collections = [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
+    ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection] : [])];
   return {
     async membership({ actor, group: target }) {
       if (target !== group || !groupDid.test(actor ?? '')) return;
@@ -42,7 +44,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
       let cursor;
       for (let page = 0; page < 10; page += 1) {
         const result = await query(actor, 'listSpaceRecords', { group, space, collection, limit: 100,
-          ...(uri && { uri }), ...(field === 'list' && { field, equals }), ...(cursor && { cursor }) });
+          ...(uri && { uri }), ...((field === 'list' || field === 'section') && { field, equals }), ...(cursor && { cursor }) });
         if (!Array.isArray(result.records)) throw new RequestError(502, 'Invalid private Space response');
         records.push(...result.records);
         if (!result.cursor) return records;
