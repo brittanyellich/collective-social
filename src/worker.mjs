@@ -6,7 +6,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, shelvesView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -139,7 +139,7 @@ async function handler(request, env) {
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
     if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
-    const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
+    const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves', '/profile': 'shelves' };
     const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : 'group') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
@@ -159,6 +159,7 @@ async function handler(request, env) {
     const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
     if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup }) + signOut, data.viewer, '/groups');
+    if (url.pathname === '/profile') return html('Profile', profileView(data.viewer, data.shelves) + signOut, data.viewer, '/profile');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
@@ -202,6 +203,10 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
     const groups = await service.groups();
     const first = groups.length ? await service.group(groups[0].id) : undefined;
     return html('Home', home(viewer, groups, first), viewer, '/');
+  }
+  if (method === 'GET' && one === 'profile' && two === undefined) {
+    const switchReader = demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : '';
+    return html('Profile', profileView(viewer, await service.shelves()) + switchReader, viewer, '/profile');
   }
   if (method === 'GET' && one === 'shelves' && two === undefined) {
     return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');

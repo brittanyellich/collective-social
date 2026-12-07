@@ -100,3 +100,31 @@ test('hosted section renders the approved private thread without write controls'
   assert.doesNotMatch(page, /Post response|Post reply/);
   assert.equal((await read('fixture=outsider')).status, 404);
 });
+
+test('hosted profile uses only the signed-in reader’s shelves', async (t) => {
+  const origin = 'https://collective.example';
+  const issuer = 'https://issuer.example';
+  const env = { BROWSER_ORIGIN: origin, GROUPS_ORIGIN: issuer, GROUPS_SERVICE_KEY: 'fixture' };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), issuer + '/browser/read?view=shelves');
+    if (init.headers.get('cookie') !== 'collective_session=fixture') return new Response(null, { status: 401 });
+    return Response.json({
+      viewer: { name: 'Reader <example>' },
+      shelves: { statuses: [
+        { id: 'current', value: { title: 'Current book', authors: 'Author', status: 'buzz.bookhive.book#reading' } },
+        { id: 'finished', value: { title: 'Past book', authors: 'Author', status: 'buzz.bookhive.book#finished' } },
+      ] },
+    });
+  });
+  const response = await worker.fetch(new Request(origin + '/profile', { headers: { cookie: 'collective_session=fixture' } }), env);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Reader &lt;example&gt;/);
+  assert.match(html, /1 reading · 1 finished/);
+  assert.match(html, /Current book/);
+  assert.doesNotMatch(html, /Past book/);
+  const signedOut = await worker.fetch(new Request(origin + '/profile'), env);
+  assert.equal(signedOut.status, 303);
+  assert.equal(signedOut.headers.get('location'), '/');
+  assert.equal((await worker.fetch(new Request(origin + '/profile/another-account'), env)).status, 404);
+});

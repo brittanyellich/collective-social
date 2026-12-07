@@ -30,7 +30,7 @@ export function layout(title, body, viewer, current) {
 <link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>
 <body><header class="site"><div class="bar"><a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>
-${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/shelves" aria-label="${h(viewer.name)}’s shelves">${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>
+${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>
 <main>${body}</main></body></html>`;
 }
 
@@ -138,6 +138,15 @@ ${policyFields(list.policy)}<button>Save contributors</button></form></section>`
 <section class="panel"><h2>Create a group list</h2>
 <form method="post" action="${base}"><label>List name<input name="name" required maxlength="100"></label>
 <label>List ID<input name="list" required pattern="[a-z0-9-]{1,64}"></label>${policyFields()}<button>Create list</button></form></section></div>`;
+}
+
+export function profileView(viewer, { statuses }) {
+  const reading = statuses.filter(({ value }) => value.status?.endsWith('#reading'));
+  const finished = statuses.filter(({ value }) => value.status?.endsWith('#finished'));
+  return `<div class="between"><div><p class="eyebrow">Your profile</p><h1>${h(viewer.name)}</h1>
+<p>${reading.length} reading · ${finished.length} finished</p></div>${pill('Open shelves', '/shelves')}</div>
+<section><h2>Currently reading</h2>
+${reading.length ? reading.map(card).join('') : '<p>No books marked as reading yet.</p>'}</section>`;
 }
 
 export function shelvesView(viewer, data, demo) {
