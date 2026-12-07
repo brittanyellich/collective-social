@@ -1,9 +1,11 @@
+import { agendaCollection } from './space-club-agenda.mjs';
+import { calendarEvent } from './club-meeting.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { groupListCollection, groupListItemCollection } from './group-list-records.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false }) {
+export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, readAgenda = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
   const { space } = clubSpaceTarget(group, { rehearsal });
@@ -22,6 +24,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     return response.json();
   }
 
+  const collections = [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : [])];
   return {
     async membership({ actor, group: target }) {
       if (target !== group || !groupDid.test(actor ?? '')) return;
@@ -32,7 +35,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     },
     async records({ actor, group: target, space: requested, collection, uri, field, equals }) {
       if (target !== group || requested !== space || !groupDid.test(actor ?? '')
-        || ![groupListCollection, groupListItemCollection].includes(collection)) {
+        || !collections.includes(collection)) {
         throw new RequestError(404, 'Private club Space unavailable');
       }
       const records = [];

@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.group.agenda",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": ["book", "meetingKey", "section"],
+        "properties": {
+          "book": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+          "meetingKey": { "type": "string", "format": "tid", "description": "Calendar event record key in this group's repo in the same Space." },
+          "section": { "type": "ref", "ref": "#section" }
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "format": "record-key" },
+        "name": { "type": "string", "maxLength": 400, "maxGraphemes": 100 },
+        "startPage": { "type": "integer", "minimum": 1 },
+        "endPage": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

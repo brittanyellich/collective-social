@@ -8,6 +8,7 @@
       "title": "Collective book club",
       "key": "any",
       "collections": [
+        "app.collectivesocial.group.agenda",
         "app.collectivesocial.group.list",
         "app.collectivesocial.group.listitem",
         "community.lexicon.calendar.event",

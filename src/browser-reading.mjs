@@ -1,5 +1,5 @@
 import { atmosphereReader } from './atmosphere.mjs';
-import { bookHivePds } from './bookhive.mjs';
+import { bookHivePds, bookReference } from './bookhive.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
@@ -13,7 +13,7 @@ function summary(group) {
     initials: name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() };
 }
 
-export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch }) {
+export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
   async function library(did) {
     const identity = await resolveIdentity(did);
     const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
@@ -76,6 +76,15 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       if (error.status === 404 && view === 'group') throw error;
       incomplete = true;
     }
-    return { viewer, groups: summaries, group: { ...selected.summary, list: [], reading }, incomplete };
+    let club = { list: [] };
+    if (agenda) {
+      try {
+        club = await agenda({ actor, group: selected.summary.id, readBook: async ({ uri }) => {
+          const { repo } = bookReference(uri);
+          return bookLink(await (await library(repo)).book(uri));
+        } });
+      } catch { incomplete = true; }
+    }
+    return { viewer, groups: summaries, group: { ...selected.summary, reading, ...club }, incomplete };
   };
 }

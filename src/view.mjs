@@ -83,8 +83,8 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
-<div class="actions">${pill('Open discussion', threadLink(group.id, chapter.id))}<a href="${bookLink(book.id)}">View book</a></div></div></section>
-<section><h2>Reading schedule</h2>${club.sections.map((item) => `<a class="row" href="${threadLink(group.id, item.id)}"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></a>`).join('')}</section>` : ''}
+<div class="actions">${readOnly ? '' : pill('Open discussion', threadLink(group.id, chapter.id))}<a href="${h(bookTarget(book))}">View book</a></div></div></section>
+<section><h2>Reading schedule</h2>${club.sections.map((item) => `<${readOnly ? 'div' : `a href="${threadLink(group.id, item.id)}"`} class="row"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></${readOnly ? 'div' : 'a'}>`).join('')}</section>` : ''}
 <div class="columns">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}

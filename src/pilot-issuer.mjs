@@ -1,3 +1,4 @@
+import { spaceClubAgenda } from './space-club-agenda.mjs';
 import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
 import { stewardRehearsal } from './club-space-rehearsal.mjs';
@@ -114,8 +115,9 @@ export async function createPilotIssuer(config) {
       }
       const id = new URL('/browser/atproto/client.json', issuer).href;
       const readClubSpace = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true;
+      const readClubAgenda = config.clubSpace?.rehearsal !== true && config.clubSpace?.readAgenda === true;
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
-        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences, { readClubSpace }),
+        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda }),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -133,10 +135,17 @@ export async function createPilotIssuer(config) {
       const listings = Object.entries(config.groups?.listings ?? {});
       const hosts = [...new Map([...listings.map(([, host]) => host), ...(config.groups?.hosts ?? [])]
         .map(host => [host.audience, host])).values()];
+      const agendaReader = readClubAgenda && clubSpaceReader({
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], readAgenda: true,
+        credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
+        fetch: browserFetch,
+      });
       const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did),
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
-        fetch: browserFetch });
+        fetch: browserFetch,
+        agenda: agendaReader ? ({ actor, group, readBook }) => group === config.clubSpace.group
+          ? spaceClubAgenda({ actor, readBook, ...agendaReader })(group) : { list: [] } : undefined });
       let club;
       if (config.clubSpace) {
         const { group, steward, rehearsal = false } = config.clubSpace;
