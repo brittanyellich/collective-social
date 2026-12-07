@@ -17,7 +17,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
   let active = true;
   let revoked = 0;
   const group = 'did:plc:club';
-  const club = { group, steward: actor,
+  const club = { group, steward: actor, rehearsal: true,
     begin: async (did, target) => {
       assert.equal(did, actor);
       assert.equal(target, group);
@@ -66,7 +66,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.deepEqual(await (await session()).json(), { id: actor });
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.equal((await read.json()).canSetUpSpace, true);
+    assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });

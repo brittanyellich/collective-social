@@ -142,11 +142,11 @@ async function handler(request, env) {
     if (view === 'groups') return html('Groups', note + groupsView(data.groups) + signOut, data.viewer, '/groups');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     const status = url.searchParams.get('club-space');
-    const setup = data.canSetUpSpace ? `<section class="panel"><h2>Private club Space</h2>
-${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
+    const setup = data.canSetUpSpace ? `<section class="panel"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
+${status === 'ready' ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` :
   status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create private club Space</button></form></section>` : '';
+<input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form></section>` : '';
     return html(data.group.name, note + setup + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 

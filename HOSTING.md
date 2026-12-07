@@ -366,3 +366,11 @@ actor. Its writer must condition creation on the list policy version it read.
 The local test emulates that host boundary. The existing Node preview issuer
 still needs a live Group Host adapter, including policy version checks and
 a scoped record-writing grant, before it can advertise this capability.
+
+For an approved, separate steward-only write rehearsal, set
+`clubSpace.rehearsal` to `true` in the preview issuer. This switches the
+setup button and its OAuth scope to the unlisted `book-club-rehearsal`
+Space. Provisioning there grants admins only list and list-item creation as
+the group. Members only read. The original `book-club` Space has a different
+address and this operation leaves it alone. Record writing requires a
+separate OAuth grant and is a later step.

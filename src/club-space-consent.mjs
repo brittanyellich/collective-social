@@ -3,9 +3,9 @@ import { clubSpaceTarget, provisionClubSpace } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision }) {
+export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false }) {
   const redirectUri = new URL('/browser/club-space/callback', origin).href;
-  const { scope } = clubSpaceTarget(group);
+  const { scope } = clubSpaceTarget(group, { rehearsal });
   const validState = /^[a-zA-Z0-9_-]{22,128}$/;
 
   return {
@@ -37,10 +37,10 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       const { session, state: callbackState, approver } = await clientFor(saved.applicationState).callback(params, { redirect_uri: redirectUri });
       try {
         const token = await session.getTokenInfo();
-        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || token.aud !== hostOrigin) {
+        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
-        return await provisionClubSpace({ group, session });
+        return await provisionClubSpace({ group, session, rehearsal });
       } finally {
         await session.signOut();
       }

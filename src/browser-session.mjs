@@ -120,7 +120,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const group = url.searchParams.get('group');
         const result = await read(saved, url.searchParams.get('view'), group);
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
-        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace }) }, { headers: defaults });
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: error.status === 404 ? 404 : 502, headers: defaults });
       }

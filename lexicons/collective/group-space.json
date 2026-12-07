@@ -6,7 +6,7 @@
       "type": "space",
       "description": "A private Space for a group's book club and reading lists.",
       "title": "Collective book club",
-      "key": "literal:book-club",
+      "key": "any",
       "collections": [
         "app.collectivesocial.group.list",
         "app.collectivesocial.group.listitem",
