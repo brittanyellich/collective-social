@@ -1,3 +1,5 @@
+import { clubSpaceTarget } from './club-space.mjs';
+import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
 import { browserReading } from './browser-reading.mjs';
 import { browserSessions } from './browser-session.mjs';
@@ -131,10 +133,54 @@ export async function createPilotIssuer(config) {
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
         fetch: browserFetch });
-      browser = { origin: browserUrl.origin, metadata: browserClientMetadata, jwks: browserClient.jwks,
+      let club;
+      if (config.clubSpace) {
+        const { group, steward } = config.clubSpace;
+        const hostOrigin = config.groups?.listings?.[group]?.origin;
+        const host = URL.parse(hostOrigin);
+        if (!groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
+          throw new TypeError('Expected a pinned Group Host and approved Space steward');
+        }
+        const clubId = new URL('/browser/club-space/client.json', issuer).href;
+        const clubMetadata = {
+          ...browserClientMetadata, client_id: clubId, client_name: 'Collective Social Space Setup',
+          redirect_uris: [new URL('/browser/club-space/callback', browserUrl).href],
+          scope: 'atproto ' + clubSpaceTarget(group).scope,
+        };
+        const clubStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: clubId, kind, partition });
+        const clientFor = attempt => {
+          let approver;
+          const oauth = new NodeOAuthClient({
+            clientMetadata: clubMetadata, keyset: browserKeys, requestLock,
+            stateStore: clubStore('club-oauth-state', attempt),
+            sessionStore: subjectSessionStore(clubStore('club-oauth-session', attempt), group),
+            async fetch(input, init) {
+              const target = new URL(input instanceof Request ? input.url : input);
+              const response = await browserFetch(input, init);
+              if (target.href === hostOrigin + '/oauth/token' && response.ok) {
+                const payload = await response.clone().json();
+                if (payload.sub === group && groupDid.test(payload.member ?? '')) approver = payload.member;
+              }
+              return response;
+            },
+          });
+          return {
+            authorize: (...args) => oauth.authorize(...args),
+            async callback(...args) {
+              const result = await oauth.callback(...args);
+              return { ...result, approver };
+            },
+          };
+        };
+        club = { group, steward, metadata: clubMetadata, ...clubSpaceConsent({
+          origin: browserUrl.origin, hostOrigin, group, attempts: clubStore('club-consent'), clientFor,
+          canProvision: actor => actor === steward,
+        }) };
+      }
+      browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
-          scope: browserClientMetadata.scope, read }) };
+          scope: browserClientMetadata.scope, read, club }) };
     }
     return { provider, bridge, browser, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       prune: grants.prune, async close() {

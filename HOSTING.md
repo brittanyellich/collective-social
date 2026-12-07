@@ -323,3 +323,18 @@ records to render reading activity. The signed-in member's shelves use
 BookHive and Popfeed. The public PDS reader uses the SDK's server-side
 network protections. This preview does not yet load club meetings,
 reading lists, or discussions from group Spaces.
+
+### Private club Space pilot
+
+Set the issuer's optional `clubSpace` object with `group` and `steward` DIDs
+to expose setup for that approved steward on that group page. The group must
+have a pinned HTTPS host in `groups.listings`. Switch on the feature only
+after the target host can resolve the `app.collectivesocial.group.space`
+Lexicon. Collective's group OAuth client metadata is served at
+`/browser/club-space/client.json` on the issuer. Its callback is
+`/browser/club-space/callback` on the browser origin.
+
+The pilot requires an active browser session, a separate Group Host approval,
+and the Group Host's approving-member field in the token response. The
+temporary provisioning grant is revoked after policy readback. Existing
+browser sign-in and MCP consent use their own sessions.
