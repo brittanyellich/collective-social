@@ -14,12 +14,42 @@ function summary(group) {
 }
 
 export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
-  async function library(did) {
+  async function activePds(did) {
     const identity = await resolveIdentity(did);
     const endpoint = identity.didDoc.service?.find(service => (service.id === '#atproto_pds' || service.id === did + '#atproto_pds')
       && service.type === 'AtprotoPersonalDataServer')?.serviceEndpoint;
     if (identity.did !== did || typeof endpoint !== 'string') throw new RequestError(502, 'BookHive library unavailable');
-    return bookHivePds({ repo: did, pds: endpoint, fetch });
+    return endpoint;
+  }
+
+  async function library(did) {
+    return bookHivePds({ repo: did, pds: await activePds(did), fetch });
+  }
+
+  async function publicProfile(actor, pds) {
+    const endpoint = new URL('/xrpc/com.atproto.repo.getRecord', pds);
+    const collection = 'app.bsky.actor.profile';
+    endpoint.search = new URLSearchParams({ repo: actor, collection, rkey: 'self' });
+    const response = await fetch(endpoint, { redirect: 'error', signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return;
+    const { uri, value } = await response.json();
+    if (uri !== `at://${actor}/${collection}/self` || value?.$type !== collection) return;
+    function image(kind) {
+      const blob = value[kind];
+      const cid = blob?.ref?.$link;
+      if (blob?.$type !== 'blob' || !['image/png', 'image/jpeg'].includes(blob.mimeType)
+        || typeof cid !== 'string' || !/^b[a-z2-7]{20,100}$/.test(cid)) return;
+      return `https://cdn.bsky.app/img/${kind}/plain/${actor}/${cid}@jpeg`;
+    }
+    const website = typeof value.website === 'string' && value.website.length <= 2048 ? URL.parse(value.website) : undefined;
+    return {
+      avatar: image('avatar'),
+      banner: image('banner'),
+      website: website?.protocol === 'https:' && !website.username && !website.password ? website.href : undefined,
+      pronouns: typeof value.pronouns === 'string' ? value.pronouns.slice(0, 200).trim() : '',
+      displayName: typeof value.displayName === 'string' ? value.displayName.slice(0, 640).trim() : '',
+      description: typeof value.description === 'string' ? value.description.slice(0, 2560).trim() : '',
+    };
   }
 
   function reader(host, actor) {
@@ -34,15 +64,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     } });
   }
 
-  return async function read({ actor, name }, view, id) {
-    const viewer = { id: actor, name: name || actor };
-    if (view === 'shelves') {
-      const shelves = await (await library(actor)).shelves();
-      return { viewer, shelves: { ...shelves, statuses: shelves.statuses.map(bookLink),
-        shelves: shelves.shelves.map(shelf => ({ ...shelf, books: shelf.books.map(bookLink) })) } };
-    }
-    if (!['home', 'groups', 'group'].includes(view)) throw new RequestError(404, 'Page unavailable');
-
+  async function memberGroups(actor) {
     const groups = new Map();
     let incomplete = false;
     const results = await Promise.allSettled(hosts.map(async (host) => {
@@ -59,6 +81,25 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       }
     }
     const summaries = [...groups.values()].map(group => group.summary);
+    return { groups, summaries, incomplete };
+  }
+
+  return async function read({ actor, name }, view, id) {
+    const viewer = { id: actor, name: name || actor };
+    if (view === 'shelves' || view === 'profile') {
+      const pds = await activePds(actor);
+      const [shelves, profile, memberships] = await Promise.all([
+        bookHivePds({ repo: actor, pds, fetch }).shelves(),
+        view === 'profile' ? publicProfile(actor, pds).catch(() => undefined) : undefined,
+        view === 'profile' ? memberGroups(actor) : undefined,
+      ]);
+      return { viewer, profile, ...(memberships && { groups: memberships.summaries, incomplete: memberships.incomplete }), shelves: { ...shelves, statuses: shelves.statuses.map(bookLink),
+        shelves: shelves.shelves.map(shelf => ({ ...shelf, books: shelf.books.map(bookLink) })) } };
+    }
+    if (!['home', 'groups', 'group'].includes(view)) throw new RequestError(404, 'Page unavailable');
+
+    const { groups, summaries, incomplete: groupsIncomplete } = await memberGroups(actor);
+    let incomplete = groupsIncomplete;
     if (view === 'groups') return { viewer, groups: summaries, incomplete };
     const selected = view === 'group' ? groups.get(id) :
       groups.get(preferredGroups.find(did => groups.has(did))) ?? groups.values().next().value;
