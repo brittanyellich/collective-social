@@ -296,3 +296,22 @@ membership permissions. It looks up a session for the exact method and
 audience being called. Adding membership consent can therefore leave an
 earlier join session available, and failure of one upstream session does not
 prevent using a separate session with the required grant.
+
+### Browser sign-in preview
+
+Set `browserOrigin` and a separate confidential AT Protocol client keyset
+(`browserPdsKeyset`) in the Node issuer configuration. The setup script can
+initialize them from an optional exact HTTPS `browser` origin in the inputs.
+Set `BROWSER_ORIGIN` on the intended browser Worker and connect that Worker
+to the issuer with the private service key. Serve its separate public
+AT Protocol metadata and JWKS under `/browser/atproto/` on the issuer.
+The registered callback at the browser origin is `/browser/callback`.
+
+The browser uses its own encrypted PDS session and an opaque, secure
+browser cookie. Issuer restarts reuse the SQLite file and encryption key.
+The browser cookie lasts up to 400 days, subject to browser policy, and the
+SDK can restore and renew the upstream session while the PDS grant remains
+valid. The signed-in route checks the live PDS session. Sign-out clears the
+cookie and revokes the browser account’s PDS session without touching its
+MCP grant. The first browser flow signs in and out with the `atproto`
+scope. Group reading and club content need their own authorized connection.

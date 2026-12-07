@@ -1,3 +1,4 @@
+import { browserSessions } from './browser-session.mjs';
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
 import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
@@ -97,7 +98,33 @@ export async function createPilotIssuer(config) {
       const { did } = await lookupClients.get(null).identityResolver.resolve(handle, { signal: AbortSignal.timeout(8000) });
       return did;
     }
-    return { provider, bridge, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
+    let browser;
+    if (config.browserOrigin) {
+      const browserUrl = new URL(config.browserOrigin);
+      if (browserUrl.protocol !== 'https:' || browserUrl.origin !== config.browserOrigin || !config.browserPdsKeyset?.length) {
+        throw new TypeError('Expected a pinned HTTPS browser origin and separate browser PDS keys');
+      }
+      const id = new URL('/browser/atproto/client.json', issuer).href;
+      const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
+        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: 'atproto',
+        jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
+      const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
+      if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
+        throw new TypeError('Use separate browser and MCP signing keys');
+      }
+      const browserStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: id, kind, partition });
+      const sdkSessions = browserStore('browser-pds-session');
+      const browserClientFor = ({ actor, attempt }) => new NodeOAuthClient({
+        clientMetadata: browserClientMetadata, keyset: browserKeys, requestLock,
+        sessionStore: actor ? subjectSessionStore(sdkSessions, actor) : sdkSessions,
+        stateStore: browserStore('browser-pds-state', attempt),
+      });
+      const browserClient = browserClientFor({ attempt: 'service' });
+      browser = { origin: browserUrl.origin, metadata: browserClientMetadata, jwks: browserClient.jwks,
+        handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
+          sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient }) };
+    }
+    return { provider, bridge, browser, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       prune: grants.prune, close() { state.close(); grants.close(); } };
   } catch (error) {
     state.close();

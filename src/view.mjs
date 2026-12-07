@@ -29,13 +29,17 @@ ${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" hre
 <main>${body}</main></body></html>`;
 }
 
-export function welcome(demo) {
+export function welcome(demo, { browser = false, failed = false } = {}) {
   return `<div class="welcome"><div><h1>Read together,<br> at your own pace.</h1>
 <p>Find your people, see what they’re reading, and make time to talk about books.</p></div>
 <section class="panel"><h2>Sign in to Collective</h2>${demo
     ? `<p>Choose a fictional reader for the local preview.</p><form method="post" action="/demo">
 <label for="reader">Reader</label><select required id="reader" name="reader"><option value="maya">Maya Chen</option><option value="theo">Theo Rivera</option><option value="priya">Priya Patel</option></select>
-<button>Open preview</button></form>` : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
+<button>Open preview</button></form>` : browser
+    ? `${failed ? '<p role="alert">Sign-in could not be completed. Please try again.</p>' : ''}
+<form method="post" action="/browser/login"><label for="account">AT Protocol handle or DID</label>
+<input id="account" name="account" required autocapitalize="none" spellcheck="false"><button>Sign in</button></form>`
+    : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
 }
 
 export function home(viewer, groups, first) {

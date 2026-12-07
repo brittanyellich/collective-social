@@ -11,7 +11,7 @@ import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 if (!configPath) throw new Error('Set COLLECTIVE_ISSUER_CONFIG to the private issuer configuration file');
 const config = JSON.parse(await readFile(configPath, 'utf8'));
-const { provider, bridge, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -46,7 +46,10 @@ function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
 }
 
 async function forward(res, response) {
-  res.writeHead(response.status, Object.fromEntries(response.headers));
+  const responseHeaders = Object.fromEntries(response.headers);
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length) responseHeaders['set-cookie'] = cookies;
+  res.writeHead(response.status, responseHeaders);
   res.end(await response.text());
 }
 
@@ -131,6 +134,20 @@ const server = createServer(async (req, res) => {
     }
     if (url.pathname === '/atproto/jwks.json' && req.method === 'GET') {
       return send(res, 200, JSON.stringify(pdsOAuthClient.jwks), 'application/json');
+    }
+    if (browser && req.method === 'GET' && url.pathname === '/browser/atproto/client.json') {
+      return send(res, 200, JSON.stringify(browser.metadata), 'application/json');
+    }
+    if (browser && req.method === 'GET' && url.pathname === '/browser/atproto/jwks.json') {
+      return send(res, 200, JSON.stringify(browser.jwks), 'application/json');
+    }
+    if (browser && /^\/browser\/(login|callback|logout|session)$/.test(url.pathname)) {
+      const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
+      if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
+      const request = new Request(new URL(url.pathname + url.search, browser.origin), {
+        method: req.method, headers: req.headers, ...(req.method === 'POST' && { body: req, duplex: 'half' }),
+      });
+      return forward(res, await browser.handle(request));
     }
     if (url.pathname === '/collective') {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
