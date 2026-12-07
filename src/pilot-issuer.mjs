@@ -186,6 +186,7 @@ export async function createPilotIssuer(config) {
         club = { group, steward, metadata: clubMetadata, ...clubSpaceConsent({
           origin: browserUrl.origin, hostOrigin, group, attempts: clubStore('club-consent'), clientFor,
           canProvision: actor => actor === steward,
+          report: (stage, details) => console.info('Club Space setup', stage, JSON.stringify(details)),
         }) };
       }
       browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,

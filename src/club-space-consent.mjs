@@ -3,7 +3,7 @@ import { clubSpaceTarget, provisionClubSpace } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision }) {
+export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, report = () => {} }) {
   const redirectUri = new URL('/browser/club-space/callback', origin).href;
   const { scope } = clubSpaceTarget(group);
   const validState = /^[a-zA-Z0-9_-]{22,128}$/;
@@ -24,23 +24,44 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
     },
     async complete(actor, params) {
       const state = params.get('state');
+      report('callback', {
+        hasState: !!state, stateLength: state?.length ?? 0, issuerMatches: params.get('iss') === hostOrigin,
+        hasCode: params.has('code'), refused: params.has('error'),
+      });
       if (!validState.test(state ?? '') || params.get('iss') !== hostOrigin) {
         throw new RequestError(403, 'Group Space approval is invalid');
       }
       // Only the initiating signed-in browser may consume the single-use attempt.
       const issued = await attempts.get(state);
+      report('attempt', { found: !!issued, memberMatches: issued?.actor === actor });
       if (!issued || issued.actor !== actor || issued.expires <= Date.now()) {
         throw new RequestError(403, 'Group Space approval expired or belongs to another account');
       }
       const saved = await attempts.take(state);
       if (!saved || !await canProvision(actor, group)) throw new RequestError(403, 'Group Space approval is no longer valid');
-      const { session, state: callbackState, approver } = await clientFor(saved.applicationState).callback(params, { redirect_uri: redirectUri });
+      let result;
+      try {
+        result = await clientFor(saved.applicationState).callback(params, { redirect_uri: redirectUri });
+      } catch (error) {
+        report('exchange-failed', { oauthError: error?.name === 'OAuthResponseError' });
+        throw error;
+      }
+      const { session, state: callbackState, approver } = result;
       try {
         const token = await session.getTokenInfo();
+        report('grant', {
+          stateMatches: callbackState === saved.applicationState, memberMatches: approver === actor,
+          issuerMatches: token.iss === hostOrigin, audienceMatches: token.aud === hostOrigin,
+        });
         if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || token.aud !== hostOrigin) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
-        return await provisionClubSpace({ group, session });
+        try {
+          return await provisionClubSpace({ group, session });
+        } catch (error) {
+          report('space-failed', { status: error instanceof RequestError ? error.status : 502 });
+          throw error;
+        }
       } finally {
         await session.signOut();
       }
