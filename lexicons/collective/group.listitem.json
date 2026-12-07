@@ -1,0 +1,41 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.group.listitem",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "list",
+          "item",
+          "contributor",
+          "status"
+        ],
+        "properties": {
+          "list": {
+            "type": "string",
+            "format": "record-key"
+          },
+          "item": {
+            "type": "ref",
+            "ref": "app.collectivesocial.defs#itemRef"
+          },
+          "contributor": {
+            "type": "string",
+            "format": "did"
+          },
+          "status": {
+            "type": "string",
+            "knownValues": [
+              "suggested",
+              "inProgress",
+              "finished"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
