@@ -293,3 +293,33 @@ test('a steward schedules the next meeting and members see the exact book and se
   assert.equal(read.structuredContent.club.meeting.$type, 'community.lexicon.calendar.event');
   assert.equal(read.structuredContent.club.meeting.name, meeting.name);
 });
+
+test('MCP rehearsal item tool requires separate consent and uses the approved actor', async () => {
+  const { mcpDirectoryBinding, rehearsalItemScope } = await import('../src/mcp-directory-binding.mjs');
+  const actor = 'did:plc:steward';
+  const group = 'did:plc:club';
+  let scoped = false;
+  let writes = 0;
+  const binding = mcpDirectoryBinding({
+    authenticate: async () => ({ subjectType: 'person', actor, scopes: ['collective:mcp', ...(scoped ? [rehearsalItemScope] : [])] }),
+    directory: {},
+    rehearsalLists: grant => {
+      assert.equal(grant.actor, actor);
+      return { addGroupListItem: async (target, list, source, retryId) => {
+        assert.deepEqual([target, list, source.kind, retryId], [group, 'space-rehearsal', 'link', 'rehearsal-1']);
+        writes += 1;
+        return { contributor: grant.actor };
+      } };
+    },
+  });
+  const call = (operation, args = []) => binding.fetch(new Request('https://issuer.test/collective', {
+    method: 'POST', headers: { 'x-collective-channel': 'mcp' }, body: JSON.stringify({ operation, args }),
+  }));
+  const args = [group, 'space-rehearsal', { kind: 'link', url: 'https://example.org/', title: 'Rehearsal' }, 'rehearsal-1'];
+  assert.equal((await call('addGroupListItem', args)).status, 403);
+  assert.ok(!(await (await call('viewer')).json()).mcpTools.includes('collective_add_list_item'));
+  scoped = true;
+  assert.ok((await (await call('viewer')).json()).mcpTools.includes('collective_add_list_item'));
+  assert.deepEqual(await (await call('addGroupListItem', args)).json(), { contributor: actor });
+  assert.equal(writes, 1);
+});

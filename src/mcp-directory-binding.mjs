@@ -6,7 +6,9 @@ import { RequestError } from './state.mjs';
 // Private service-binding handler for the MCP-first slice. authenticate()
 // validates live credentials against deployment-pinned OAuth settings and
 // returns the person's DID and granted scopes on each call.
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, authenticate = mcpIntrospection(oauth) }) {
+export const rehearsalItemScope = 'collective:rehearsal:item';
+
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, oauth, authenticate = mcpIntrospection(oauth) }) {
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -25,10 +27,23 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, oauth, 
           return new Response(null, { status: 401 });
         }
         const { operation, args } = await request.json();
+        const allowedLists = rehearsalLists && grant.scopes.includes(rehearsalItemScope);
+        if (['groupLists', 'readGroupList', 'addGroupListItem'].includes(operation)) {
+          if (!allowedLists) return new Response(null, { status: 403 });
+          if (!Array.isArray(args)) return new Response(null, { status: 400 });
+          const service = await rehearsalLists(grant);
+          if (!service || typeof service[operation] !== 'function') return new Response(null, { status: 403 });
+          return Response.json(await service[operation](...args));
+        }
         switch (operation) {
-          case 'viewer':
-            return Response.json({ id: grant.actor, mcpTools: ['collective_discover_groups', 'collective_join_group',
-              ...(grant.scopes.includes(membershipScope) ? ['collective_groups'] : [])] });
+          case 'viewer': {
+            const service = allowedLists ? await rehearsalLists(grant) : undefined;
+            return Response.json({ id: grant.actor, ...(service && { groupLists: true }),
+              mcpTools: ['collective_discover_groups', 'collective_join_group',
+                ...(grant.scopes.includes(membershipScope) ? ['collective_groups'] : []),
+                ...(service ? ['collective_group_lists', 'collective_group_list'] : []),
+                ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] });
+          }
           case 'groups':
             return Response.json(await adapter.memberships(grant));
           case 'discoverGroups':
