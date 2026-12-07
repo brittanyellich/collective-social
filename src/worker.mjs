@@ -163,7 +163,7 @@ async function handler(request, env) {
     if (url.pathname === '/profile') return html('Profile', profileView(data.viewer, data.shelves) + signOut, data.viewer, '/profile');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
-    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
+    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true }) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
