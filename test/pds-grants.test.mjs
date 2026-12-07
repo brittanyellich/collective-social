@@ -33,14 +33,14 @@ test('encrypted OAuth sessions reopen, rotate, delete and reject cross-account r
 test('OAuth callback state expires independently of sessions', async () => {
   const rows = new Map();
   let now = 100;
-  const store = oauthStore({ clientId, secret: crypto.getRandomValues(new Uint8Array(32)),
-    kind: 'mcp-pds-state', now: () => now, storage: {
-      put: (key, row) => rows.set(key, row), get: (key) => rows.get(key), delete: (key) => rows.delete(key),
-    } });
-  await store.set('state', { verifier: 'fixture' });
-  assert.deepEqual(await store.get('state'), { verifier: 'fixture' });
+  const secret = crypto.getRandomValues(new Uint8Array(32));
+  const storage = { put: (key, row) => rows.set(key, row), get: key => rows.get(key), delete: key => rows.delete(key) };
+  const stores = ['mcp-pds-state', 'club-oauth-state', 'club-oauth-session', 'club-consent']
+    .map(kind => oauthStore({ clientId, secret, kind, storage, now: () => now }));
+  for (const [index, store] of stores.entries()) await store.set('state', { index });
+  for (const [index, store] of stores.entries()) assert.deepEqual(await store.get('state'), { index });
   now += 600_000;
-  assert.equal(await store.get('state'), undefined);
+  for (const store of stores) assert.equal(await store.get('state'), undefined);
 });
 
 test('PDS credentials are limited to the signed-in person, exact host and method', async () => {

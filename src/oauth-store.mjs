@@ -5,7 +5,8 @@ const decoder = new TextDecoder();
 // Run SDK refresh and storage use under the SDK's per-session request lock.
 export function oauthStore({ storage, secret, clientId, kind, partition = null, now = Date.now }) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32 || !clientId
-    || !['mcp-pds-session', 'mcp-pds-state', 'mcp-pds-consent', 'mcp-pds-completed', 'browser-pds-session', 'browser-pds-state', 'browser-attempt', 'browser-session'].includes(kind)) throw new TypeError('Invalid OAuth store config');
+    || !['mcp-pds-session', 'mcp-pds-state', 'mcp-pds-consent', 'mcp-pds-completed', 'browser-pds-session', 'browser-pds-state', 'browser-attempt', 'browser-session',
+      'club-oauth-state', 'club-oauth-session', 'club-consent'].includes(kind)) throw new TypeError('Invalid OAuth store config');
   const encryptionKey = crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const namespace = JSON.stringify(partition === null ? [1, clientId, kind] : [1, clientId, kind, partition]);
   const lifetime = kind === 'browser-session' ? 400 * 86_400_000
