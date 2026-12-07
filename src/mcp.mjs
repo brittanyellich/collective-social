@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { groupDid, membershipScope } from './group-directory.mjs';
+import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
 export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
@@ -53,6 +54,25 @@ export async function mcp(request, service) {
     (args) => service.thread(args.group, args.section));
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
     section.merge(post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
+  if (service.groupLists) {
+    if (service.searchListItems) {
+      tool('collective_search_list_items', 'Search books and podcast episodes available to add to a group list.',
+        group.merge(listSearch), false, ({ group: id, ...filters }) => service.searchListItems(id, filters));
+    }
+    const list = group.extend({ list: listKey });
+    tool('collective_group_lists', 'List private group lists and who can contribute.', group, false,
+      ({ group: id }) => service.groupLists(id));
+    tool('collective_group_list', 'Read a private group list and its attributed entries.', list, false,
+      ({ group: id, list: listId }) => service.readGroupList(id, listId));
+    if (service.createGroupList) tool('collective_create_group_list', 'Create a private list owned by a group. Requires list management permission.',
+      list.extend({ name: listName, policy: listPolicy }), true,
+      ({ group: id, ...input }) => service.createGroupList(id, input));
+    if (service.setGroupListPolicy) tool('collective_set_list_contributors', 'Set who can add to a private group list. Requires list management permission.',
+      list.extend({ policy: listPolicy }), true, ({ group: id, list: listId, policy }) => service.setGroupListPolicy(id, listId, policy));
+    tool('collective_add_list_item', 'Add a book, episode, or HTTPS link to a private group list. Reuse retryId when retrying.',
+      list.extend({ source: listSource, retryId }), true,
+      ({ group: id, list: listId, source, retryId: requestId }) => service.addGroupListItem(id, listId, source, requestId));
+  }
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(request);

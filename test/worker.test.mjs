@@ -211,3 +211,63 @@ test('directory-only binding publishes working tools and forwards trusted join c
   const result = await client.callTool({ name: 'collective_join_group', arguments: { group, confirm: true } });
   assert.deepEqual(result.structuredContent, { status: 'admitted', group });
 });
+
+test('group-owned lists share current contribution rules between browser and MCP', async (t) => {
+  const { request, fetch } = harness();
+  async function connect(id) {
+    const client = new Client({ name: id, version: '1' });
+    t.after(() => client.close());
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+      fetch, requestInit: { headers: { authorization: `Bearer collective-demo-${id}` } },
+    }));
+    return (name, arguments_) => client.callTool({ name: 'collective_' + name, arguments: arguments_ });
+  }
+  const admin = await connect('maya');
+  const member = await connect('theo');
+  const outsider = await connect('priya');
+  const group = 'overcommitted';
+  const list = 'club-picks';
+  const source = { kind: 'book', uri: books.persuasion.uri };
+  const addition = { group, list, source, retryId: 'theo-group-list-1' };
+  assert.equal((await outsider('group_lists', { group })).isError, true);
+  assert.equal((await member('add_list_item', addition)).isError, true);
+  assert.equal((await member('set_list_contributors', { group, list, policy: { kind: 'anyMember' } })).isError, true);
+  const open = await member('add_list_item', { ...addition, list: 'suggestions', retryId: 'theo-group-list-2' });
+  assert.equal(open.structuredContent.item.uri, source.uri);
+  const people = (await admin('group_lists', { group })).structuredContent.people;
+  const theo = people.find(person => person.name === 'Theo Rivera').did;
+  assert.equal((await admin('set_list_contributors', {
+    group, list, policy: { kind: 'specificPeople', people: [theo] },
+  })).structuredContent.policy.kind, 'specificPeople');
+  const added = await member('add_list_item', addition);
+  const retry = await member('add_list_item', addition);
+  assert.deepEqual(added.structuredContent, retry.structuredContent);
+  assert.equal(added.structuredContent.contributor, theo);
+  const changed = await member('add_list_item', { ...addition, source: { kind: 'link', url: 'https://example.test/', title: 'Different' } });
+  assert.equal(changed.isError, true);
+  assert.equal((await admin('group_list', { group, list })).structuredContent.entries.length, 1);
+  const search = await member('search_list_items', { group, query: 'Austen', kind: 'book' });
+  assert.ok(search.structuredContent.items.some(item => item.uri === books.persuasion.uri));
+  const episodes = await member('search_list_items', { group, query: 'qubits', kind: 'podcastEpisode' });
+  assert.equal(episodes.structuredContent.items[0].title, 'Taking Care of Your Qubits');
+  assert.equal((await outsider('search_list_items', { group, query: 'Austen' })).isError, true);
+  const searchPage = await request('/groups/overcommitted/lists?q=Austen&kind=book', { headers: browser('theo') });
+  assert.match(await searchPage.text(), /<option value="at:\/\/[^"]+">Book · Persuasion/);
+  const settings = await request('/groups/overcommitted/settings', { headers: browser('maya') });
+  assert.match(await settings.text(), /List contribution permissions/);
+  assert.equal((await request('/groups/overcommitted/settings', { headers: browser('theo') })).status, 403);
+  const policyUpdate = await request('/list-policy/overcommitted/club-picks', {
+    method: 'POST', headers: browser('maya', { origin }),
+    body: new URLSearchParams({ kind: 'selectedRoles', who: 'organizer' }),
+  });
+  assert.equal(policyUpdate.status, 303);
+  assert.equal((await member('add_list_item', addition)).isError, true);
+  const page = await request('/groups/overcommitted/lists', { headers: browser('theo') });
+  assert.match(await page.text(), /Club picks.*Persuasion.*Added by Theo Rivera/s);
+  const created = await request('/groups/overcommitted/lists', {
+    method: 'POST', headers: browser('maya', { origin }),
+    body: new URLSearchParams({ list: 'resources', name: 'Resources', kind: 'anyMember', who: '' }),
+  });
+  assert.equal(created.status, 303);
+  assert.equal((await member('group_list', { group, list: 'resources' })).structuredContent.owner, group);
+});

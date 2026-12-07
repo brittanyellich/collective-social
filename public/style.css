@@ -68,7 +68,10 @@ summary {
   align-items: center;
   gap: 9px;
 }
-.mark,
+.mark {
+  border-radius: 12px;
+  flex: none;
+}
 .group-icon {
   background: var(--navy);
   color: var(--yellow);

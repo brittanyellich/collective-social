@@ -1,5 +1,6 @@
-import { books, groups, member, shelves } from './demo.mjs';
+import { books, groups, member, members, podcast, shelves } from './demo.mjs';
 import { bookReview, itemType, reading, shelfType, shelfView } from './bookhive.mjs';
+import { canContribute, listPolicy, listSource } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
 const own = (map, key) => Object.hasOwn(map, key) ? map[key] : undefined;
@@ -9,12 +10,17 @@ export function demoService(env, actor) {
   async function storage(operation, key, value, requestId) {
     const response = await state.fetch('https://demo.internal/', { method: 'POST',
       body: JSON.stringify({ operation, key, actor: actor.id, value, requestId }) });
-    if (!response.ok) throw new RequestError(response.status, 'That request ID was already used for different content.');
+    if (!response.ok) {
+      const messages = operation.startsWith('group-list-')
+        ? { 403: 'Your group role cannot add to this list', 404: 'List unavailable', 409: 'This list ID or retry ID was already used' }
+        : { 409: 'That request ID was already used for different content.' };
+      throw new RequestError(response.status, messages[response.status] ?? 'The request could not be saved');
+    }
     return response.json();
   }
-  async function memberships() {
-    const joined = await storage('list', `membership/${actor.id}/`);
-    return new Set([...actor.groups, ...joined.map(({ group }) => group)]);
+  async function memberships(person = actor) {
+    const joined = await storage('list', `membership/${person.id}/`);
+    return new Set([...person.groups, ...joined.map(({ group }) => group)]);
   }
   async function group(id) {
     const item = own(groups, id);
@@ -42,6 +48,44 @@ export function demoService(env, actor) {
         .map(async ([reader, bookId]) => ({ member: member(reader).name, book: await book(bookId) }))),
     };
   }
+  const actorRoles = item => own(item.roles, actor.id) ?? ['member'];
+  function requireAdmin(item) {
+    if (!actorRoles(item).includes('admin')) throw new RequestError(403, 'Only a group admin can manage lists');
+  }
+  async function validatePolicy(id, policy) {
+    const parsed = listPolicy.parse(policy);
+    if (parsed.kind === 'selectedRoles') {
+      if (parsed.roles.some(role => !['member', 'organizer', 'admin'].includes(role))) {
+        throw new RequestError(400, 'Choose roles defined by this group');
+      }
+      return { ...parsed, roles: [...new Set(parsed.roles)] };
+    }
+    if (parsed.kind === 'specificPeople') {
+      const allowed = await Promise.all(Object.values(members).map(async person =>
+        (await memberships(person)).has(id) ? person.did : null));
+      if (parsed.people.some(did => !allowed.includes(did))) throw new RequestError(400, 'Choose current group members');
+      return { ...parsed, people: [...new Set(parsed.people)] };
+    }
+    return parsed;
+  }
+  function listPrefix(groupId) {
+    return `group-lists/${groupId}/`;
+  }
+  async function groupLists(id, item) {
+    const lists = new Map(item.listDefinitions.map(list => [list.id, list]));
+    for (const list of await storage('list', listPrefix(id))) lists.set(list.id, list);
+    const roles = actorRoles(item);
+    return Promise.all([...lists.values()].map(async (list) => ({
+      ...list, owner: id, canAdd: canContribute(list.policy, { roles, did: actor.did }),
+      entries: (await storage('list', `group-list-entries/${id}/${list.id}/`)).map(entry => ({
+        ...entry, contributorName: Object.values(members).find(person => person.did === entry.contributor)?.name,
+      })),
+    })));
+  }
+  const choices = [
+    ...Object.entries(books).map(([id, book]) => ({ id, kind: 'book', title: book.value.title, creator: book.value.authors, uri: book.uri })),
+    { id: 'qubit-episode', ...podcast },
+  ];
   return {
     viewer: () => ({ id: actor.id, name: actor.name }),
     groups: async () => [...await memberships()].map((id) => groups[id]),
@@ -55,6 +99,59 @@ export function demoService(env, actor) {
       return { status: 'admitted', group: id };
     },
     group: overview,
+    async groupLists(id) {
+      const item = await group(id);
+      const canManage = actorRoles(item).includes('admin');
+      const people = canManage ? await Promise.all(Object.values(members).map(async person =>
+        (await memberships(person)).has(id) ? { did: person.did, name: person.name } : undefined)) : [];
+      return { lists: await groupLists(id, item), choices, canManage, people: people.filter(Boolean) };
+    },
+    async searchListItems(id, { query, kind }) {
+      await group(id);
+      const terms = query.toLowerCase().split(/\s+/);
+      return { items: choices.filter(item => (!kind || kind === item.kind)
+        && terms.every(term => `${item.title} ${item.creator ?? ''}`.toLowerCase().includes(term))).slice(0, 30) };
+    },
+    async groupListSettings(id) {
+      requireAdmin(await group(id));
+      return this.groupLists(id);
+    },
+    async createGroupList(id, { list, name, policy }) {
+      const item = await group(id);
+      requireAdmin(item);
+      const listKey = listPrefix(id) + list;
+      const result = await storage('group-list-create', listKey, { listKey,
+        defaultList: item.listDefinitions.find(value => value.id === list),
+        list: { id: list, name, policy: await validatePolicy(id, policy) } });
+      return { ...result, owner: id };
+    },
+    async setGroupListPolicy(id, list, policy) {
+      const item = await group(id);
+      requireAdmin(item);
+      const listKey = listPrefix(id) + list;
+      const result = await storage('group-list-policy', listKey, { listKey,
+        defaultList: item.listDefinitions.find(value => value.id === list), policy: await validatePolicy(id, policy) });
+      return { ...result, owner: id };
+    },
+    async readGroupList(id, list) {
+      const item = await group(id);
+      const selected = (await groupLists(id, item)).find(value => value.id === list);
+      if (!selected) throw new RequestError(404, 'List unavailable');
+      return selected;
+    },
+    async addGroupListItem(id, list, source, requestId) {
+      const item = await group(id);
+      const parsed = listSource.parse(source);
+      const match = parsed.kind === 'link' ? parsed : choices.find(entry => entry.uri === parsed.uri && entry.kind === parsed.kind);
+      if (!match) throw new RequestError(404, 'Book or podcast episode unavailable in this preview');
+      const { id: _id, ...entry } = match;
+      const identity = parsed.kind === 'link' ? parsed.url : parsed.uri;
+      return storage('group-list-entry', `group-list-entries/${id}/${list}/${encodeURIComponent(identity)}`, {
+        listKey: listPrefix(id) + list, defaultList: item.listDefinitions.find(value => value.id === list),
+        retryKey: `group-list-retry/${id}/${actor.id}/${requestId}`, payload: JSON.stringify({ list, source: parsed }),
+        access: { roles: actorRoles(item), did: actor.did }, item: entry,
+      });
+    },
     book,
     async shelves() {
       const personal = Object.keys(books).filter((id) => shelves[actor.id].some((shelf) => shelf.books.includes(id)));
@@ -133,6 +230,7 @@ export async function liveService(env, request, channel, resource) {
     return response.json();
   }
   const viewer = await call('viewer', []);
-  return Object.fromEntries(['viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
+  const lists = viewer.groupLists === true ? ['groupLists', 'readGroupList', 'addGroupListItem'] : [];
+  return Object.fromEntries([...lists, 'viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
     .map((operation) => [operation, operation === 'viewer' ? () => viewer : (...args) => call(operation, args)]));
 }

@@ -1,0 +1,42 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.defs",
+  "defs": {
+    "itemRef": {
+      "type": "object",
+      "required": [
+        "kind",
+        "title"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "book",
+            "podcastEpisode",
+            "link"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "maxGraphemes": 100
+        },
+        "subject": {
+          "type": "ref",
+          "ref": "com.atproto.repo.strongRef"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2048
+        },
+        "isbn": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    }
+  }
+}

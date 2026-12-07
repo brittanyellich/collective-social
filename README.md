@@ -22,6 +22,10 @@ For MCP, connect with Streamable HTTP at `http://127.0.0.1:8787/mcp`. Use `Autho
 
 The uploaded designs informed the cream background, navy and rust accents, Fraunces and DM Sans typography, rounded cards, and mobile reflow. This first version focuses on Home, Groups, club and thread pages, books, and shelves.
 
+### Group-owned lists
+
+In the loopback preview, choose a fictional reader and open **Group lists** from the group page. The same lists are available over MCP. List stewards can allow contributions from any member, selected roles, or specific members. Items reference a BookHive book, a Voxport episode, or an HTTPS page. Group-list changes in this preview use synthetic accounts and local storage. Live group Space storage and Semble collection writes are pending.
+
 ## AT Protocol data
 
 The primary book URI is a DID-based `at://…/buzz.bookhive.book/…` reference. BookHive uses the singular collection name. The record holds status, `stars` as an optional integer from 1 to 10, and optional review text. If present, `hiveBookUri` points to additional catalog metadata. Ratings and reviews update the member's existing book record rather than creating a separate Collective rating.

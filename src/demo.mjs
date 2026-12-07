@@ -1,8 +1,8 @@
 const bookType = 'buzz.bookhive.book';
 export const members = {
-  maya: { id: 'maya', name: 'Maya Chen', groups: ['overcommitted', 'paperback'] },
-  theo: { id: 'theo', name: 'Theo Rivera', groups: ['overcommitted'] },
-  priya: { id: 'priya', name: 'Priya Patel', groups: ['paperback'] },
+  maya: { id: 'maya', did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Maya Chen', groups: ['overcommitted', 'paperback'] },
+  theo: { id: 'theo', did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Theo Rivera', groups: ['overcommitted'] },
+  priya: { id: 'priya', did: 'did:plc:cccccccccccccccccccccccc', name: 'Priya Patel', groups: ['paperback'] },
 };
 
 function book(id, title, authors, status, extra = {}) {
@@ -23,9 +23,20 @@ export const books = {
   persuasion: book('priya', 'Persuasion', 'Jane Austen', 'reading', { stars: 10 }),
 };
 
+export const podcast = {
+  kind: 'podcastEpisode',
+  uri: 'at://did:plc:dddddddddddddddddddddddd/live.voxport.podcast.episode/3n3ungtvsp2sd',
+  title: 'Taking Care of Your Qubits',
+};
+
 export const groups = {
   overcommitted: { id: 'overcommitted', name: 'Overcommitted Book Club', initials: 'OC',
     description: 'A reading group for curious software people.',
+    roles: { maya: ['member', 'admin', 'organizer'], theo: ['member'] },
+    listDefinitions: [
+      { id: 'suggestions', name: 'Suggestions', policy: { kind: 'anyMember' } },
+      { id: 'club-picks', name: 'Club picks', policy: { kind: 'selectedRoles', roles: ['organizer'] } },
+    ],
     list: ['quantum', 'frankenstein'], reading: { maya: 'quantum', theo: 'frankenstein' },
     club: { book: 'quantum', current: 'chapter-5', meeting: { $type: 'community.lexicon.calendar.event',
       name: 'Chapter 5 meetup', startsAt: '2026-12-11T09:00:00-08:00', createdAt: '2026-12-01T19:00:00Z' },
@@ -36,6 +47,8 @@ export const groups = {
   },
   paperback: { id: 'paperback', name: 'The Paperback Table', initials: 'PT',
     description: 'A small club for classics and conversation.',
+    roles: { priya: ['member', 'admin', 'organizer'] },
+    listDefinitions: [{ id: 'suggestions', name: 'Suggestions', policy: { kind: 'anyMember' } }],
     list: ['persuasion'], reading: { priya: 'persuasion' },
     club: { book: 'persuasion', current: 'opening', sections: [{ id: 'opening', name: 'The opening chapters', range: 'Chapters 1–3' }] },
   },
