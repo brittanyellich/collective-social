@@ -313,5 +313,13 @@ The browser cookie lasts up to 400 days, subject to browser policy, and the
 SDK can restore and renew the upstream session while the PDS grant remains
 valid. The signed-in route checks the live PDS session. Sign-out clears the
 cookie and revokes the browser account’s PDS session without touching its
-MCP grant. The first browser flow signs in and out with the `atproto`
-scope. Group reading and club content need their own authorized connection.
+MCP grant. Browser sign-in requests the read scopes needed for memberships and reading.
+Club content needs a separate authorized connection.
+
+The browser reading preview asks for `getActorGroups` and `listMembers` for
+the configured hosts. It checks the signed-in account's current membership
+before reading a group's roster, and uses those members' public BookHive
+records to render reading activity. The signed-in member's shelves use
+BookHive and Popfeed. The public PDS reader uses the SDK's server-side
+network protections. This preview does not yet load club meetings,
+reading lists, or discussions from group Spaces.

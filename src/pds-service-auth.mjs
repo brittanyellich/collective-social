@@ -3,6 +3,7 @@ import { RequestError } from './state.mjs';
 
 const join = 'org.atgrp.requestJoin';
 const membershipsMethod = 'org.atgrp.internal.getActorGroups';
+const members = 'org.atgrp.internal.listMembers';
 const profile = 'org.atgrp.internal.getGroup';
 const fragment = /^#[a-zA-Z0-9_-]+$/;
 
@@ -37,12 +38,18 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
 // Use a dedicated AT Protocol OAuth client for MCP PDS grants. The SDK owns
 // DID resolution, DPoP, expiry and refresh. Only the resulting short-lived,
 // method-specific service JWT goes to Group Host.
-export function pdsServiceAuth({ oauthClient, directoryActor, audiences }) {
+export function browserPdsScopes(audiences) {
+  const scope = groupPdsScopes(audiences, { joinAccess: false, memberships: true });
+  return [scope, ...new Set(audiences)].map((value, index) => index ? permission(value, members) : value).join(' ');
+}
+
+export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMembers = false }) {
   const allowed = new Set(audiences);
   groupPdsScopes(allowed);
+  const methods = readMembers ? [membershipsMethod, members] : [profile, join, membershipsMethod];
   return async function credential({ actor, audience, method }) {
     if (!groupDid.test(actor) || !allowed.has(audience)
-      || ![profile, join, membershipsMethod].includes(method)
+      || !methods.includes(method)
       || (actor === directoryActor && method !== profile)) {
       throw new RequestError(403, 'Group Host credential not allowed');
     }

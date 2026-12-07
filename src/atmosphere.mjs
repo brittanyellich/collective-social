@@ -44,7 +44,7 @@ export function atmosphereReader({ actor, query, library }) {
       for (let index = 0; index < values.length; index += 8) {
         const batch = await Promise.allSettled(values.slice(index, index + 8).map(async ({ actor: account }) => {
           if (!groupDid.test(account.did)) return [];
-          const result = await (await library(account.did)).shelves();
+          const result = await (await library(account.did)).books();
           incomplete ||= result.truncated;
           return result.statuses.filter((record) => record.value.status === reading
             && bookReference(record.uri).repo === account.did)
