@@ -55,3 +55,25 @@ test('the browser renders BookHive activity only for a current group membership'
   assert.ok(page.includes('https://bookhive.buzz/books/' + book.value.hiveId));
   assert.doesNotMatch(page, /Add to list/);
 });
+
+
+test('hosted rehearsal list route renders only records approved by the issuer', async t => {
+  const origin = 'https://preview.test';
+  const issuer = 'https://issuer.test';
+  const group = 'did:plc:bookclub';
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.origin, issuer);
+    assert.equal(url.pathname, '/browser/read');
+    assert.equal(url.searchParams.get('view'), 'club-lists');
+    assert.equal(url.searchParams.get('group'), group);
+    if (init.headers.get('cookie') !== 'fixture=member') return new Response(null, { status: 404 });
+    return Response.json({ viewer: { id: 'did:plc:reader', name: 'Reader' }, group: { id: group, name: 'Book club' },
+      groupLists: { canManage: false, lists: [{ id: 'space-rehearsal', name: 'Collective test list',
+        policy: { kind: 'anyMember' }, canAdd: false, entries: [] }] } });
+  });
+  const env = { BROWSER_ORIGIN: origin, GROUPS_ORIGIN: issuer, GROUPS_SERVICE_KEY: 'fixture' };
+  const read = cookie => worker.fetch(new Request(`${origin}/groups/${encodeURIComponent(group)}/lists`,
+    { headers: { cookie } }), env);
+  assert.match(await (await read('fixture=member')).text(), /Collective test list/);
+  assert.equal((await read('fixture=outsider')).status, 404);
+});

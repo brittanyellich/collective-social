@@ -121,11 +121,20 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       if (!saved) return denied();
       try {
         const group = url.searchParams.get('group');
-        const result = await read(saved, url.searchParams.get('view'), group);
+        const view = url.searchParams.get('view');
+        if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
+          return new Response(null, { status: 404, headers: defaults });
+        }
+        const result = await read(saved, view === 'club-lists' ? 'group' : view, group);
+        if (view === 'club-lists') {
+          const lists = await club.readLists(saved.actor, group);
+          return Response.json({ ...result, groupLists: lists }, { headers: defaults });
+        }
+        if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
         return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }) }) }) }, { headers: defaults });
       } catch (error) {
-        return new Response(null, { status: error.status === 404 ? 404 : 502, headers: defaults });
+        return new Response(null, { status: [403, 404].includes(error.status) ? error.status : 502, headers: defaults });
       }
     }
     if (request.method === 'POST' && url.pathname === '/browser/logout') {

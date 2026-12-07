@@ -1,3 +1,4 @@
+import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
 import { stewardRehearsal } from './club-space-rehearsal.mjs';
 import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
@@ -112,8 +113,9 @@ export async function createPilotIssuer(config) {
         throw new TypeError('Expected a pinned HTTPS browser origin and separate browser PDS keys');
       }
       const id = new URL('/browser/atproto/client.json', issuer).href;
+      const readClubSpace = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true;
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
-        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences),
+        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences, { readClubSpace }),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -189,6 +191,12 @@ export async function createPilotIssuer(config) {
           origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (readClubSpace) {
+          const reader = clubSpaceReader({ host: config.groups.listings[group], group, rehearsal: true,
+            credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace }),
+            fetch: browserFetch });
+          club.readLists = (actor, target) => spaceGroupLists({ actor, rehearsal: true, ...reader }).groupLists(target);
+        }
         if (rehearsal) {
           const clientId = new URL('/browser/club-space/write/client.json', issuer).href;
           const callbackPath = '/browser/club-space/write/callback';

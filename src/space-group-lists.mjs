@@ -20,12 +20,12 @@ async function requestKey(actor, requestId) {
 
 // The trusted adapter checks membership and serves a group's own records.
 // createEntry must condition the write on the same policy version used here.
-export function spaceGroupLists({ actor, membership, records, createEntry, resolveSource }) {
+export function spaceGroupLists({ actor, membership, records, createEntry, resolveSource, rehearsal = false }) {
   async function context(group) {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')) throw noGroup();
     const member = await membership({ actor, group });
     if (!member || member.did !== actor || !Array.isArray(member.roles)) throw noGroup();
-    return { actor, group, roles: member.roles, space: clubSpaceTarget(group).space };
+    return { actor, group, roles: member.roles, space: clubSpaceTarget(group, { rehearsal }).space };
   }
 
   async function ownRecords(ctx, collection, filters = {}) {
@@ -39,7 +39,7 @@ export function spaceGroupLists({ actor, membership, records, createEntry, resol
     const { policy: kind, roles, people, name } = row.value;
     const policy = listPolicy.parse({ kind, ...(roles && { roles }), ...(people && { people }) });
     return { id: listKey.parse(row.uri.split('/').at(-1)), owner: ctx.group, name: listName.parse(name), policy,
-      canAdd: canContribute(policy, { roles: ctx.roles, did: actor }) };
+      canAdd: !!createEntry && canContribute(policy, { roles: ctx.roles, did: actor }) };
   }
 
   async function entries(ctx, list) {
@@ -68,7 +68,7 @@ export function spaceGroupLists({ actor, membership, records, createEntry, resol
       const { view } = await selected(ctx, id);
       return { ...view, entries: (await entries(ctx, id)).map(entryView) };
     },
-    async addGroupListItem(group, id, source, requestId) {
+    ...(createEntry && { async addGroupListItem(group, id, source, requestId) {
       const ctx = await context(group);
       const { row, view } = await selected(ctx, id);
       if (!view.canAdd) throw new RequestError(403, 'List contribution is not allowed');
@@ -99,7 +99,7 @@ export function spaceGroupLists({ actor, membership, records, createEntry, resol
         if (recovered) return recovered;
         throw error;
       }
-      return { ...entryView({ uri, value: record }) };
-    },
+      return entryView({ uri, value: record });
+    } }),
   };
 }

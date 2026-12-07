@@ -119,10 +119,10 @@ async function handler(request, env) {
   }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
   if (browser && request.method === 'GET' && !boundListRoute) {
-    const groupPath = /^\/groups\/([^/]+)$/.exec(url.pathname);
+    const groupPath = /^\/groups\/([^/]+)(\/lists)?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
-    const view = group && groupDid.test(group) ? 'group' :
+    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : 'group') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
     const params = new URLSearchParams({ view, ...(group && { group }) });
@@ -134,6 +134,7 @@ async function handler(request, env) {
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
+    if (response.status === 403 && view === 'club-lists') return text('Sign out and sign in again to approve private list access.', 403);
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
@@ -141,6 +142,8 @@ async function handler(request, env) {
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
     if (view === 'groups') return html('Groups', note + groupsView(data.groups) + signOut, data.viewer, '/groups');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
+    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
+    const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
     const setup = data.canSetUpSpace ? `<section class="panel"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
 ${status === 'ready' ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` :
@@ -149,7 +152,7 @@ ${status === 'ready' ? `<p role="status">${data.rehearsalSpace ? 'Private rehear
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form>
 ${data.canSeedRehearsal && status === 'ready' ? `<form method="post" action="/browser/club-space/write/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}</section>` : '';
-    return html(data.group.name, note + setup + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
+    return html(data.group.name, note + setup + lists + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
   let service;

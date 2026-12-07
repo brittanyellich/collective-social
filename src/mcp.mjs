@@ -74,7 +74,7 @@ export async function mcp(request, service) {
       ({ group: id, ...input }) => service.createGroupList(id, input));
     if (service.setGroupListPolicy) tool('collective_set_list_contributors', 'Set who can add to a private group list. Requires list management permission.',
       list.extend({ policy: listPolicy }), true, ({ group: id, list: listId, policy }) => service.setGroupListPolicy(id, listId, policy));
-    tool('collective_add_list_item', 'Add a book, episode, or HTTPS link to a private group list. Reuse retryId when retrying.',
+    if (service.addGroupListItem) tool('collective_add_list_item', 'Add a book, episode, or HTTPS link to a private group list. Reuse retryId when retrying.',
       list.extend({ source: listSource, retryId }), true,
       ({ group: id, list: listId, source, retryId: requestId }) => service.addGroupListItem(id, listId, source, requestId));
   }
