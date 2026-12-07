@@ -73,6 +73,7 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const club = group.club;
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
+  const canOpenDiscussion = !readOnly || group.hasDiscussion;
   return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p>${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</div>
 ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
 <form method="post" action="${groupLink(group.id)}/meeting">
@@ -86,8 +87,8 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
-<div class="actions">${pill('Open discussion', threadLink(group.id, chapter.id))}<a href="${bookLink(book.id)}">View book</a></div></div></section>
-<section><h2>Reading schedule</h2>${club.sections.map((item) => `<a class="row" href="${threadLink(group.id, item.id)}"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></a>`).join('')}</section>` : ''}
+<div class="actions">${canOpenDiscussion ? pill('Open discussion', threadLink(group.id, chapter.id)) : ''}<a href="${h(bookTarget(book))}">View book</a></div></div></section>
+<section><h2>Reading schedule</h2>${club.sections.map((item) => `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'div'} class="row"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></${canOpenDiscussion ? 'a' : 'div'}>`).join('')}</section>` : ''}
 <div class="columns">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
@@ -165,19 +166,20 @@ ${own ? `<form method="post" action="${bookLink(book.id)}/review"><label for="st
 <label for="review">Your review</label><textarea id="review" name="review" maxlength="15000">${h(review)}</textarea><button>Save review</button></form>` : ''}</div></section>`;
 }
 
-export function threadView(group, thread) {
+export function threadView(group, thread, { readOnly = false, spaceWrites = false, demo = false } = {}) {
   const action = threadLink(group.id, thread.section.id);
   const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
 ${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
-<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>
+${(spaceWrites || demo) ? '<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>' : ''}
 <button>${parent ? 'Post reply' : 'Post response'}</button></form>`;
   const body = (post) => `<strong>${h(post.name)}</strong><p class="prose">${h(post.text)}</p>`;
   return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
 <h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
 ${thread.hiddenSpoilers ? '<p>Some posts are hidden until you finish this section.</p>' : ''}
-${!thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
+${spaceWrites && !thread.finished ? `<form method="post" action="${action}/finish"><button>Mark section as read</button></form>` : ''}
+${demo && !thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
 ${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
 ${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}
-<details><summary>Reply</summary>${form(post.ref)}</details></article>`).join('')}
-<section class="panel compact">${form()}</section>`;
+${readOnly ? '' : `<details><summary>Reply</summary>${form(post.ref)}</details>`}</article>`).join('')}
+${readOnly ? '' : `<section class="panel compact">${form()}</section>`}`;
 }

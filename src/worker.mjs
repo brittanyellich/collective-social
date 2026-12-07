@@ -117,15 +117,33 @@ async function handler(request, env) {
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
     return browser(request, url.pathname + url.search);
   }
+  if (browser && request.method === 'POST') {
+    const threadPath = /^\/groups\/([^/]+)\/sections\/([^/]+)(\/finish)?$/.exec(url.pathname);
+    if (threadPath) {
+      const group = decodeURIComponent(threadPath[1]);
+      const section = decodeURIComponent(threadPath[2]);
+      if (!groupDid.test(group) || !key.safeParse(section).success) return text('Section unavailable', 404);
+      const action = threadPath[3] ? 'finish' : 'post';
+      const input = action === 'finish' ? {} : await form(request, z.object({
+        text: z.string().trim().min(1).max(2000), parent: z.string().max(1200).optional(),
+        requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/), spoiler: z.literal('on').optional(),
+      }));
+      const params = new URLSearchParams({ group, section, action });
+      const result = await browser(request, '/browser/discussion?' + params, new URLSearchParams(input).toString());
+      return result.status >= 400 ? text('The club discussion change could not be saved.', result.status) : result;
+    }
+  }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
   if (browser && request.method === 'GET' && !boundListRoute) {
-    const groupPath = /^\/groups\/([^/]+)(\/lists)?$/.exec(url.pathname);
+    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+))?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
+    const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
+    if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
-    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : 'group') :
+    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : 'group') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
-    const params = new URLSearchParams({ view, ...(group && { group }) });
+    const params = new URLSearchParams({ view, ...(group && { group }), ...(section && { section }) });
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
@@ -134,7 +152,7 @@ async function handler(request, env) {
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
-    if (response.status === 403 && view === 'club-lists') return text('Sign out and sign in again to approve private list access.', 403);
+    if (response.status === 403 && ['club-lists', 'club-thread'].includes(view)) return text('Sign out and sign in again to approve private club access.', 403);
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
@@ -142,6 +160,7 @@ async function handler(request, env) {
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
     if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup }) + signOut, data.viewer, '/groups');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
+    if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
@@ -255,7 +274,7 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
     if (three === 'sections' && key.safeParse(four).success) {
       if (method === 'GET') {
         const group = await service.group(two);
-        return html(group.name, threadView(group, await service.thread(two, four)), viewer, '/groups');
+        return html(group.name, threadView(group, await service.thread(two, four), { demo: true }), viewer, '/groups');
       }
       if (method === 'POST') {
         const { spoiler, ...input } = await form(request, post.extend({ spoiler: z.literal('on').optional() }));

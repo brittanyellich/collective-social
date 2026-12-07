@@ -256,6 +256,7 @@ export async function liveService(env, request, channel, resource) {
   }
   const viewer = await call('viewer', []);
   const lists = viewer.groupLists === true ? ['groupLists', 'readGroupList', 'addGroupListItem'] : [];
-  return Object.fromEntries([...lists, 'viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
+  const discussion = viewer.finishSection === true ? ['finishSection'] : [];
+  return Object.fromEntries([...lists, ...discussion, 'viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
     .map((operation) => [operation, operation === 'viewer' ? () => viewer : (...args) => call(operation, args)]));
 }

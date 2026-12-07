@@ -48,6 +48,11 @@ test('browser session survives restart, checks upstream access, and clears at lo
       assert.equal(params.get('state'), 'write-approval');
     },
   };
+  let replies = 0;
+  club.writeThread = async ({ actor: did, group: target, section, input, finish }) => {
+    assert.deepEqual([did, target, section, input.text, finish], [actor, group, 'opening', 'Fixture note', false]);
+    replies += 1;
+  };
   function open() {
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
@@ -101,6 +106,16 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const write = await second.handle(new Request(origin + '/browser/club-space/write/callback?state=write-approval',
       { headers: { cookie: browserCookie } }));
     assert.equal(write.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=list-ready');
+    const post = (cookie, caller, target = group) => second.handle(new Request(
+      origin + '/browser/discussion?' + new URLSearchParams({ group: target, section: 'opening', action: 'post' }), {
+        method: 'POST', headers: { origin: caller, ...(cookie && { cookie }) },
+        body: new URLSearchParams({ text: 'Fixture note', requestId: 'fixture-1' }),
+      }));
+    assert.equal((await post(undefined, origin)).status, 401);
+    assert.equal((await post(browserCookie, 'https://other.test')).status, 403);
+    assert.equal((await post(browserCookie, origin, 'did:plc:other')).status, 404);
+    assert.equal((await post(browserCookie, origin)).status, 303);
+    assert.equal(replies, 1);
     active = false;
     assert.equal((await session()).status, 401);
     active = true;

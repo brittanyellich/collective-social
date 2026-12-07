@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.group.response",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["section", "text", "createdAt"],
+        "properties": {
+          "section": { "type": "string", "format": "record-key" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 8000, "maxGraphemes": 2000 },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "parent": { "type": "string", "maxLength": 1200, "description": "The parent response URI in this club Space." },
+          "spoiler": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  }
+}

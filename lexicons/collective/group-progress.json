@@ -1,0 +1,19 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.group.progress",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": ["section", "finished", "updatedAt"],
+        "properties": {
+          "section": { "type": "string", "format": "record-key" },
+          "finished": { "type": "boolean" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

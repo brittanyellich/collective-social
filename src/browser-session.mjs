@@ -121,6 +121,29 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
       }
     }
+    if (club?.writeThread && request.method === 'POST' && url.pathname === '/browser/discussion') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const group = url.searchParams.get('group');
+      const section = url.searchParams.get('section');
+      const action = url.searchParams.get('action');
+      if (group !== club.group || !/^[a-zA-Z0-9._-]{1,128}$/.test(section ?? '') || !['post', 'finish'].includes(action)) {
+        return new Response(null, { status: 404, headers: defaults });
+      }
+      try {
+        const value = await request.text();
+        if (value.length > 25000) return new Response(null, { status: 400, headers: defaults });
+        const fields = new URLSearchParams(value);
+        const input = { requestId: fields.get('requestId'), text: fields.get('text'),
+          parent: fields.get('parent') || undefined, spoiler: fields.get('spoiler') === 'on' };
+        const result = await read(saved, 'group', group);
+        await club.writeThread({ actor: saved.actor, group, section, agenda: result.group, input, finish: action === 'finish' });
+        return redirect('/groups/' + encodeURIComponent(group) + '/sections/' + encodeURIComponent(section));
+      } catch (error) {
+        const status = [400, 403, 404, 409].includes(error.status) ? error.status : error.name === 'ZodError' ? 400 : 502;
+        return new Response(null, { status, headers: defaults });
+      }
+    }
     if (read && request.method === 'GET' && url.pathname === '/browser/read') {
       const saved = await current(request);
       if (!saved) return denied();
@@ -130,10 +153,21 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
-        const result = await read(saved, view === 'club-lists' ? 'group' : view, group);
+        if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
+          return new Response(null, { status: 404, headers: defaults });
+        }
+        const result = await read(saved, ['club-lists', 'club-thread'].includes(view) ? 'group' : view, group);
+        if (view === 'club-thread') {
+          const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
+          const canWrite = club.canWriteThread ? await club.canWriteThread(saved.actor, group).catch(() => false) : false;
+          return Response.json({ viewer: result.viewer, group: result.group, thread, canWrite }, { headers: defaults });
+        }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
+        }
+        if (view === 'group' && club?.readThread && group === club.group && result.group?.club) {
+          result.group.hasDiscussion = true;
         }
         if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
         if (view === 'groups' && club && saved.actor === club.steward) {

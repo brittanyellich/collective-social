@@ -1,0 +1,69 @@
+import { bookReference } from './bookhive.mjs';
+import { calendarEvent } from './club-meeting.mjs';
+import { clubSpaceTarget } from './club-space.mjs';
+import { groupDid } from './group-directory.mjs';
+import { agendaCollection, clubAgendaRecord, clubEventRecord } from './space-club-agenda.mjs';
+import { RequestError } from './state.mjs';
+
+export function firstMeetingScope(group) {
+  const { spaceType, skey } = clubSpaceTarget(group);
+  return [agendaCollection, calendarEvent].map(collection =>
+    `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`);
+}
+
+function matches(actual, expected) {
+  const key = value => JSON.stringify(value, Object.keys(value).sort());
+  return actual?.bookUri === expected.agenda.book.uri && actual.eventKey === expected.agenda.meetingKey
+    && key(actual.sections?.find(row => row.id === actual.current) ?? {}) === key(expected.section)
+    && key(actual.meeting ?? {}) === key(expected.meeting);
+}
+
+// First setup is create-only. Replacing a running agenda requires a separate
+// conditional write path so a delayed retry cannot replace a newer meeting.
+export async function createFirstMeeting({ group, actor, approver, origin, session, membership, readAgenda, proposal }) {
+  const { space } = clubSpaceTarget(group);
+  if (!groupDid.test(actor ?? '') || approver !== actor || session.did !== group
+    || URL.parse(origin)?.origin !== origin || !origin.startsWith('https://')) {
+    throw new RequestError(403, 'Meeting setup requires group steward approval');
+  }
+  const info = await session.getTokenInfo();
+  const scopes = info.scope?.split(' ') ?? [];
+  const member = await membership({ actor, group });
+  if (info.sub !== group || info.iss !== origin || URL.parse(info.aud)?.href !== origin + '/'
+    || !firstMeetingScope(group).every(scope => scopes.includes(scope))
+    || member?.did !== actor || !member.roles?.includes('admin')) {
+    throw new RequestError(403, 'Meeting setup approval is missing');
+  }
+  const agenda = clubAgendaRecord.parse(proposal.agenda);
+  const meeting = clubEventRecord.parse(proposal.meeting);
+  bookReference(agenda.book.uri);
+  const { startPage, endPage, name } = agenda.section;
+  const expected = { agenda, meeting, section: { ...agenda.section,
+    range: startPage === undefined ? name : `Pages ${startPage}–${endPage}` } };
+  async function read() {
+    const result = await readAgenda(group);
+    if (!result.club) return;
+    if (!matches(result.club, expected) || result.list?.[0]?.cid !== agenda.book.cid) {
+      throw new RequestError(409, 'A different club meeting is already scheduled');
+    }
+    return result;
+  }
+  const existing = await read();
+  if (existing) return existing;
+  const create = (collection, rkey, value) => ({ $type: 'com.atproto.space.applyWrites#create', collection, rkey, value });
+  let response;
+  try {
+    response = await session.fetchHandler('/xrpc/com.atproto.space.applyWrites', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ repo: group, space, writes: [
+        create(calendarEvent, agenda.meetingKey, meeting), create(agendaCollection, 'self', agenda),
+      ] }),
+    });
+  } catch {
+    // Match the authoritative readback even if the response was lost.
+  }
+  const confirmed = await read();
+  if (confirmed) return confirmed;
+  throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the first club meeting');
+}

@@ -6,9 +6,12 @@ import { RequestError } from './state.mjs';
 // Private service-binding handler for the MCP-first slice. authenticate()
 // validates live credentials against deployment-pinned OAuth settings and
 // returns the person's DID and granted scopes on each call.
+export const discussionReadScope = 'collective:club:discussion:read';
+export const discussionWriteScope = 'collective:club:discussion:write';
+export const clubAgendaScope = 'collective:club:read';
 export const rehearsalItemScope = 'collective:rehearsal:item';
 
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, oauth, authenticate = mcpIntrospection(oauth) }) {
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion, oauth, authenticate = mcpIntrospection(oauth) }) {
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -27,6 +30,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
           return new Response(null, { status: 401 });
         }
         const { operation, args } = await request.json();
+        const allowedAgenda = clubAgenda && grant.scopes.includes(clubAgendaScope);
         const allowedLists = rehearsalLists && grant.scopes.includes(rehearsalItemScope);
         if (['groupLists', 'readGroupList', 'addGroupListItem'].includes(operation)) {
           if (!allowedLists) return new Response(null, { status: 403 });
@@ -35,15 +39,39 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
           if (!service || typeof service[operation] !== 'function') return new Response(null, { status: 403 });
           return Response.json(await service[operation](...args));
         }
+        const allowedDiscussion = clubDiscussion && grant.scopes.includes(discussionReadScope);
+        const allowedDiscussionWrite = allowedDiscussion && grant.scopes.includes(discussionWriteScope);
+        if (['thread', 'post', 'finishSection'].includes(operation)) {
+          if (!allowedDiscussion || (operation !== 'thread' && !allowedDiscussionWrite)) {
+            return new Response(null, { status: 403 });
+          }
+          if (!Array.isArray(args) || args.length !== (operation === 'post' ? 3 : 2)) {
+            return new Response(null, { status: 400 });
+          }
+          const service = await clubDiscussion(grant);
+          if (!service || typeof service[operation] !== 'function') return new Response(null, { status: 403 });
+          return Response.json(await service[operation](...args));
+        }
         switch (operation) {
           case 'viewer': {
             const service = allowedLists ? await rehearsalLists(grant) : undefined;
+            const discussion = allowedDiscussion ? await clubDiscussion(grant) : undefined;
             return Response.json({ id: grant.actor, ...(service && { groupLists: true }),
+              ...(allowedDiscussionWrite && discussion?.finishSection && { finishSection: true }),
+              ...(allowedDiscussionWrite && discussion?.post && { discussionSpoilers: true }),
               mcpTools: ['collective_discover_groups', 'collective_join_group',
                 ...(grant.scopes.includes(membershipScope) ? ['collective_groups'] : []),
+                ...(allowedAgenda ? ['collective_group'] : []),
+                ...(discussion?.thread ? ['collective_discussion'] : []),
+                ...(allowedDiscussionWrite && discussion?.post ? ['collective_post'] : []),
+                ...(allowedDiscussionWrite && discussion?.finishSection ? ['collective_finish_section'] : []),
                 ...(service ? ['collective_group_lists', 'collective_group_list'] : []),
                 ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] });
           }
+          case 'group':
+            if (!allowedAgenda) return new Response(null, { status: 403 });
+            if (!Array.isArray(args) || args.length !== 1) return new Response(null, { status: 400 });
+            return Response.json(await clubAgenda({ actor: grant.actor, group: args[0] }));
           case 'groups':
             return Response.json(await adapter.memberships(grant));
           case 'discoverGroups':
