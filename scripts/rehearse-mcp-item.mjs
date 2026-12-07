@@ -39,8 +39,18 @@ async function exercise(code, verifier) {
     const names = new Set((await client.listTools()).tools.map(tool => tool.name));
     if (!names.has('collective_add_list_item')) throw new Error('MCP write tool unavailable. Approve the temporary Grain item grant first.');
     const call = (name, arguments_) => client.callTool({ name, arguments: arguments_ });
+    const before = await call('collective_group_list', { group: args.group, list: args.list });
+    if (before.isError || !Array.isArray(before.structuredContent?.entries)) {
+      throw new Error('MCP could not read the private rehearsal list before writing.');
+    }
     const first = await call('collective_add_list_item', args);
-    if (first.isError || !first.structuredContent?.uri) throw new Error('The host did not confirm the item write');
+    if (first.isError || !first.structuredContent?.uri) {
+      const detail = first.content?.find(part => part.type === 'text')?.text;
+      const safe = ['Group unavailable', 'List unavailable', 'Access denied', 'Request unavailable',
+        'Group service request unavailable', 'Private club Space unavailable', 'List contribution is not allowed',
+        'Group Host rejected rehearsal write'].includes(detail) ? ' (' + detail + ')' : '';
+      throw new Error('The host did not confirm the item write' + safe);
+    }
     const repeat = await call('collective_add_list_item', args);
     if (repeat.isError || repeat.structuredContent?.uri !== first.structuredContent.uri) throw new Error('The retry did not return the same record');
     const list = await call('collective_group_list', { group: args.group, list: args.list });
@@ -63,7 +73,7 @@ async function exercise(code, verifier) {
 
 createServer(async (request, response) => {
   const send = (status, body, type = 'text/plain') => response.writeHead(status, {
-    'content-type': type + '; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+    'content-type': type + '; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': type === 'text/html' ? 'same-origin' : 'no-referrer',
     'content-security-policy': "default-src 'none'; form-action 'self' https:; frame-ancestors none",
   }).end(body);
   if (request.headers.host !== local.host) return send(404, 'Not found');
@@ -94,7 +104,7 @@ createServer(async (request, response) => {
     await exercise(code, attempt.verifier);
     return send(200, 'MCP added one item. The retry returned the same record, readback found one copy, the out-of-scope call was denied, and the test token was revoked.');
   } catch (error) {
-    const message = /^(Collective OAuth|MCP write tool unavailable|The host did not|The retry did not|The test item|The out-of-scope|Test MCP token|The test MCP token)/.test(error.message)
+    const message = /^(Collective OAuth|MCP write tool unavailable|MCP could not read|The host did not|The retry did not|The test item|The out-of-scope|Test MCP token|The test MCP token)/.test(error.message)
       ? error.message : 'The MCP rehearsal did not finish.';
     return send(502, message);
   }
