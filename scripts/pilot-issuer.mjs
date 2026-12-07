@@ -9,8 +9,9 @@ import { mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-bi
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
-if (!configPath) throw new Error('Set COLLECTIVE_ISSUER_CONFIG to the private issuer configuration file');
-const config = JSON.parse(await readFile(configPath, 'utf8'));
+const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
+if (!configPath && !configJSON) throw new Error('Set the private issuer configuration');
+const config = JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
 const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
@@ -178,7 +179,9 @@ const server = createServer(async (req, res) => {
     return send(res, 400, 'Issuer request could not be completed');
   }
 });
-const interval = setInterval(prune, 60_000).unref();
+const interval = setInterval(async () => {
+  try { await prune(); } catch { warn('Issuer grant cleanup unavailable'); }
+}, 60_000).unref();
 server.listen(config.port ?? 4400, process.env.COLLECTIVE_ISSUER_BIND ?? '127.0.0.1');
 function stop() {
   clearInterval(interval);
