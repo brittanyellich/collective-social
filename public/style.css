@@ -451,3 +451,172 @@ form {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+main.sign-in {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 100svh;
+  max-width: none;
+  padding: 0;
+}
+.sign-in-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 44px;
+  padding: clamp(28px, 3.75vw, 64px);
+  background: var(--ink);
+  color: var(--paper);
+}
+.sign-in-brand .wordmark {
+  align-self: flex-start;
+  color: inherit;
+}
+.sign-in-brand .wordmark:focus-visible {
+  outline-color: var(--yellow);
+}
+.sign-in-books {
+  display: flex;
+  align-items: end;
+  gap: 3.4%;
+  width: min(100%, 410px);
+}
+.sign-in-books span {
+  display: block;
+  width: 16%;
+  aspect-ratio: 0.38;
+  border-radius: 4px;
+  background: var(--rust);
+}
+.sign-in-books span:nth-child(2) {
+  width: 13%;
+  aspect-ratio: 0.26;
+  background: var(--yellow);
+}
+.sign-in-books img {
+  display: block;
+  width: 33%;
+  height: auto;
+  border-radius: 4px 10px 10px 4px;
+}
+.sign-in-books span:nth-child(4) {
+  width: 11%;
+  aspect-ratio: 0.25;
+  background: #7c985e;
+}
+.sign-in-books span:nth-child(5) {
+  width: 14%;
+  aspect-ratio: 0.39;
+  background: #e9ddee;
+}
+.sign-in-intro {
+  max-width: 460px;
+}
+.sign-in-intro p {
+  color: #e7dbcf;
+}
+.sign-in-intro .sign-in-tagline {
+  margin: 0 0 12px;
+  font: 600 clamp(2rem, 3.2vw, 2.6rem)/1.1 Fraunces, Georgia, serif;
+  color: var(--paper);
+}
+.sign-in-content {
+  display: grid;
+  place-items: center;
+  padding: clamp(24px, 5vw, 80px);
+}
+.sign-in-card {
+  width: min(100%, 420px);
+}
+.sign-in-card h1 {
+  margin-bottom: 8px;
+  font-size: clamp(2rem, 3vw, 2.4rem);
+}
+.sign-in-card form {
+  margin-top: 26px;
+}
+.sign-in-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+}
+.sign-in-input:focus-within {
+  outline: 3px solid var(--navy);
+  outline-offset: 3px;
+}
+.sign-in-input span {
+  color: var(--muted);
+  font-weight: 700;
+}
+.sign-in-input input {
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.sign-in-input input:focus-visible {
+  outline: none;
+}
+.sign-in-card .sign-in-hint {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.sign-in-card button {
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 55px;
+  margin-top: 7px;
+}
+.sign-in-privacy {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  margin: 27px 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--green);
+  color: #23402d;
+}
+.sign-in-privacy svg {
+  flex: none;
+  margin-top: 1px;
+}
+.sign-in-privacy p {
+  margin: 0;
+  color: inherit;
+  font-size: 0.875rem;
+}
+.sign-in-signup {
+  font-size: 0.9375rem;
+}
+.sign-in-signup a,
+.sign-in-error {
+  color: #943a23;
+  font-weight: 700;
+}
+@media (max-width: 700px) {
+  main.sign-in {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .sign-in-brand {
+    gap: 24px;
+    padding: 22px 24px;
+  }
+  .sign-in-books,
+  .sign-in-intro {
+    display: none;
+  }
+  .sign-in-content {
+    align-items: start;
+    padding: 34px 24px;
+  }
+}
