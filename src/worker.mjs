@@ -116,7 +116,8 @@ async function handler(request, env) {
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
     return browser(request, url.pathname + url.search);
   }
-  if (browser && request.method === 'GET') {
+  const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
+  if (browser && request.method === 'GET' && !boundListRoute) {
     const groupPath = /^\/groups\/([^/]+)$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves' };
@@ -186,13 +187,13 @@ ${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
   }
   if (one === 'groups') {
     if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
-    if (!key.safeParse(two).success) return text('Not found', 404);
+    if (!(demo ? key.safeParse(two).success : groupDid.test(two ?? ''))) return text('Not found', 404);
     if (demo && method === 'GET' && three === 'settings' && four === undefined) {
       const settings = await service.groupListSettings(two);
       const group = await service.group(two);
       return html('Group settings', groupListSettingsView(group, settings), viewer, '/groups');
     }
-    if (demo && three === 'lists') {
+    if (service.groupLists && three === 'lists') {
       if (method === 'GET' && four === undefined) {
         const group = await service.group(two);
         const data = await service.groupLists(two);
@@ -200,14 +201,14 @@ ${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
           query: url.searchParams.get('q'), kind: url.searchParams.get('kind') || undefined,
         }) : undefined;
         if (filters && !filters.success) throw new RequestError(400, 'Enter a search of up to 100 characters');
-        const choices = filters ? (await service.searchListItems(two, filters.data)).items : [];
-        return html('Group lists', groupListsView(group, { ...data, choices, filters: filters?.data }), viewer, '/groups');
+        const choices = filters && service.searchListItems ? (await service.searchListItems(two, filters.data)).items : [];
+        return html('Group lists', groupListsView(group, { ...data, choices, filters: filters?.data, canSearch: !!service.searchListItems }), viewer, '/groups');
       }
-      if (method === 'POST' && four === undefined) {
+      if (service.createGroupList && method === 'POST' && four === undefined) {
         const { list, name, ...input } = await form(request, z.object({ list: listKey, name: listName,
           kind: z.enum(['anyMember', 'selectedRoles', 'specificPeople']), who: z.string().max(4096) }));
         await service.createGroupList(two, { list, name, policy: contributionPolicy(input) });
-        return redirect(`/groups/${two}/lists`);
+        return redirect(`/groups/${encodeURIComponent(two)}/lists`);
       }
       if (method === 'POST' && listKey.safeParse(four).success) {
         const input = await form(request, z.object({ reference: z.string().max(768), url: z.string().max(2048),
@@ -217,7 +218,7 @@ ${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
         const source = listSource.safeParse(selected);
         if (!source.success) throw new RequestError(400, 'Choose a book or episode, or enter a titled HTTPS link');
         await service.addGroupListItem(two, four, source.data, input.retryId);
-        return redirect(`/groups/${two}/lists`);
+        return redirect(`/groups/${encodeURIComponent(two)}/lists`);
       }
     }
     if (method === 'GET' && three === undefined) {

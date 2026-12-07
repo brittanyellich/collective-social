@@ -357,3 +357,12 @@ authenticated session, and preserve a single entry across retries. Verify
 that the same entry is visible over MCP and the browser, and that a second
 group cannot read or modify it. Group Host membership projections and
 public meta Space access alone do not grant this write authority.
+
+A trusted Worker binding can opt in to the shared list service by returning
+`groupLists: true` in its authenticated viewer projection. The browser list
+route and MCP list tools then use that binding. The list service verifies
+group-owned record addresses and derives attribution from the authenticated
+actor. Its writer must condition creation on the list policy version it read.
+The local test emulates that host boundary. The existing Node preview issuer
+still needs a live Group Host adapter, including policy version checks and
+a scoped record-writing grant, before it can advertise this capability.

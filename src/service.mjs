@@ -230,6 +230,7 @@ export async function liveService(env, request, channel, resource) {
     return response.json();
   }
   const viewer = await call('viewer', []);
-  return Object.fromEntries(['viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
+  const lists = viewer.groupLists === true ? ['groupLists', 'readGroupList', 'addGroupListItem'] : [];
+  return Object.fromEntries([...lists, 'viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
     .map((operation) => [operation, operation === 'viewer' ? () => viewer : (...args) => call(operation, args)]));
 }

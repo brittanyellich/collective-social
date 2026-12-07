@@ -88,14 +88,14 @@ export function groupListsView(group, data) {
     : value.kind === 'selectedRoles' ? 'Can add: ' + value.roles.join(', ')
     : 'Can add: selected members';
   const addSource = list => `<form method="post" action="${base}/${path(list.id)}">
-${field('retryId', crypto.randomUUID())}<label>Book or episode<select name="reference">
+${field('retryId', crypto.randomUUID())}${data.canSearch ? `<label>Book or episode<select name="reference">
 <option value="">Choose an item or enter a link below</option>${data.choices.map(item =>
-    `<option value="${h(item.uri)}">${h(types[item.kind])} · ${h(item.title)}</option>`).join('')}</select></label>
+    `<option value="${h(item.uri)}">${h(types[item.kind])} · ${h(item.title)}</option>`).join('')}</select></label>` : '<label>BookHive or Voxport AT URI <input name="reference" maxlength="768"></label>'}
 <label>HTTPS link <input type="url" name="url"></label><label>Link title <input name="title" maxlength="100"></label>
 <button>Add to ${h(list.name)}</button></form>`;
   return `<div class="stack"><a href="${groupLink(group.id)}">← ${h(group.name)}</a><h1>Group lists</h1>
 ${data.canManage ? `<a href="${groupLink(group.id)}/settings">Group settings</a>` : ''}
-${data.lists.some(list => list.canAdd) ? `<form method="get" action="${base}">
+${data.canSearch && data.lists.some(list => list.canAdd) ? `<form method="get" action="${base}">
 <label>Search books and podcast episodes<input name="q" required maxlength="100" value="${h(data.filters?.query ?? '')}"></label>
 <label>Source<select name="kind"><option value="">All sources</option>
 <option value="book"${data.filters?.kind === 'book' ? ' selected' : ''}>BookHive</option>
