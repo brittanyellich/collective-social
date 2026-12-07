@@ -144,7 +144,10 @@ const server = createServer(async (req, res) => {
     if (browser?.club && req.method === 'GET' && url.pathname === '/browser/club-space/client.json') {
       return send(res, 200, JSON.stringify(browser.club.metadata), 'application/json');
     }
-    if (browser && /^\/browser\/(login|callback|logout|session|read|club-space\/(begin|callback))$/.test(url.pathname)) {
+    if (browser?.club?.write && req.method === 'GET' && url.pathname === '/browser/club-space/write/client.json') {
+      return send(res, 200, JSON.stringify(browser.club.write.metadata), 'application/json');
+    }
+    if (browser && /^\/browser\/(login|callback|logout|session|read|club-space\/(write\/)?(begin|callback))$/.test(url.pathname)) {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(new URL(url.pathname + url.search, browser.origin), {

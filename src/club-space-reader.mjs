@@ -3,10 +3,10 @@ import { groupDid } from './group-directory.mjs';
 import { groupListCollection, groupListItemCollection } from './group-list-records.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceReader({ host, group, credential, fetch }) {
+export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
-  const { space } = clubSpaceTarget(group);
+  const { space } = clubSpaceTarget(group, { rehearsal });
 
   async function query(actor, name, parameters) {
     const method = 'org.atgrp.internal.' + name;

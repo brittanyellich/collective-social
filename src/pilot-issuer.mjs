@@ -1,4 +1,7 @@
-import { clubSpaceTarget } from './club-space.mjs';
+import { spaceGroupLists } from './space-group-lists.mjs';
+import { clubSpaceReader } from './club-space-reader.mjs';
+import { stewardRehearsal } from './club-space-rehearsal.mjs';
+import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
 import { browserReading } from './browser-reading.mjs';
@@ -110,8 +113,9 @@ export async function createPilotIssuer(config) {
         throw new TypeError('Expected a pinned HTTPS browser origin and separate browser PDS keys');
       }
       const id = new URL('/browser/atproto/client.json', issuer).href;
+      const readClubSpace = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true;
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
-        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences),
+        redirect_uris: [new URL('/browser/callback', browserUrl).href], scope: browserPdsScopes(config.audiences, { readClubSpace }),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -148,12 +152,12 @@ export async function createPilotIssuer(config) {
           scope: 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
         };
         const clubStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: clubId, kind, partition });
-        const clientFor = attempt => {
+        const makeClubClient = (metadata, store) => attempt => {
           let approver;
           let callbackState;
-          const oauthStates = clubStore('club-oauth-state', attempt);
+          const oauthStates = store('club-oauth-state', attempt);
           const oauth = new NodeOAuthClient({
-            clientMetadata: clubMetadata, keyset: browserKeys, requestLock,
+            clientMetadata: metadata, keyset: browserKeys, requestLock,
             stateStore: {
               ...oauthStates,
               set(id, value) {
@@ -161,7 +165,7 @@ export async function createPilotIssuer(config) {
                 return oauthStates.set(id, value);
               },
             },
-            sessionStore: subjectSessionStore(clubStore('club-oauth-session', attempt), group),
+            sessionStore: subjectSessionStore(store('club-oauth-session', attempt), group),
             async fetch(input, init) {
               const target = new URL(input instanceof Request ? input.url : input);
               const response = await browserFetch(input, init);
@@ -184,9 +188,33 @@ export async function createPilotIssuer(config) {
           };
         };
         club = { group, steward, rehearsal, metadata: clubMetadata, ...clubSpaceConsent({
-          origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor,
+          origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (readClubSpace) {
+          const reader = clubSpaceReader({ host: config.groups.listings[group], group, rehearsal: true,
+            credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace }),
+            fetch: browserFetch });
+          club.readLists = (actor, target) => spaceGroupLists({ actor, rehearsal: true, ...reader }).groupLists(target);
+        }
+        if (rehearsal) {
+          const clientId = new URL('/browser/club-space/write/client.json', issuer).href;
+          const callbackPath = '/browser/club-space/write/callback';
+          const scope = 'atproto ' + rehearsalWriteScopes(group)[0];
+          const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Rehearsal Writer',
+            redirect_uris: [new URL(callbackPath, browserUrl).href], scope };
+          const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+          const { membership } = clubSpaceReader({ host: config.groups.listings[group], group,
+            credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
+            fetch: browserFetch });
+          club.write = { metadata, ...clubSpaceConsent({
+            origin: browserUrl.origin, hostOrigin, group, callbackPath, scope, attempts: store('club-consent'),
+            clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+            afterApproval: ({ session, approver, actor }) => stewardRehearsal({
+              group, steward, origin: hostOrigin, session, approver, membership,
+            }).seedList(actor),
+          }) };
+        }
       }
       browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),

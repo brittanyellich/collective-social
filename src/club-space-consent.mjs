@@ -3,9 +3,12 @@ import { clubSpaceTarget, provisionClubSpace } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false }) {
-  const redirectUri = new URL('/browser/club-space/callback', origin).href;
-  const { scope } = clubSpaceTarget(group, { rehearsal });
+export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false,
+  callbackPath = '/browser/club-space/callback',
+  scope = 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
+  afterApproval = ({ session }) => provisionClubSpace({ group, session, rehearsal }),
+}) {
+  const redirectUri = new URL(callbackPath, origin).href;
   const validState = /^[a-zA-Z0-9_-]{22,128}$/;
 
   return {
@@ -15,7 +18,7 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       }
       const state = randomBytes(32).toString('base64url');
       const { url, callbackState } = await clientFor(state).authorize(group, {
-        scope: 'atproto ' + scope, state, redirect_uri: redirectUri,
+        scope, state, redirect_uri: redirectUri,
       });
       if (url.origin !== hostOrigin) throw new RequestError(502, 'Unexpected Group Host authorization server');
       if (!validState.test(callbackState ?? '')) throw new RequestError(502, 'Group Host callback state unavailable');
@@ -40,7 +43,7 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
         if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
-        return await provisionClubSpace({ group, session, rehearsal });
+        return await afterApproval({ session, approver, actor });
       } finally {
         await session.signOut();
       }
