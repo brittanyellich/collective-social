@@ -118,7 +118,7 @@ ${shelves.statuses.length ? `<form class="panel compact" method="post" action="$
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
 <section><h2>What members are reading</h2>${group.reading.length ? group.reading.map(({ member, book: item }) => `<div class="row"><span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong><p><a href="${h(bookTarget(item))}">${h(item.value.title)}</a></p></div></div>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div></div>`;
 }
-export function groupListsView(group, data) {
+export function groupListsView(group, data, { readOnly = false } = {}) {
   const base = groupLink(group.id) + '/lists';
   const types = { book: 'Book', podcastEpisode: 'Episode', link: 'Link' };
   const policy = value => value.kind === 'anyMember' ? 'Any member can add'
@@ -142,7 +142,7 @@ ${data.lists.map(list => `<section class="panel"><h2>${h(list.name)}</h2><p>${h(
 ${list.entries.length ? list.entries.map(({ item, contributor, contributorName }) =>
     `<a class="row" rel="noreferrer" href="${h(item.url ?? ('https://pdsls.dev/' + encodeURIComponent(item.uri)))}">
 <div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}
-${list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
+${readOnly ? '<p>List editing and additions are unavailable on this page.</p>' : list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
 </section>`).join('')}</div>`;
 }
 
