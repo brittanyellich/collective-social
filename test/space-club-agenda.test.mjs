@@ -34,7 +34,7 @@ test('private club overview resolves only the selected group’s event and exact
   const result = await read(group);
   assert.equal(result.club.bookUri, book.uri);
   const page = groupView({ id: group, name: 'Book club', reading: [], ...result }, undefined, { readOnly: true });
-  assert.match(page, /Test edition.*Pages 3–21.*Opening chapters.*First meetup/s);
+  assert.match(page, /Test edition.*Opening chapters.*Pages 3–21.*First meetup/s);
   assert.match(page, /bookhive\.buzz\/books\/bk_test/);
   assert.doesNotMatch(page, /Open discussion/);
   wrongEventOwner = true;

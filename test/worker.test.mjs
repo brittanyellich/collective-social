@@ -282,7 +282,7 @@ test('a steward schedules the next meeting and members see the exact book and se
   assert.equal((await post('theo')).status, 403);
   assert.equal((await post('maya')).status, 303);
   const page = await request(`/groups/${group}`, { headers: browser('theo') });
-  assert.match(await page.text(), /Pages 2–15.*Read the opening.*Next meetup/s);
+  assert.match(await page.text(), /Read the opening.*Pages 2–15.*Next meetup/s);
   const client = new Client({ name: 'meeting-test', version: '1' });
   t.after(() => client.close());
   await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
