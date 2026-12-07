@@ -52,6 +52,6 @@ test('the browser renders BookHive activity only for a current group membership'
   const page = await (await visit('/groups/' + encodeURIComponent(group))).text();
   assert.match(page, /Overcommitted/);
   assert.ok(page.includes(book.value.title));
-  assert.ok(page.includes('https://pdsls.dev/'));
+  assert.ok(page.includes('https://bookhive.buzz/books/' + book.value.hiveId));
   assert.doesNotMatch(page, /Add to list/);
 });
