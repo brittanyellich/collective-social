@@ -1,3 +1,4 @@
+import { meetingInput } from './club-meeting.mjs';
 import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
@@ -224,6 +225,15 @@ ${status === 'ready' ? '<p role="status">Private club Space verified.</p>' :
     if (method === 'GET' && three === undefined) {
       const group = await service.group(two);
       return html(group.name, groupView(group, await service.shelves()), viewer, '/groups');
+    }
+    if (demo && method === 'POST' && three === 'meeting' && four === undefined) {
+      const page = z.preprocess(value => value === '' ? undefined : Number(value), z.number().int().optional());
+      const input = await form(request, z.object({ book: key, name: z.string(), startsAt: z.string(),
+        sectionName: z.string(), startPage: page, endPage: page }));
+      const meeting = meetingInput.safeParse(input);
+      if (!meeting.success) throw new RequestError(400, 'Enter a meeting, a start time with a time zone, and a valid reading section');
+      await service.scheduleMeeting(two, meeting.data);
+      return redirect(`/groups/${encodeURIComponent(two)}`);
     }
     if (method === 'POST' && three === 'list' && four === undefined) {
       const input = await form(request, z.object({ book: key }));

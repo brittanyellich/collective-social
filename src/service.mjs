@@ -1,3 +1,4 @@
+import { meetingPlan } from './club-meeting.mjs';
 import { books, groups, member, members, podcast, shelves } from './demo.mjs';
 import { bookReview, itemType, reading, shelfType, shelfView } from './bookhive.mjs';
 import { canContribute, listPolicy, listSource } from './group-list.mjs';
@@ -27,9 +28,13 @@ export function demoService(env, actor) {
     if (!item || !(await memberships()).has(id)) throw new RequestError(404, 'Group unavailable');
     return item;
   }
+  async function currentClub(item) {
+    const [saved] = await storage('list', `club-plan/${item.id}/current`);
+    return saved?.club ?? item.club;
+  }
   async function section(id, key) {
     const item = await group(id);
-    const selected = item.club.sections.find((value) => value.id === key);
+    const selected = (await currentClub(item)).sections.find((value) => value.id === key);
     if (!selected) throw new RequestError(404, 'Section unavailable');
     return selected;
   }
@@ -43,7 +48,7 @@ export function demoService(env, actor) {
     const item = await group(id);
     const additions = await storage('list', `list/${id}/`);
     const list = [...new Set([...item.list, ...additions.map((row) => row.book)])];
-    return { ...item, list: await Promise.all(list.map(book)), reading: await Promise.all(
+    return { ...item, club: await currentClub(item), canSchedule: actorRoles(item).includes('admin'), list: await Promise.all(list.map(book)), reading: await Promise.all(
       Object.entries(item.reading).filter(([, bookId]) => books[bookId]?.value.status === reading)
         .map(async ([reader, bookId]) => ({ member: member(reader).name, book: await book(bookId) }))),
     };
@@ -99,6 +104,15 @@ export function demoService(env, actor) {
       return { status: 'admitted', group: id };
     },
     group: overview,
+    async scheduleMeeting(id, input) {
+      const group = await overview(id);
+      if (!group.canSchedule) throw new RequestError(403, 'Only a group admin can schedule a meeting');
+      const selected = group.list.find(item => item.id === input.book);
+      if (!selected) throw new RequestError(404, 'Choose a book on this group’s list');
+      const club = await meetingPlan({ input, book: selected, previous: group.club, now: new Date().toISOString() });
+      await storage('put', `club-plan/${id}/current`, { club });
+      return { club };
+    },
     async groupLists(id) {
       const item = await group(id);
       const canManage = actorRoles(item).includes('admin');
