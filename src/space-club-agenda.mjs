@@ -14,13 +14,13 @@ const section = z.object({
   endPage: page.optional(),
 }).refine(({ startPage, endPage }) => startPage === undefined ? endPage === undefined
   : endPage !== undefined && endPage >= startPage);
-const agenda = z.object({
+export const clubAgendaRecord = z.object({
   $type: z.literal(agendaCollection),
   book: z.object({ uri: z.string().max(768), cid: z.string().regex(/^b[a-z2-7]+$/) }),
   meetingKey: z.string().regex(/^[234567abcdefghijklmnopqrstuvwxyz]{13}$/),
   section,
 });
-const event = z.object({
+export const clubEventRecord = z.object({
   $type: z.literal(calendarEvent),
   name: z.string().trim().min(1),
   createdAt: z.iso.datetime({ offset: true }),
@@ -39,7 +39,7 @@ export function spaceClubAgenda({ actor, membership, records, readBook }) {
     }
     const value = await own(agendaCollection, 'self');
     if (!value) return { list: [] };
-    const plan = agenda.safeParse(value);
+    const plan = clubAgendaRecord.safeParse(value);
     if (!plan.success) throw new RequestError(502, 'Club agenda is invalid');
     const { book: reference, meetingKey, section: chosen } = plan.data;
     try { bookReference(reference.uri); } catch { throw new RequestError(502, 'Club book reference is invalid'); }
@@ -48,11 +48,11 @@ export function spaceClubAgenda({ actor, membership, records, readBook }) {
       || typeof book.value.title !== 'string' || typeof book.value.authors !== 'string') {
       throw new RequestError(502, 'Assigned BookHive edition is unavailable');
     }
-    const meeting = event.safeParse(calendar);
+    const meeting = clubEventRecord.safeParse(calendar);
     if (!meeting.success) throw new RequestError(502, 'Club meeting is unavailable');
     return {
       list: [{ ...book, id: reference.uri }],
-      club: { book: reference.uri, bookUri: reference.uri, current: chosen.id, meeting: meeting.data,
+      club: { book: reference.uri, bookUri: reference.uri, current: chosen.id, eventKey: meetingKey, meeting: meeting.data,
         sections: [{ ...chosen, range: chosen.startPage === undefined ? chosen.name : `Pages ${chosen.startPage}–${chosen.endPage}` }] },
     };
   };
