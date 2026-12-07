@@ -49,11 +49,12 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       const { session, state: callbackState, approver } = result;
       try {
         const token = await session.getTokenInfo();
+        const audienceMatches = typeof token.aud === 'string' && URL.parse(token.aud)?.href === new URL(hostOrigin).href;
         report('grant', {
           stateMatches: callbackState === saved.applicationState, memberMatches: approver === actor,
-          issuerMatches: token.iss === hostOrigin, audienceMatches: token.aud === hostOrigin,
+          issuerMatches: token.iss === hostOrigin, audienceMatches,
         });
-        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || token.aud !== hostOrigin) {
+        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || !audienceMatches) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
         try {

@@ -41,6 +41,8 @@ test('only the initiating browser can consume the steward approval', async () =>
   const actor = 'did:plc:steward';
   const attempts = new Map();
   let signedOut = false;
+  let approvingMember = 'did:plc:another-admin';
+  let audience = host + '/';
   const consent = clubSpaceConsent({ origin: 'https://app.test', hostOrigin: host, group,
     attempts: { get: key => attempts.get(key), set: (key, value) => attempts.set(key, value),
       take(key) { const value = attempts.get(key); attempts.delete(key); return value; } },
@@ -52,8 +54,11 @@ test('only the initiating browser can consume the steward approval', async () =>
       },
       callback: async params => {
         assert.notEqual(params.get('state'), state);
-        return { state, approver: 'did:plc:another-admin',
-        session: { getTokenInfo: async () => ({ iss: host, aud: host }), signOut: async () => { signedOut = true; } } };
+        return { state, approver: approvingMember,
+        session: { did: group, getTokenInfo: async () => ({ iss: host, aud: audience, sub: group, scope }),
+          fetchHandler: async () => Response.json({ space, policy: { $type: 'org.atgrp.policy',
+            publicRead: false, unlisted: true, grants: ['admin', 'member'].map(role => ({ role, read: true })) } }),
+          signOut: async () => { signedOut = true; } } };
       },
     }),
   });
@@ -65,4 +70,13 @@ test('only the initiating browser can consume the steward approval', async () =>
   await assert.rejects(consent.complete(actor, params), { status: 403 });
   assert.equal(attempts.size, 0);
   assert.equal(signedOut, true);
+  approvingMember = actor;
+  const fresh = async () => {
+    const callback = (await consent.begin(actor, group)).searchParams;
+    callback.set('iss', host);
+    return callback;
+  };
+  assert.deepEqual(await consent.complete(actor, await fresh()), { space, status: 'ready' });
+  audience = host + '/other';
+  await assert.rejects(consent.complete(actor, await fresh()), { status: 403 });
 });
