@@ -60,8 +60,11 @@ ${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="ro
 <a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
 }
 
-export function groupsView(groups) {
-  return `<h1>Groups</h1><h2>My groups</h2><div class="grid">${groups.map((group) =>
+export function groupsView(groups, { setupGroup } = {}) {
+  const setup = setupGroup ? `<section class="panel"><h2>Set up a book club</h2>
+<p>Choose your Atmosphere Group to set up its private club Space.</p>
+${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : '';
+  return `<h1>Groups</h1>${setup}<h2>My groups</h2><div class="grid">${groups.map((group) =>
     `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
 <div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>`;
 }
@@ -163,17 +166,18 @@ ${own ? `<form method="post" action="${bookLink(book.id)}/review"><label for="st
 <label for="review">Your review</label><textarea id="review" name="review" maxlength="15000">${h(review)}</textarea><button>Save review</button></form>` : ''}</div></section>`;
 }
 
-export function threadView(group, thread, { readOnly = false, spaceWrites = false } = {}) {
+export function threadView(group, thread, { readOnly = false, spaceWrites = false, demo = false } = {}) {
   const action = threadLink(group.id, thread.section.id);
   const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
 ${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
-${spaceWrites ? '<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>' : ''}
+${(spaceWrites || demo) ? '<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>' : ''}
 <button>${parent ? 'Post reply' : 'Post response'}</button></form>`;
   const body = (post) => `<strong>${h(post.name)}</strong><p class="prose">${h(post.text)}</p>`;
   return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
 <h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
 ${thread.hiddenSpoilers ? '<p>Some posts are hidden until you finish this section.</p>' : ''}
 ${spaceWrites && !thread.finished ? `<form method="post" action="${action}/finish"><button>Mark section as read</button></form>` : ''}
+${demo && !thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
 ${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
 ${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}
 ${readOnly ? '' : `<details><summary>Reply</summary>${form(post.ref)}</details>`}</article>`).join('')}

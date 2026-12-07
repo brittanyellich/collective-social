@@ -5,13 +5,13 @@ import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs'
 import { publicGroupMeta } from '../src/public-group-meta.mjs';
 import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
-import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
+import { mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 if (!configPath) throw new Error('Set COLLECTIVE_ISSUER_CONFIG to the private issuer configuration file');
 const config = JSON.parse(await readFile(configPath, 'utf8'));
-const { provider, bridge, browser, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -23,7 +23,7 @@ const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
   groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
-  pdsOAuthClient,
+  pdsOAuthClient, rehearsalLists,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
     clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,
@@ -70,6 +70,7 @@ async function interaction(req, res, url) {
   const scopes = new Set(String(details.params.scope ?? '').split(' '));
   const wantsJoin = scopes.has(joinScope);
   const wantsMemberships = scopes.has(membershipScope);
+  const wantsRehearsal = scopes.has(rehearsalItemScope);
   if (details.prompt.name === 'login') {
     if (req.method === 'GET') {
       const actor = await bridge.resumeLogin(details.uid);
@@ -94,6 +95,7 @@ async function interaction(req, res, url) {
 
   if (details.prompt.name === 'consent' && details.session?.accountId) {
     const accountId = details.session.accountId;
+    if (wantsRehearsal && (!rehearsalLists || accountId !== config.clubSpace?.steward)) return send(res, 403, 'Rehearsal consent is only available to the configured steward');
     const pendingScopes = details.prompt.details.missingResourceScopes?.[resource.href] ?? [];
     if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, 'Method unavailable');
     const resumed = req.method === 'GET' && await bridge.resume({ uid: details.uid, accountId });
@@ -101,6 +103,7 @@ async function interaction(req, res, url) {
       const actions = ['list public groups'];
       if (wantsJoin) actions.push('join open groups or request admission');
       if (wantsMemberships) actions.push('list my memberships');
+      if (wantsRehearsal) actions.push('read and add a private rehearsal list item');
       const action = 'Allow Collective to ' + actions.join(', ');
       return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
         + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
@@ -116,7 +119,7 @@ async function interaction(req, res, url) {
     }
     const grant = details.grantId ? await provider.Grant.find(details.grantId) :
       new provider.Grant({ accountId, clientId: details.params.client_id });
-    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope].includes(scope));
+    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope, ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
     if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
     if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
     const grantId = await grant.save();
@@ -147,7 +150,10 @@ const server = createServer(async (req, res) => {
     if (browser?.club?.write && req.method === 'GET' && url.pathname === '/browser/club-space/write/client.json') {
       return send(res, 200, JSON.stringify(browser.club.write.metadata), 'application/json');
     }
-    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|club-space\/(write\/)?(begin|callback))$/.test(url.pathname)) {
+    if (browser?.club?.item && req.method === 'GET' && url.pathname === '/browser/club-space/item/client.json') {
+      return send(res, 200, JSON.stringify(browser.club.item.metadata), 'application/json');
+    }
+    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|club-space\/((write|item)\/)?(begin|callback))$/.test(url.pathname)) {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(new URL(url.pathname + url.search, browser.origin), {

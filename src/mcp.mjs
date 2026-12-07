@@ -11,6 +11,7 @@ export const stars = z.coerce.number().int().min(1).max(10);
 export const review = z.string().trim().max(15000);
 export const post = z.object({
   text: z.string().trim().min(1).max(2000),
+  spoiler: z.boolean().optional(),
   parent: z.string().min(1).max(420).optional(),
   requestId: z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/),
 });
@@ -52,8 +53,8 @@ export async function mcp(request, service) {
     (args) => service.add(args.group, args.book));
   tool('collective_review', 'Set a rating (integer 1–10) and review on your own BookHive book record.', z.object({ book: key, stars: stars.optional(), review }), true,
     (args) => service.review(args.book, args.stars, args.review));
-  if (service.finishSection) tool('collective_finish_section', 'Mark a section as read for the signed-in member.',
-    section, true, ({ group: id, section: part }) => service.finishSection(id, part));
+  if (service.finishSection) tool('collective_finish_section', 'Mark the selected section as read and unlock its spoilers for the signed-in member.',
+    section, true, ({ group: id, section: sectionId }) => service.finishSection(id, sectionId));
   tool('collective_discussion', 'Read posts and replies in a specific club section.', section, false,
     (args) => service.thread(args.group, args.section));
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
@@ -104,7 +105,8 @@ export function mcpResource(env) {
       resource: new URL('/mcp', origin).href,
       authorization_servers: [env.MCP_ISSUER],
       bearer_methods_supported: ['header'],
-      scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope],
+      scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope,
+        ...(env.MCP_REHEARSAL === 'true' ? ['collective:rehearsal:item'] : [])],
     },
   };
 }
