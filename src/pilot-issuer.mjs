@@ -1,7 +1,9 @@
 import { spaceClubAgenda } from './space-club-agenda.mjs';
+import { rehearsalItemScope } from './mcp-directory-binding.mjs';
+import { RequestError } from './state.mjs';
 import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
-import { stewardRehearsal } from './club-space-rehearsal.mjs';
+import { rehearsalItemLease, rehearsalList, stewardRehearsal } from './club-space-rehearsal.mjs';
 import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
@@ -37,6 +39,10 @@ export async function createPilotIssuer(config) {
   const state = openIssuerStorage(config.filename);
   let grants;
   let browserFetch;
+  let itemLease;
+  let rehearsalLists;
+  const itemPilot = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true
+    && config.clubSpace?.writeItems === true;
   try {
     grants = openIssuerGrants({ filename: config.filename, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
@@ -91,7 +97,7 @@ export async function createPilotIssuer(config) {
         resourceIndicators: { enabled: true, defaultResource: () => resource.href,
           getResourceServerInfo: (_ctx, indicator) => {
             if (indicator !== resource.href) throw new Error('Unknown resource');
-            return { audience: indicator, scope: `${mcpScope} ${joinScope} ${membershipScope}`, accessTokenFormat: 'opaque' };
+            return { audience: indicator, scope: [mcpScope, joinScope, membershipScope, ...(itemPilot ? [rehearsalItemScope] : [])].join(' '), accessTokenFormat: 'opaque' };
           } },
       },
       findAccount: async (_ctx, id) => groupDid.test(id) ? { accountId: id, claims: async () => ({ sub: id }) } : undefined,
@@ -196,7 +202,7 @@ export async function createPilotIssuer(config) {
             },
           };
         };
-        club = { group, steward, rehearsal, metadata: clubMetadata, ...clubSpaceConsent({
+        club = { group, steward, rehearsal, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
           origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
@@ -205,6 +211,38 @@ export async function createPilotIssuer(config) {
             credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace }),
             fetch: browserFetch });
           club.readLists = (actor, target) => spaceGroupLists({ actor, rehearsal: true, ...reader }).groupLists(target);
+          if (itemPilot) {
+            itemLease = rehearsalItemLease({ steward });
+            const clientId = new URL('/browser/club-space/item/client.json', issuer).href;
+            const callbackPath = '/browser/club-space/item/callback';
+            const scope = 'atproto ' + rehearsalWriteScopes(group)[1];
+            const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Rehearsal Item',
+              redirect_uris: [new URL(callbackPath, browserUrl).href], scope };
+            const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+            club.item = { metadata, ...clubSpaceConsent({
+              origin: browserUrl.origin, hostOrigin, group, callbackPath, scope, attempts: store('club-consent'),
+              clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward, retainSession: true,
+              afterApproval: grant => itemLease.install(grant),
+            }) };
+            rehearsalLists = async ({ actor }) => {
+              if (actor !== steward) return;
+              const grant = itemLease.get(actor);
+              const createEntry = grant && (entry => {
+                if (itemLease.get(actor) !== grant) throw new RequestError(403, 'Rehearsal item grant expired');
+                return stewardRehearsal({ group, steward, origin: hostOrigin, ...grant,
+                  membership: reader.membership }).createEntry(entry);
+              });
+              const service = spaceGroupLists({ actor, rehearsal: true, ...reader, createEntry });
+              if (!service.addGroupListItem) return service;
+              return { ...service, addGroupListItem(target, list, source, retryId) {
+                if (target !== group || list !== rehearsalList || retryId !== 'collective-rehearsal-1'
+                  || source?.kind !== 'link' || source.url !== 'https://example.org/' || source.title !== 'Collective rehearsal item') {
+                  throw new RequestError(403, 'Only the designated rehearsal item is authorized');
+                }
+                return service.addGroupListItem(target, list, source, retryId);
+              } };
+            };
+          }
         }
         if (rehearsal) {
           const clientId = new URL('/browser/club-space/write/client.json', issuer).href;
@@ -230,9 +268,9 @@ export async function createPilotIssuer(config) {
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
           scope: browserClientMetadata.scope, read, club }) };
     }
-    return { provider, bridge, browser, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
+    return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       prune: grants.prune, async close() {
-        state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose]();
+        await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose]();
       } };
   } catch (error) {
     state.close();

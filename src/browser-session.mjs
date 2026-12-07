@@ -27,6 +27,7 @@ function redirect(location, ...cookies) {
 export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
+  const setupKey = () => JSON.stringify([club.group, club.steward, !!club.rehearsal]);
   const denied = () => new Response(null, { status: 401, headers: defaults });
 
   async function current(request) {
@@ -99,7 +100,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const saved = await current(request);
       if (!saved) return denied();
       const write = url.pathname.startsWith('/browser/club-space/write/');
-      const flow = write ? club.write : club;
+      const item = url.pathname.startsWith('/browser/club-space/item/');
+      const flow = item ? club.item : write ? club.write : club;
       if (!flow) return new Response(null, { status: 404, headers: defaults });
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
@@ -110,7 +112,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           await flow.complete(saved.actor, url.searchParams);
-          return redirect('/groups/' + encodeURIComponent(club.group) + (write ? '?club-space=list-ready' : '?club-space=ready'));
+          if (!write && !item && club.setupReceipts) {
+            await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
+          }
+          return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
@@ -131,8 +136,14 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
         }
         if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (view === 'groups' && club && saved.actor === club.steward) {
+          const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
+          if (setupGroup) result.setupGroup = setupGroup;
+        }
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
-        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }) }) }) }, { headers: defaults });
+        const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
+        if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: [403, 404].includes(error.status) ? error.status : 502, headers: defaults });
       }
