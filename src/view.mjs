@@ -98,7 +98,9 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
   const canOpenDiscussion = !readOnly || group.hasDiscussion;
-  return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p>${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</div>
+  return `<div class="stack club-overview"><header class="club-heading"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
+${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}</p>` : ''}
+${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</header>
 ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
 <form method="post" action="${groupLink(group.id)}/meeting">
 <label>Book<select name="book">${group.list.map(item => `<option value="${h(item.id)}"${item.id === club?.book ? ' selected' : ''}>${h(item.value.title)}</option>`).join('')}</select></label>
@@ -109,14 +111,20 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 <label>Last page<input name="endPage" type="number" min="1"></label>
 <button>Save meetup</button></form></details>` : ''}
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
-<div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
+<div class="stack"><div><p class="eyebrow">Current section</p><h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
-<div class="actions">${canOpenDiscussion ? pill('Open discussion', threadLink(group.id, chapter.id)) : ''}<a href="${h(bookTarget(book))}">View book</a></div></div></section>
-<section><h2>Reading schedule</h2>${club.sections.map((item) => `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'div'} class="row"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></${canOpenDiscussion ? 'a' : 'div'}>`).join('')}</section>` : ''}
-<div class="columns">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
+<div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
+<section><h2>Reading schedule</h2><div class="club-schedule">${club.sections.map((item) => {
+    const current = item.id === club.current;
+    return `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'article'} class="club-section"${current ? ' data-current' : ''}>
+${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
+  }).join('')}</div></section>` : ''}
+<div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
-<section><h2>What members are reading</h2>${group.reading.length ? group.reading.map(({ member, book: item }) => `<div class="row"><span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong><p><a href="${h(bookTarget(item))}">${h(item.value.title)}</a></p></div></div>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div></div>`;
+<section><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong></div>
+<a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
+${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }
 export function groupListsView(group, data, { readOnly = false } = {}) {
   const base = groupLink(group.id) + '/lists';
