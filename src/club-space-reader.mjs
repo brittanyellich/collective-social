@@ -6,6 +6,8 @@ import { groupDid } from './group-directory.mjs';
 import { groupListCollection, groupListItemCollection } from './group-list-records.mjs';
 import { RequestError } from './state.mjs';
 
+const policyCollection = 'com.atproto.space.policy';
+
 export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, readAgenda = false, readDiscussion = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
@@ -26,8 +28,8 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
   }
 
   const collections = [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
-    ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection] : [])];
-  return {
+    ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection, policyCollection] : [])];
+  const reader = {
     async membership({ actor, group: target }) {
       if (target !== group || !groupDid.test(actor ?? '')) return;
       const result = await query(actor, 'listMembers', { group, q: actor, limit: 100 });
@@ -52,5 +54,18 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
       }
       throw new RequestError(502, 'Group Host returned too many pages');
     },
+    async canWriteSpace({ actor, group: target, space: requested, collection }) {
+      if (!readDiscussion || rehearsal || target !== group || requested !== space
+        || ![clubProgressCollection, clubResponseCollection].includes(collection)) return false;
+      const member = await reader.membership({ actor, group: target });
+      if (!member) return false;
+      const uri = `${space}/${group}/${policyCollection}/self`;
+      const rows = await reader.records({ actor, group, space, collection: policyCollection, uri });
+      const record = rows.find(row => row.repo === group && row.uri === uri && row.value?.$type === policyCollection);
+      const policy = record?.value.policy;
+      if (policy?.$type !== 'org.atgrp.policy' || policy.publicRead !== false || !Array.isArray(policy.grants)) return false;
+      return policy.grants.some(grant => grant?.write === true && member.roles.includes(grant.role));
+    },
   };
+  return reader;
 }

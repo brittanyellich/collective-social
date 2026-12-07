@@ -37,3 +37,33 @@ test('private Space reader scopes credential and prevents cross-group requests',
   assert.doesNotMatch(browserPdsScopes([host.audience]), /listSpaceRecords/);
   assert.match(browserPdsScopes([host.audience], { readClubSpace: true }), /listSpaceRecords/);
 });
+
+test('member writes require the group-owned private policy and a currently writable role', async () => {
+  const group = 'did:plc:group';
+  const actor = 'did:plc:reader';
+  const host = { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' };
+  const { space } = clubSpaceTarget(group);
+  const uri = `${space}/${group}/com.atproto.space.policy/self`;
+  let repo = group;
+  let role = 'member';
+  let publicRead = false;
+  const reader = clubSpaceReader({ group, host, readDiscussion: true, credential: async () => 'fixture',
+    async fetch(url) {
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [{ actor: { did: actor }, roles: [{ role }] }] });
+      assert.equal(url.searchParams.get('uri'), uri);
+      return Response.json({ records: [{ repo, uri, value: { $type: 'com.atproto.space.policy',
+        policy: { $type: 'org.atgrp.policy', publicRead, grants: [{ role: 'member', read: true, write: true }] } } }] });
+    },
+  });
+  const input = { actor, group, space, collection: 'app.collectivesocial.group.response' };
+  assert.equal(await reader.canWriteSpace(input), true);
+  role = 'visitor';
+  assert.equal(await reader.canWriteSpace(input), false);
+  role = 'member';
+  repo = 'did:plc:other';
+  assert.equal(await reader.canWriteSpace(input), false);
+  repo = group;
+  publicRead = true;
+  assert.equal(await reader.canWriteSpace(input), false);
+  assert.equal(await reader.canWriteSpace({ ...input, collection: 'app.collectivesocial.group.list' }), false);
+});
