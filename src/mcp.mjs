@@ -101,7 +101,8 @@ export function mcpResource(env) {
       resource: new URL('/mcp', origin).href,
       authorization_servers: [env.MCP_ISSUER],
       bearer_methods_supported: ['header'],
-      scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope],
+      scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope,
+        ...(env.MCP_REHEARSAL === 'true' ? ['collective:rehearsal:item'] : [])],
     },
   };
 }
