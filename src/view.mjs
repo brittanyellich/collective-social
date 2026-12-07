@@ -1,10 +1,12 @@
+import { bookHiveUrl } from './bookhive.mjs';
+
 export const h = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character]);
 const path = (value) => encodeURIComponent(value);
 export const groupLink = (id) => `/groups/${path(id)}`;
 const bookLink = (id) => `/books/${path(id)}`;
-const bookTarget = (book) => book.href ?? bookLink(book.id);
+const bookTarget = (book) => bookHiveUrl(book.value.hiveId) ?? book.href ?? bookLink(book.id);
 const threadLink = (group, section) => `${groupLink(group)}/sections/${path(section)}`;
 const label = (status) => ({ reading: 'Reading', wantToRead: 'Want to read', finished: 'Finished', abandoned: 'Abandoned' })[status?.split('#').at(-1)] ?? 'On shelf';
 const date = (value) => value && new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' }).format(new Date(value)) + ' Pacific';
@@ -94,6 +96,7 @@ export function bookView(book, own) {
   const { title, authors, review, stars, status } = book.value;
   return `<section class="panel club">${cover(title, authors)}<div><p class="eyebrow">BookHive</p><h1>${h(title)}</h1>
 <p>By ${h(authors)}</p><p class="tag">${h(label(status))}</p>
+${bookHiveUrl(book.value.hiveId) ? `<p><a rel="noreferrer" href="${bookHiveUrl(book.value.hiveId)}">Open in BookHive</a></p>` : ''}
 ${book.uri ? `<p><a rel="noreferrer" href="https://pdsls.dev/${encodeURIComponent(book.uri)}">View AT Protocol record</a></p>` : ''}</div></section>
 <section><h2>Rating and review</h2><div class="panel">${stars ? `<strong>${stars / 2} / 5 stars</strong>` : '<p>No rating yet.</p>'}
 ${review ? `<p class="prose">${h(review)}</p>` : ''}

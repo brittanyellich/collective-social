@@ -3,6 +3,11 @@ export const reading = 'buzz.bookhive.defs#reading';
 export const shelfType = 'social.popfeed.feed.list';
 export const itemType = 'social.popfeed.feed.listItem';
 
+export function bookHiveUrl(hiveId) {
+  if (typeof hiveId !== 'string' || !/^bk_[A-Za-z0-9_-]{1,128}$/.test(hiveId)) return undefined;
+  return `https://bookhive.buzz/books/${hiveId}`;
+}
+
 export function bookReference(uri) {
   const match = /^at:\/\/(did:[a-z0-9]+:[A-Za-z0-9.:%_-]+)\/buzz\.bookhive\.book\/([A-Za-z0-9._~:-]{1,128})$/.exec(uri);
   if (!match || ['.', '..'].includes(match[2])) throw new Error('Expected a DID-based BookHive book record URI');
