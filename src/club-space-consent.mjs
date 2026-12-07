@@ -6,6 +6,7 @@ import { RequestError } from './state.mjs';
 export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false,
   callbackPath = '/browser/club-space/callback',
   scope = 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
+  retainSession = false,
   afterApproval = ({ session }) => provisionClubSpace({ group, session, rehearsal }),
 }) {
   const redirectUri = new URL(callbackPath, origin).href;
@@ -38,14 +39,17 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       const saved = await attempts.take(state);
       if (!saved || !await canProvision(actor, group)) throw new RequestError(403, 'Group Space approval is no longer valid');
       const { session, state: callbackState, approver } = await clientFor(saved.applicationState).callback(params, { redirect_uri: redirectUri });
+      let installed = false;
       try {
         const token = await session.getTokenInfo();
         if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
-        return await afterApproval({ session, approver, actor });
+        const approved = await afterApproval({ session, approver, actor });
+        installed = true;
+        return approved;
       } finally {
-        await session.signOut();
+        if (!retainSession || !installed) await session.signOut();
       }
     },
   };

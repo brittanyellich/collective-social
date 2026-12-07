@@ -56,3 +56,20 @@ test('rehearsal provisioning puts only steward creation permissions on a separat
   assert.deepEqual(policy.grants.find(role => role.role === 'admin').permissions, rehearsalWriteScopes(group));
   assert.equal(policy.grants.find(role => role.role === 'member').permissions, undefined);
 });
+
+test('the temporary MCP writer lease only serves the approving steward and can be revoked', async () => {
+  const { rehearsalItemLease } = await import('../src/club-space-rehearsal.mjs');
+  const steward = 'did:plc:admin';
+  let now = 0;
+  let revocations = 0;
+  const lease = rehearsalItemLease({ steward, now: () => now });
+  const session = { signOut: async () => { revocations += 1; } };
+  await assert.rejects(lease.install({ actor: steward, approver: 'did:plc:other', session }), { status: 403 });
+  await lease.install({ actor: steward, approver: steward, session });
+  assert.equal(lease.get('did:plc:other'), undefined);
+  assert.equal(lease.get(steward).session, session);
+  now += 10 * 60_000;
+  assert.equal(lease.get(steward), undefined);
+  await lease.revoke();
+  assert.equal(revocations, 1);
+});
