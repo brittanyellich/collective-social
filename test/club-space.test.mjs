@@ -31,3 +31,29 @@ test('provisions a verified private Space once and recovers a lost create respon
   await assert.rejects(provisionClubSpace({ group, session }), { status: 409 });
   assert.equal(writes, 1);
 });
+
+test('only the initiating browser can consume the steward approval', async () => {
+  const { clubSpaceConsent } = await import('../src/club-space-consent.mjs');
+  const host = 'https://host.test';
+  const actor = 'did:plc:steward';
+  const attempts = new Map();
+  let signedOut = false;
+  const consent = clubSpaceConsent({ origin: 'https://app.test', hostOrigin: host, group,
+    attempts: { get: key => attempts.get(key), set: (key, value) => attempts.set(key, value),
+      take(key) { const value = attempts.get(key); attempts.delete(key); return value; } },
+    canProvision: did => did === actor,
+    clientFor: state => ({
+      authorize: async () => new URL('/authorize?' + new URLSearchParams({ state }), host),
+      callback: async () => ({ state, approver: 'did:plc:another-admin',
+        session: { getTokenInfo: async () => ({ iss: host, aud: host }), signOut: async () => { signedOut = true; } } }),
+    }),
+  });
+  const url = await consent.begin(actor, group);
+  const params = url.searchParams;
+  params.set('iss', host);
+  await assert.rejects(consent.complete('did:plc:outsider', params), { status: 403 });
+  assert.equal(attempts.size, 1);
+  await assert.rejects(consent.complete(actor, params), { status: 403 });
+  assert.equal(attempts.size, 0);
+  assert.equal(signedOut, true);
+});
