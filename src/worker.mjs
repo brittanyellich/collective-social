@@ -12,7 +12,7 @@ export { DemoState } from './state.mjs';
 
 const cookieName = 'collective_demo';
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-  'content-security-policy': "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'referrer-policy': 'same-origin' };
 
 function html(title, body, viewer, active, status = 200) {

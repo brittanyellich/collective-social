@@ -42,7 +42,7 @@ export function welcome(demo, { browser = false, failed = false } = {}) {
 <label for="reader">Reader</label><select required id="reader" name="reader"><option value="maya">Maya Chen</option><option value="theo">Theo Rivera</option><option value="priya">Priya Patel</option></select>
 <button>Open preview</button></form>` : browser
     ? `${failed ? '<p role="alert">Sign-in could not be completed. Please try again.</p>' : ''}
-<form method="post" action="/browser/login"><label for="account">AT Protocol handle or DID</label>
+<form method="post" action="/browser/login"><label for="account">Atmosphere handle</label>
 <input id="account" name="account" required autocapitalize="none" spellcheck="false"><button>Sign in</button></form>`
     : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
 }
