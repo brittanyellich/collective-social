@@ -389,3 +389,21 @@ Before enabling member writes, verify that the member PDS can resolve
 `app.collectivesocial.group.space` and grants both requested scopes.
 Group-owned rehearsal writes exercise a different OAuth flow. They do not
 verify member writes through a personal PDS.
+
+### Cloudflare-hosted issuer storage
+
+The issuer container can use D1 instead of its local SQLite file. Set
+`d1.account` and `d1.database` in the private issuer JSON and inject
+`COLLECTIVE_ISSUER_D1_TOKEN` as a server-side secret. Use a dedicated database
+and a credential scoped to D1 access for the production account. Keep
+`storageKey`, `cookieKeys`, and the issuer and AT Protocol signing keysets in
+private configuration and reuse them on replacement. Set the issuer origin
+to `https://auth.collectivesocial.app` and browser origin to
+`https://collectivesocial.app` for production.
+
+Both storage paths keep encrypted payloads. D1 initialization creates the
+tables if needed. It does not import the preview database. The one-time
+callback read uses a single DELETE RETURNING statement. Before switching the
+apex, verify issuer metadata and browser sign-in, then replace the hosted
+container and check that the browser session survives and a revoked MCP
+fixture grant remains revoked.

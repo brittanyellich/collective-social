@@ -179,7 +179,7 @@ const server = createServer(async (req, res) => {
   }
 });
 const interval = setInterval(prune, 60_000).unref();
-server.listen(config.port ?? 4400, '127.0.0.1');
+server.listen(config.port ?? 4400, process.env.COLLECTIVE_ISSUER_BIND ?? '127.0.0.1');
 function stop() {
   clearInterval(interval);
   stopIndex?.();
