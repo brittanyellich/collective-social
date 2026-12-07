@@ -139,7 +139,7 @@ async function handler(request, env) {
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
     if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
-    const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves', '/profile': 'shelves' };
+    const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves', '/profile': 'profile' };
     const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : 'group') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
@@ -160,10 +160,15 @@ async function handler(request, env) {
     const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
     if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup }) + signOut, data.viewer, '/groups');
-    if (url.pathname === '/profile') return html('Profile', profileView(data.viewer, data.shelves) + signOut, data.viewer, '/profile');
+    if (view === 'profile') {
+      const page = html('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
+        incomplete: data.incomplete, shelf: url.searchParams.get('shelf') }) + signOut, data.viewer, '/profile');
+      page.headers.set('content-security-policy', headers['content-security-policy'].replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
+      return page;
+    }
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
-    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
+    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true }) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
@@ -207,7 +212,7 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
   }
   if (method === 'GET' && one === 'profile' && two === undefined) {
     const switchReader = demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : '';
-    return html('Profile', profileView(viewer, await service.shelves()) + switchReader, viewer, '/profile');
+    return html('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }) + switchReader, viewer, '/profile');
   }
   if (method === 'GET' && one === 'shelves' && two === undefined) {
     return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');

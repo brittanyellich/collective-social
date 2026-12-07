@@ -711,4 +711,72 @@ main.sign-in {
 .club-discussion .button {
   background: var(--yellow);
   color: #29231d;
+.reader-profile {
+  padding: 0;
+  overflow: hidden;
+  margin-bottom: 2rem;
+}
+
+.reader-banner {
+  height: clamp(7rem, 20vw, 15rem);
+  background: var(--green);
+}
+
+.reader-banner img,
+.reader-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+
+.reader-banner,
+.reader-avatar {
+  position: relative;
+}
+
+.reader-identity {
+  padding: 0 clamp(1rem, 4vw, 2rem) 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.reader-avatar {
+  width: clamp(5rem, 12vw, 8rem);
+  height: clamp(5rem, 12vw, 8rem);
+  overflow: hidden;
+  border: 5px solid var(--paper);
+  margin-top: -2.5rem;
+  font-size: 2rem;
+}
+
+.reader-identity .between {
+  align-items: end;
+}
+
+.reader-profile h1 {
+  margin: 0.75rem 0 0;
+}
+
+.reader-handle {
+  margin-top: 0.25rem;
+}
+
+.reader-shelf-nav {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0 1rem;
+}
+
+.reader-shelf-nav a {
+  display: inline-block;
+  padding: 0.5rem 0.75rem;
+  border-radius: 999px;
+}
+
+.reader-shelf-nav a[aria-current] {
+  background: #fce9df;
+  color: #8e3219;
 }
