@@ -42,7 +42,7 @@ export class DemoState {
     const result = await this.store.transaction(async (txn) => {
       const existing = await txn.get(key);
       if (operation === 'post' && existing) {
-        if (existing.text !== value.text || existing.parent !== value.parent) return { conflict: true };
+        if (existing.text !== value.text || existing.parent !== value.parent || !!existing.spoiler !== !!value.spoiler) return { conflict: true };
         return existing;
       }
       const row = { ...value, actor, requestId, createdAt: new Date().toISOString() };

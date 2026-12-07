@@ -323,3 +323,27 @@ test('MCP rehearsal item tool requires separate consent and uses the approved ac
   assert.deepEqual(await (await call('addGroupListItem', args)).json(), { contributor: actor });
   assert.equal(writes, 1);
 });
+
+test('browser and MCP hide spoiler threads until the reader finishes the section', async t => {
+  const { request, fetch } = harness();
+  const group = 'overcommitted';
+  const section = 'chapter-5';
+  const path = `/groups/${group}/sections/${section}`;
+  const posted = await request(path, { method: 'POST', headers: browser('maya', { origin }),
+    body: new URLSearchParams({ text: 'Hidden ending fixture', spoiler: 'on', requestId: 'spoiler-fixture' }) });
+  assert.equal(posted.status, 303);
+  const client = new Client({ name: 'spoiler-test', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+    fetch, requestInit: { headers: { authorization: 'Bearer collective-demo-theo' } },
+  }));
+  const thread = () => client.callTool({ name: 'collective_discussion', arguments: { group, section } });
+  assert.deepEqual((await thread()).structuredContent.posts, []);
+  assert.doesNotMatch(await (await request(path, { headers: browser('theo') })).text(), /Hidden ending fixture/);
+  const reply = await client.callTool({ name: 'collective_post', arguments: { group, section,
+    text: 'Reply to hidden post', parent: `${group}/${section}/maya/spoiler-fixture`, requestId: 'reply-fixture' } });
+  assert.equal(reply.isError, true);
+  const finished = await request(`/section-progress/${group}/${section}`, { method: 'POST', headers: browser('theo', { origin }) });
+  assert.equal(finished.status, 303);
+  assert.equal((await thread()).structuredContent.posts[0].text, 'Hidden ending fixture');
+});

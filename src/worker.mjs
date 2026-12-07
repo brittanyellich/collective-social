@@ -191,6 +191,11 @@ ${data.canSeedRehearsal && status === 'ready' ? `<form method="post" action="/br
     await service.setGroupListPolicy(two, three, contributionPolicy(input));
     return redirect(`/groups/${two}/settings`);
   }
+  if (demo && method === 'POST' && one === 'section-progress' && key.safeParse(two).success
+    && key.safeParse(three).success && four === undefined) {
+    await service.finishSection(two, three);
+    return redirect(`/groups/${two}/sections/${three}`);
+  }
   if (one === 'groups') {
     if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
     if (!(demo ? key.safeParse(two).success : groupDid.test(two ?? ''))) return text('Not found', 404);
@@ -251,7 +256,8 @@ ${data.canSeedRehearsal && status === 'ready' ? `<form method="post" action="/br
         return html(group.name, threadView(group, await service.thread(two, four)), viewer, '/groups');
       }
       if (method === 'POST') {
-        await service.post(two, four, await form(request, post));
+        const { spoiler, ...input } = await form(request, post.extend({ spoiler: z.literal('on').optional() }));
+        await service.post(two, four, { ...input, spoiler: spoiler === 'on' });
         return redirect(`/groups/${two}/sections/${four}`);
       }
     }

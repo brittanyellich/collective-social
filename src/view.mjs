@@ -166,10 +166,13 @@ export function threadView(group, thread) {
   const action = threadLink(group.id, thread.section.id);
   const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
 ${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
+<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>
 <button>${parent ? 'Post reply' : 'Post response'}</button></form>`;
   const body = (post) => `<strong>${h(post.name)}</strong><p class="prose">${h(post.text)}</p>`;
   return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
 <h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
+${thread.hiddenSpoilers ? '<p>Some posts are hidden until you finish this section.</p>' : ''}
+${!thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
 ${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
 ${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}
 <details><summary>Reply</summary>${form(post.ref)}</details></article>`).join('')}
