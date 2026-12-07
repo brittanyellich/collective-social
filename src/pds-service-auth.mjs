@@ -4,6 +4,7 @@ import { RequestError } from './state.mjs';
 const join = 'org.atgrp.requestJoin';
 const membershipsMethod = 'org.atgrp.internal.getActorGroups';
 const members = 'org.atgrp.internal.listMembers';
+const spaceRecords = 'org.atgrp.internal.listSpaceRecords';
 const profile = 'org.atgrp.internal.getGroup';
 const fragment = /^#[a-zA-Z0-9_-]+$/;
 
@@ -38,15 +39,17 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
 // Use a dedicated AT Protocol OAuth client for MCP PDS grants. The SDK owns
 // DID resolution, DPoP, expiry and refresh. Only the resulting short-lived,
 // method-specific service JWT goes to Group Host.
-export function browserPdsScopes(audiences) {
+export function browserPdsScopes(audiences, { readClubSpace = false } = {}) {
   const scope = groupPdsScopes(audiences, { joinAccess: false, memberships: true });
-  return [scope, ...new Set(audiences)].map((value, index) => index ? permission(value, members) : value).join(' ');
+  return [scope, ...[...new Set(audiences)].flatMap(audience => [
+    permission(audience, members), ...(readClubSpace ? [permission(audience, spaceRecords)] : []),
+  ])].join(' ');
 }
 
-export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMembers = false }) {
+export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMembers = false, readClubSpace = false }) {
   const allowed = new Set(audiences);
   groupPdsScopes(allowed);
-  const methods = readMembers ? [membershipsMethod, members] : [profile, join, membershipsMethod];
+  const methods = readMembers ? [membershipsMethod, members, ...(readClubSpace ? [spaceRecords] : [])] : [profile, join, membershipsMethod];
   return async function credential({ actor, audience, method }) {
     if (!groupDid.test(actor) || !allowed.has(audience)
       || !methods.includes(method)
