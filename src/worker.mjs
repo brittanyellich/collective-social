@@ -140,17 +140,17 @@ async function handler(request, env) {
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
     const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
-    if (view === 'groups') return html('Groups', note + groupsView(data.groups) + signOut, data.viewer, '/groups');
+    if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup }) + signOut, data.viewer, '/groups');
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
-    const setup = data.canSetUpSpace ? `<section class="panel"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
-${status === 'ready' ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` :
-  status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
+    const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
+${data.clubSpaceVerifiedAt ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` : ''}
+${status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form>
-${data.canSeedRehearsal && status === 'ready' ? `<form method="post" action="/browser/club-space/write/begin">
+${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';

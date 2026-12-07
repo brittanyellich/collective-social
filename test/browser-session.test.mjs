@@ -17,7 +17,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
   let active = true;
   let revoked = 0;
   const group = 'did:plc:club';
+  const receipts = new Map();
   const club = { group, steward: actor, rehearsal: true,
+    setupReceipts: { set: (key, value) => receipts.set(key, value), get: key => receipts.get(key) },
     begin: async (did, target) => {
       assert.equal(did, actor);
       assert.equal(target, group);
@@ -50,7 +52,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
     return { storage, handle: browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
-      resolveAccountId: async () => actor, club, read: async () => ({ group: { id: group } }),
+      resolveAccountId: async () => actor, club, read: async (_saved, view) => view === 'groups' ? { groups: [{ id: group, name: 'Book club' }] } : { group: { id: group } },
       clientFor: ({ attempt }) => ({
         authorize: async () => new URL('https://pds.test/authorize'),
         callback: async () => ({ state: attempt, session: pds }),
@@ -75,6 +77,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
   try {
     const session = () => second.handle(new Request(origin + '/browser/session', { headers: { cookie: browserCookie } }));
     assert.deepEqual(await (await session()).json(), { id: actor });
+    const groups = await second.handle(new Request(origin + '/browser/read?view=groups',
+      { headers: { cookie: browserCookie } }));
+    assert.deepEqual((await groups.json()).setupGroup, { id: group, name: 'Book club' });
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
     assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });
@@ -86,6 +91,9 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await second.handle(new Request(callback))).status, 401);
     const completed = await second.handle(new Request(callback, { headers: { cookie: browserCookie } }));
     assert.equal(completed.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=ready');
+    const verified = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
+      { headers: { cookie: browserCookie } }));
+    assert.match((await verified.json()).clubSpaceVerifiedAt, /^\d{4}-\d{2}-\d{2}T/);
     const writeBegin = await second.handle(new Request(origin + '/browser/club-space/write/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     }));
