@@ -196,19 +196,30 @@ export function demoService(env, actor) {
       await storage('put', `list/${id}/${bookId}`, { book: bookId, uri: selected.uri });
       return overview(id);
     },
+    async finishSection(id, sectionId) {
+      await section(id, sectionId);
+      await storage('put', `reading-progress/${id}/${sectionId}/${actor.id}/finished`, { finished: true });
+      return { finished: true };
+    },
     async thread(id, sectionId) {
       const selected = await section(id, sectionId);
+      const [progress] = await storage('list', `reading-progress/${id}/${sectionId}/${actor.id}/finished`);
+      const finished = progress?.finished === true;
       const rows = await storage('list', `thread/${id}/${sectionId}/`);
-      return { section: selected, posts: rows.map((row) => ({ ...row, name: member(row.actor)?.name ?? 'Member' })) };
+      const visibleRoots = new Set(rows.filter(row => !row.parent && (!row.spoiler || finished || row.actor === actor.id))
+        .map(row => row.ref));
+      const posts = rows.filter(row => row.parent ? visibleRoots.has(row.parent) && (!row.spoiler || finished || row.actor === actor.id)
+        : visibleRoots.has(row.ref));
+      return { section: selected, finished, hiddenSpoilers: posts.length < rows.length,
+        posts: posts.map(row => ({ ...row, name: member(row.actor)?.name ?? 'Member' })) };
     },
-    async post(id, sectionId, { text, parent, requestId }) {
-      await section(id, sectionId);
+    async post(id, sectionId, { text, parent, requestId, spoiler }) {
       const thread = await this.thread(id, sectionId);
-      if (parent && !thread.posts.some((row) => row.ref === parent && !row.parent)) {
+      if (parent && !thread.posts.some(row => row.ref === parent && !row.parent)) {
         throw new RequestError(404, 'Response unavailable');
       }
       const ref = `${id}/${sectionId}/${actor.id}/${requestId}`;
-      return storage('post', `thread/${ref}`, { text, parent, ref }, requestId);
+      return storage('post', `thread/${ref}`, { text, parent, ref, ...(spoiler && { spoiler: true }) }, requestId);
     },
   };
 }
