@@ -98,7 +98,9 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
   const canOpenDiscussion = !readOnly || group.hasDiscussion;
-  return `<div class="stack"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1><p>${h(group.description)}</p>${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</div>
+  return `<div class="stack club-overview"><header class="club-heading"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
+${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}</p>` : ''}
+${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</header>
 ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
 <form method="post" action="${groupLink(group.id)}/meeting">
 <label>Book<select name="book">${group.list.map(item => `<option value="${h(item.id)}"${item.id === club?.book ? ' selected' : ''}>${h(item.value.title)}</option>`).join('')}</select></label>
@@ -109,14 +111,20 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 <label>Last page<input name="endPage" type="number" min="1"></label>
 <button>Save meetup</button></form></details>` : ''}
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
-<div class="stack"><div><p class="eyebrow">This week · ${h(chapter.range)}</p><h2>${h(chapter.name)}</h2></div>
+<div class="stack"><div><p class="eyebrow">Current section</p><h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
-<div class="actions">${canOpenDiscussion ? pill('Open discussion', threadLink(group.id, chapter.id)) : ''}<a href="${h(bookTarget(book))}">View book</a></div></div></section>
-<section><h2>Reading schedule</h2>${club.sections.map((item) => `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'div'} class="row"><span class="avatar">${item.id === club.current ? '→' : '·'}</span><div><strong>${h(item.name)}</strong><p>${h(item.range)}</p></div></${canOpenDiscussion ? 'a' : 'div'}>`).join('')}</section>` : ''}
-<div class="columns">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
+<div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
+<section><h2>Reading schedule</h2><div class="club-schedule">${club.sections.map((item) => {
+    const current = item.id === club.current;
+    return `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'article'} class="club-section"${current ? ' data-current' : ''}>
+${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
+  }).join('')}</div></section>` : ''}
+<div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
-<section><h2>What members are reading</h2>${group.reading.length ? group.reading.map(({ member, book: item }) => `<div class="row"><span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong><p><a href="${h(bookTarget(item))}">${h(item.value.title)}</a></p></div></div>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div></div>`;
+<section><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong></div>
+<a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
+${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }
 export function groupListsView(group, data, { readOnly = false, editStatus } = {}) {
   const base = groupLink(group.id) + '/lists';
@@ -172,27 +180,54 @@ ${policyFields(list.policy)}<button>Save contributors</button></form></section>`
 <label>List ID<input name="list" required pattern="[a-z0-9-]{1,64}"></label>${policyFields()}<button>Create list</button></form></section></div>`;
 }
 
-export function profileView(viewer, { statuses }) {
-  const reading = statuses.filter(({ value }) => value.status?.endsWith('#reading'));
-  const finished = statuses.filter(({ value }) => value.status?.endsWith('#finished'));
-  return `<div class="between"><div><p class="eyebrow">Your profile</p><h1>${h(viewer.name)}</h1>
-<p>${reading.length} reading · ${finished.length} finished</p></div>${pill('Open shelves', '/shelves')}</div>
-<section><h2>Currently reading</h2>
-${reading.length ? reading.map(card).join('') : '<p>No books marked as reading yet.</p>'}</section>`;
+const shelfStatuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
+
+export function profileView(viewer, data, { profile, groups = [], shelf, incomplete } = {}) {
+  const name = profile?.displayName || viewer.name;
+  const handle = viewer.name !== viewer.id ? viewer.name : '';
+  const selected = shelfStatuses.includes(shelf) ? shelf : 'reading';
+  const books = data.statuses.filter(({ value }) => value.status?.endsWith('#' + selected));
+  const identity = [handle && '@' + handle, profile?.pronouns].filter(Boolean).join(' · ');
+  return `<section class="panel reader-profile">
+<div class="reader-banner">${profile?.banner ? `<img src="${h(profile.banner)}" alt="">` : ''}</div>
+<div class="reader-identity"><div class="between"><span class="avatar reader-avatar" aria-hidden="true">${h(Array.from(name)[0]?.toUpperCase())}
+${profile?.avatar ? `<img src="${h(profile.avatar)}" alt="">` : ''}</span>
+${profile && viewer.id ? pill('View on Bluesky', 'https://bsky.app/profile/' + path(viewer.id)) : ''}</div>
+<h1>${h(name)}</h1>${identity ? `<p class="reader-handle">${h(identity)}</p>` : ''}
+${profile?.description ? `<p class="prose">${h(profile.description)}</p>` : ''}
+${profile?.website ? `<a rel="noreferrer" href="${h(profile.website)}">${h(new URL(profile.website).hostname)}</a>` : ''}</div></section>
+<div class="columns reader-columns"><div class="stack">
+<section aria-labelledby="reader-shelves"><div class="between"><h2 id="reader-shelves">Shelves</h2><span class="tag">From BookHive</span></div>
+<nav class="reader-shelf-nav" aria-label="BookHive shelves">${shelfStatuses.map(status => `<a href="/profile?shelf=${status}"${status === selected ? ' aria-current="page"' : ''}>${h(label('#' + status))}</a>`).join('')}</nav>
+${data.truncated ? '<p role="status">Some shelf records could not be shown.</p>' : ''}
+${books.length ? books.map(card).join('') : '<p>No books on this shelf yet.</p>'}</section>
+<section aria-labelledby="reader-lists"><div class="between"><h2 id="reader-lists">Book lists</h2><a href="/shelves">All shelves</a></div>
+${bookListCards(data, true)}</section></div>
+<aside class="panel"><h2>Clubs</h2>${incomplete ? '<p role="status">Some groups are temporarily unavailable.</p>' : ''}
+${groups.length ? groups.map(group => `<a class="row" href="${h(groupLink(group.id))}">${h(group.name)}</a>`).join('') :
+  incomplete ? '' : '<p>No groups to show yet.</p>'}</aside></div>`;
+}
+
+function bookListCards(data, showEmpty) {
+  const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);
+  if (!bookLists.length) return showEmpty ? '<p>No book lists yet.</p>' : '';
+  return `<div class="grid">${bookLists.map(shelf => `<section class="panel"><h3>${h(shelf.name)}</h3>${shelf.books.map(card).join('')}
+${(shelf.unmatched ?? []).map(({ title, author }) => `<div class="row"><span class="spine" aria-hidden="true"></span>
+<div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>`;
+}
+
+function shelfSections(data) {
+  const lists = bookListCards(data);
+  return `<h2>Shelves</h2><div class="grid">${shelfStatuses.map((status) => {
+    const items = data.statuses.filter(({ value }) => value.status?.endsWith('#' + status));
+    return `<section class="panel"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') : '<p>No books yet.</p>'}</section>`;
+  }).join('')}</div>${lists ? '<h2>Book lists</h2>' + lists : ''}`;
 }
 
 export function shelvesView(viewer, data, demo) {
-  const statuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
-  const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);
   return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div>
 ${demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : ''}</div>
-<h2>Shelves</h2><div class="grid">${statuses.map((status) => {
-    const items = data.statuses.filter(({ value }) => value.status?.endsWith('#' + status));
-    return `<section class="panel"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') : '<p>No books yet.</p>'}</section>`;
-  }).join('')}</div>${bookLists.length ? `<h2>Book lists</h2><div class="grid">${bookLists.map((shelf) =>
-    `<section class="panel"><h3>${h(shelf.name)}</h3>${shelf.books.map(card).join('')}
-${(shelf.unmatched ?? []).map(({ title, author }) => `<div class="row"><span class="spine" aria-hidden="true"></span>
-<div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>` : ''}`;
+${shelfSections(data)}`;
 }
 export function bookView(book, own) {
   const { title, authors, review, stars, status } = book.value;

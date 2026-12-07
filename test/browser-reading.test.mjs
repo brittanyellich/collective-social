@@ -101,28 +101,79 @@ test('hosted section renders the approved private thread without write controls'
   assert.equal((await read('fixture=outsider')).status, 404);
 });
 
-test('hosted profile uses only the signed-in reader’s shelves', async (t) => {
+test('hosted profile renders only the signed-in reader’s identity, shelves and book lists', async (t) => {
   const origin = 'https://collective.example';
   const issuer = 'https://issuer.example';
+  const book = books.quantum;
+  const actor = bookReference(book.uri).repo;
+  const listUri = `at://${actor}/social.popfeed.feed.list/reading`;
+  const profileUri = `at://${actor}/app.bsky.actor.profile/self`;
+  let profileRecord = { uri: profileUri, value: { $type: 'app.bsky.actor.profile',
+    displayName: 'Reader <example>', description: 'Public reader bio',
+    avatar: { $type: 'blob', ref: { $link: 'bafkreieild25gela42oi3n3yknxt7tbmpd23fzjd4sva5xelwvnahvcfqm' }, mimeType: 'image/jpeg' } } };
   const env = { BROWSER_ORIGIN: origin, GROUPS_ORIGIN: issuer, GROUPS_SERVICE_KEY: 'fixture' };
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(String(url), issuer + '/browser/read?view=shelves');
-    if (init.headers.get('cookie') !== 'collective_session=fixture') return new Response(null, { status: 401 });
-    return Response.json({
-      viewer: { name: 'Reader <example>' },
-      shelves: { statuses: [
-        { id: 'current', value: { title: 'Current book', authors: 'Author', status: 'buzz.bookhive.book#reading' } },
-        { id: 'finished', value: { title: 'Past book', authors: 'Author', status: 'buzz.bookhive.book#finished' } },
-      ] },
-    });
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test#atgrp' }],
+    credential: async ({ actor: caller, method }) => {
+      assert.equal(caller, actor);
+      assert.equal(method, 'org.atgrp.internal.getActorGroups');
+      return 'fixture';
+    },
+    resolveIdentity: async did => ({ did, didDoc: { service: [{
+      id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test',
+    }] } }),
+    async fetch(url) {
+      if (url.origin === 'https://groups.test') {
+        assert.equal(url.pathname, '/xrpc/org.atgrp.internal.getActorGroups');
+        assert.equal(url.searchParams.get('actor'), actor);
+        return Response.json({ groups: [{ did: 'did:plc:membergroup', displayName: 'Member club' }] });
+      }
+      assert.equal(url.origin, 'https://pds.test');
+      assert.equal(url.searchParams.get('repo'), actor);
+      switch (url.searchParams.get('collection')) {
+        case 'app.bsky.actor.profile':
+          assert.equal(url.pathname, '/xrpc/com.atproto.repo.getRecord');
+          assert.equal(url.searchParams.get('rkey'), 'self');
+          return Response.json(profileRecord);
+        case 'buzz.bookhive.book':
+          return Response.json({ records: [book] });
+        case 'social.popfeed.feed.list':
+          return Response.json({ records: [{ uri: listUri, value: { $type: 'social.popfeed.feed.list', name: 'Weekend reads' } }] });
+        case 'social.popfeed.feed.listItem':
+          return Response.json({ records: [{ uri: `at://${actor}/social.popfeed.feed.listItem/item`, value: { $type: 'social.popfeed.feed.listItem', listUri, creativeWorkType: 'book',
+            identifiers: { hiveId: book.value.hiveId } } }] });
+        default:
+          assert.fail('Unexpected profile request: ' + url);
+      }
+    },
   });
-  const response = await worker.fetch(new Request(origin + '/profile', { headers: { cookie: 'collective_session=fixture' } }), env);
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), issuer + '/browser/read?view=profile');
+    if (init.headers.get('cookie') !== 'collective_session=fixture') return new Response(null, { status: 401 });
+    return Response.json(await read({ actor, name: 'reader.test' }, 'profile'));
+  });
+  const visit = () => worker.fetch(new Request(origin + '/profile', { headers: { cookie: 'collective_session=fixture' } }), env);
+  const response = await visit();
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Reader &lt;example&gt;/);
-  assert.match(html, /1 reading · 1 finished/);
-  assert.match(html, /Current book/);
-  assert.doesNotMatch(html, /Past book/);
+  assert.match(html, /@reader\.test/);
+  assert.match(html, /Public reader bio/);
+  assert.ok(html.includes(book.value.title));
+  assert.match(html, /Book lists<\/h2>.*Weekend reads/s);
+  assert.match(html, /Member club/);
+  assert.match(html, /https:\/\/cdn.bsky.app\/img\/avatar\//);
+  assert.match(response.headers.get('content-security-policy'), /img-src 'self' https:\/\/cdn.bsky.app/);
+  const finished = await worker.fetch(new Request(origin + '/profile?shelf=finished',
+    { headers: { cookie: 'collective_session=fixture' } }), env);
+  assert.match(await finished.text(), /shelf=finished" aria-current="page".*No books on this shelf yet/s);
+
+  profileRecord = { ...profileRecord, uri: 'at://did:plc:someoneelse/app.bsky.actor.profile/self' };
+  const fallback = await (await visit()).text();
+  assert.match(fallback, /reader\.test/);
+  assert.doesNotMatch(fallback, /Public reader bio/);
+  assert.match(fallback, /Weekend reads/);
+
   const signedOut = await worker.fetch(new Request(origin + '/profile'), env);
   assert.equal(signedOut.status, 303);
   assert.equal(signedOut.headers.get('location'), '/');
