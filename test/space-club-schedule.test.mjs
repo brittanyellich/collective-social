@@ -2,16 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarEvent } from '../src/club-meeting.mjs';
 import { agendaCollection } from '../src/space-club-agenda.mjs';
-import { createFirstMeeting, firstMeetingScope } from '../src/space-club-schedule.mjs';
+import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from '../src/space-club-schedule.mjs';
 
 test('first meeting creates event and agenda together and recovers without replacing the agenda', async () => {
   const group = 'did:plc:club';
   const actor = 'did:plc:steward';
   const origin = 'https://host.test';
-  const agenda = { $type: agendaCollection, book: {
-    uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq' },
-    meetingKey: '3n3ungtvsp2s3', section: { id: 'opening', name: 'Opening', startPage: 3, endPage: 21 } };
-  const meeting = { $type: calendarEvent, name: 'First meetup', startsAt: '2026-12-11T18:00:00-08:00', createdAt: '2026-12-07T01:00:00Z' };
+  const book = 'at://did:plc:catalog/buzz.bookhive.book/edition';
+  const cid = 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq';
+  const proposalInput = { input: { book, name: 'First meetup', startsAt: '2026-12-11T18:00:00-08:00',
+    sectionName: 'Opening', startPage: 3, endPage: 21 },
+    meetingKey: '3n3ungtvsp2s3', now: '2026-12-07T01:00:00Z',
+    readBook: async uri => ({ uri, cid, value: { $type: 'buzz.bookhive.book' } }),
+  };
+  const { agenda, meeting } = await firstMeetingProposal(proposalInput);
+  assert.deepEqual(agenda.book, { uri: book, cid });
+  await assert.rejects(firstMeetingProposal({ ...proposalInput,
+    readBook: async () => ({ uri: book + '-wrong', cid, value: { $type: 'buzz.bookhive.book' } }) }), { status: 502 });
   let writes = 0;
   let saved;
   let admin = true;
@@ -27,7 +34,7 @@ test('first meeting creates event and agenda together and recovers without repla
       ]);
       writes += 1;
       saved = { list: [agenda.book], club: { bookUri: agenda.book.uri, meeting,
-        eventKey: agenda.meetingKey, current: 'opening', sections: [{ ...agenda.section, range: 'Pages 3–21' }] } };
+        eventKey: agenda.meetingKey, current: agenda.section.id, sections: [{ ...agenda.section, range: 'Pages 3–21' }] } };
       throw new Error('Dropped response after atomic write');
     } };
   const input = { group, actor, approver: actor, origin, session, proposal: { agenda, meeting },

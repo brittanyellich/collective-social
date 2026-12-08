@@ -107,14 +107,22 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
   }
-  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit)\/)?begin$/.test(url.pathname)) {
+  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit|meeting)\/)?begin$/.test(url.pathname)) {
+    if (url.pathname === '/browser/club-space/meeting/begin') {
+      const data = await form(request, z.object({
+        group: z.string().max(512).regex(groupDid), book: z.string().max(768), name: z.string().max(100),
+        startsAt: z.string().max(40), sectionName: z.string().max(100),
+        startPage: z.string().max(6).optional(), endPage: z.string().max(6).optional(),
+      }));
+      return browser(request, url.pathname, new URLSearchParams(data).toString());
+    }
     const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid),
       action: z.enum(['rename', 'add']).optional(), name: z.string().max(100).optional(), uri: z.string().max(768).optional(),
       retryId: z.string().max(128).optional(),
     }));
     return browser(request, url.pathname, new URLSearchParams(input).toString());
   }
-  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit)\/)?callback$/.test(url.pathname)) {
+  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit|meeting)\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
@@ -183,7 +191,20 @@ ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" actio
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
-    return html(data.group.name, note + setup + lists + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
+    const meetingStatus = url.searchParams.get('meeting');
+    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">First meetup saved.</p>'
+      : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
+    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>Schedule the first meetup</summary>
+<form method="post" action="/browser/club-space/meeting/begin">
+<input type="hidden" name="group" value="${h(data.group.id)}">
+<label>BookHive book AT URI <input name="book" required maxlength="768"></label>
+<label>Meeting name <input name="name" required maxlength="100"></label>
+<label>Time with UTC offset <input name="startsAt" required placeholder="2026-12-18T09:00:00-08:00"></label>
+<label>Reading section <input name="sectionName" required maxlength="100"></label>
+<label>First page <input name="startPage" type="number" min="1" max="100000"></label>
+<label>Last page <input name="endPage" type="number" min="1" max="100000"></label>
+<button>Approve first meetup</button></form></details>` : '';
+    return html(data.group.name, note + setup + lists + meetingNotice + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
   let service;

@@ -1,3 +1,4 @@
+import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
 import { bookReference } from './bookhive.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
@@ -217,6 +218,35 @@ export async function createPilotIssuer(config) {
           origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
+          const callbackPath = '/browser/club-space/meeting/callback';
+          const clientId = new URL('/browser/club-space/meeting/client.json', issuer).href;
+          const scope = ['atproto', ...firstMeetingScope(group)].join(' ');
+          const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Meeting Organizer',
+            redirect_uris: [new URL(callbackPath, browserUrl).href], scope };
+          const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+          const readBook = async uri => {
+            const { repo } = bookReference(uri);
+            const library = await browserBookHive(repo, { fetch: browserFetch,
+              resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }) });
+            return library.book(uri);
+          };
+          const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath, scope,
+            attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+            afterApproval: ({ intent: proposal, ...approval }) => createFirstMeeting({
+              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal,
+              readAgenda: spaceClubAgenda({ actor: approval.actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) }),
+            }),
+          });
+          club.meeting = { metadata, complete: consent.complete, async begin(actor, target, fields) {
+            if (actor !== steward || target !== group) throw new RequestError(403, 'Meeting setup requires the approved steward');
+            const { startPage, endPage, ...input } = fields;
+            const proposal = await firstMeetingProposal({ readBook, input: { ...input,
+              startPage: startPage ? Number(startPage) : undefined, endPage: endPage ? Number(endPage) : undefined },
+            });
+            return consent.begin(actor, target, proposal);
+          } };
+        }
         if (readClubDiscussion) {
           club.readThread = (actor, group, section, agenda) =>
             spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...agendaReader })(group, section);

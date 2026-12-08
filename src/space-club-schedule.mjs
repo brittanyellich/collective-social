@@ -1,5 +1,5 @@
-import { bookReference } from './bookhive.mjs';
-import { calendarEvent } from './club-meeting.mjs';
+import { bookReference, bookType } from './bookhive.mjs';
+import { calendarEvent, meetingDetails, meetingPlan } from './club-meeting.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { agendaCollection, clubAgendaRecord, clubEventRecord } from './space-club-agenda.mjs';
@@ -9,6 +9,34 @@ export function firstMeetingScope(group) {
   const { spaceType, skey } = clubSpaceTarget(group);
   return [agendaCollection, calendarEvent].map(collection =>
     `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`);
+}
+
+function newMeetingKey() {
+  const alphabet = '234567abcdefghijklmnopqrstuvwxyz';
+  let value = (BigInt(Date.now()) * 1000n << 10n) | BigInt(crypto.getRandomValues(new Uint16Array(1))[0] & 1023);
+  let key = '';
+  for (let index = 0; index < 13; index += 1) {
+    key = alphabet[Number(value & 31n)] + key;
+    value >>= 5n;
+  }
+  return key;
+}
+
+// Prepare the exact records to retain in an organizer's consent attempt.
+export async function firstMeetingProposal({ input, readBook, meetingKey = newMeetingKey(), now = new Date().toISOString() }) {
+  const details = meetingDetails.parse(input);
+  const uri = input.book;
+  bookReference(uri);
+  const record = await readBook(uri);
+  if (record?.uri !== uri || record.value?.$type !== bookType) {
+    throw new RequestError(502, 'The BookHive edition could not be verified');
+  }
+  const plan = await meetingPlan({ input: details, book: { id: uri, uri }, previous: {}, now });
+  return {
+    agenda: clubAgendaRecord.parse({ $type: agendaCollection, book: { uri, cid: record.cid },
+      meetingKey, section: plan.sections[0] }),
+    meeting: clubEventRecord.parse(plan.meeting),
+  };
 }
 
 function matches(actual, expected) {
