@@ -111,9 +111,11 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     }
 
     let reading = [];
+    let memberCount;
     try {
       const result = await selected.reader.reading(selected.summary.id);
       incomplete ||= result.incomplete;
+      memberCount = result.memberCount;
       reading = result.reading.map(item => ({ ...item, book: bookLink(item.book) }));
     } catch (error) {
       if (error.status === 404 && view === 'group') throw error;
@@ -128,6 +130,6 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
         } });
       } catch { incomplete = true; }
     }
-    return { viewer, groups: summaries, group: { ...selected.summary, reading, ...club }, incomplete };
+    return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount, ...club }, incomplete };
   };
 }

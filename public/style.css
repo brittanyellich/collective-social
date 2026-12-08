@@ -782,3 +782,90 @@ main.sign-in {
   background: #fce9df;
   color: #8e3219;
 }
+
+.group-hub-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  border-radius: 22px;
+  background: var(--navy);
+  color: var(--paper);
+  padding: clamp(20px, 4vw, 32px);
+}
+
+.group-hub-banner h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+
+.group-hub-banner p {
+  margin: 4px 0 0;
+  color: inherit;
+}
+
+.group-hub-banner .group-icon {
+  background: var(--yellow);
+  color: var(--ink);
+  width: 68px;
+  height: 68px;
+}
+
+.group-hub-share {
+  margin-left: auto;
+}
+
+.group-hub-share summary {
+  width: fit-content;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+
+.group-hub-share input {
+  width: min(100%, 280px);
+}
+
+.group-hub-book {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.group-hub-book .spine {
+  flex-shrink: 0;
+}
+
+.group-hub-book,
+.group-hub-list {
+  color: inherit;
+  text-decoration: none;
+}
+
+.group-hub-list {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.group-hub-book h3,
+.group-hub-list h3 {
+  margin: 0;
+}
+
+.group-hub-meetup {
+  display: block;
+  margin-top: 12px;
+}
+
+.group-hub-meetup time {
+  display: block;
+  color: var(--muted);
+}
+
+@media (max-width: 520px) {
+  .group-hub-share {
+    margin-left: 0;
+  }
+}

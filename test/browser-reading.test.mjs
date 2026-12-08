@@ -40,7 +40,11 @@ test('the browser renders BookHive activity only for a current group membership'
     assert.equal(url.pathname, '/browser/read');
     assert.equal(init.headers.get('cookie'), 'session=fixture');
     try {
-      return Response.json(await read({ actor, name: 'reader.test' }, url.searchParams.get('view'), url.searchParams.get('group')));
+      const view = url.searchParams.get('view');
+      const result = await read({ actor, name: 'reader.test' }, view === 'group-hub' ? 'group' : view, url.searchParams.get('group'));
+      return Response.json(view === 'group-hub' ? { ...result, hasClubLists: true, listSummaries: [
+        { id: 'suggestions', name: 'Suggestions', count: 1, policy: { kind: 'anyMember' } },
+      ] } : result);
     } catch (error) {
       return new Response(null, { status: error.status });
     }
@@ -52,8 +56,14 @@ test('the browser renders BookHive activity only for a current group membership'
   const page = await (await visit('/groups/' + encodeURIComponent(group))).text();
   assert.match(page, /Overcommitted/);
   assert.ok(page.includes(book.value.title));
-  assert.ok(page.includes('https://bookhive.buzz/books/' + book.value.hiveId));
+  assert.match(page, /1 member · You're a member/);
+  assert.match(page, /lists#list-suggestions/);
+  assert.match(page, /Suggestions/);
+  assert.match(page, /\/club#member-reading/);
   assert.doesNotMatch(page, /Add to list/);
+  const detail = await (await visit('/groups/' + encodeURIComponent(group) + '/club')).text();
+  assert.ok(detail.includes('https://bookhive.buzz/books/' + book.value.hiveId));
+  assert.equal((await visit('/groups/' + encodeURIComponent(other) + '/club')).status, 404);
 });
 
 
