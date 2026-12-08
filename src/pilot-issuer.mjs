@@ -244,7 +244,9 @@ export async function createPilotIssuer(config) {
           if (config.clubSpace.editRehearsalList === true) {
             const callbackPath = '/browser/club-space/edit/callback';
             const clientId = new URL('/browser/club-space/edit/client.json', issuer).href;
-            const scopes = rehearsalListEditScopes(group);
+            const [renameScope, addScope] = rehearsalListEditScopes(group);
+            const canRename = config.clubSpace.renameRehearsalList === true;
+            const scopes = canRename ? [renameScope, addScope] : [addScope];
             const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Rehearsal List Editor',
               redirect_uris: [new URL(callbackPath, browserUrl).href], scope: ['atproto', ...scopes].join(' ') };
             const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
@@ -255,9 +257,9 @@ export async function createPilotIssuer(config) {
               const record = await library.book(uri);
               return { title: record.value.title, cid: record.cid };
             };
-            club.edit = { metadata, ...clubSpaceConsent({
+            club.edit = { metadata, canRename, ...clubSpaceConsent({
               origin: browserUrl.origin, hostOrigin, group, callbackPath, attempts: store('club-consent'),
-              scope: intent => 'atproto ' + scopes[intent?.action === 'rename' ? 0 : 1],
+              scope: intent => 'atproto ' + (intent.action === 'rename' && canRename ? renameScope : addScope),
               clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
               afterApproval: ({ intent, ...approval }) => editRehearsalList({
                 group, steward, origin: hostOrigin, ...approval, ...reader, resolveSource,

@@ -114,6 +114,9 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const group = fields.get('group');
           fields.delete('group');
           const intent = edit ? rehearsalListEdit.parse(Object.fromEntries(fields)) : undefined;
+          if (intent?.action === 'rename' && !club.edit.canRename) {
+            return new Response(null, { status: 403, headers: defaults });
+          }
           const approval = await flow.begin(saved.actor, group, intent);
           return redirect(approval.href);
         }
@@ -174,7 +177,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
           const canEdit = club.edit && saved.actor === club.steward;
-          if (canEdit) for (const list of lists.lists) list.canApproveEdit = list.id === rehearsalList;
+          if (canEdit) for (const list of lists.lists) {
+            if (list.id !== rehearsalList) continue;
+            list.canApproveEdit = true;
+            list.canApproveRename = club.edit.canRename === true;
+          }
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
         }
         if (view === 'group' && club?.readThread && group === club.group && result.group?.club) {
