@@ -136,8 +136,9 @@ ${lists.length ? lists.map(list => `<a class="panel group-hub-list" href="${base
 <h3>${h(list.name)}</h3><p>${list.count} ${list.count === 1 ? 'item' : 'items'} · Group Space</p>
 <p>${h(listContribution(list.policy))}</p></a>`).join('') : hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>'}
 </section><aside class="stack">
-${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting }) => `<a class="group-hub-meetup" href="${base}/club#reading-schedule">
-<strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>`).join('')}</section>` : ''}
+${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting, eventKey }) => `<div class="group-hub-meetup"><a href="${base}/club#reading-schedule">
+<strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
+${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</div>`).join('')}</section>` : ''}
 <section class="panel green"><h2>What members are reading</h2>
 ${group.reading.length ? `<p>${h(group.reading[0].member)} is reading ${h(group.reading[0].book.value.title)}.</p>` : ''}
 <a href="${base}/club#member-reading">See member reading</a></section></aside></div></div>`;
