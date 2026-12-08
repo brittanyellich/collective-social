@@ -75,7 +75,7 @@ export function home(viewer, groups, first) {
   const chapter = first?.club?.sections.find(({ id }) => id === first.club.current);
   return `<div class="columns"><div class="stack"><h1>Welcome, ${h(viewer.name.split(' ')[0])}</h1>
 ${first && chapter ? `<section class="hero"><span class="mini-book" aria-hidden="true"></span><div><p class="eyebrow">${h(first.name)}</p>
-<h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>${pill('Open club', groupLink(first.id))}</section>` : ''}
+<h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>${pill('Open club', groupLink(first.id) + (first.id.startsWith('did:') ? '/club' : ''))}</section>` : ''}
 <section><h2>What members are reading</h2>
 ${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="row" href="${h(bookTarget(book))}">
 <span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong> is reading <b>${h(book.value.title)}</b>
@@ -91,6 +91,41 @@ ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : 
   return `<h1>Groups</h1>${setup}<h2>My groups</h2><div class="grid">${groups.map((group) =>
     `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
 <div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>`;
+}
+
+const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can add'
+  : policy.kind === 'selectedRoles' ? 'Can add: ' + policy.roles.join(', ')
+  : 'Can add: selected members';
+
+export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [] } = {}) {
+  const base = groupLink(group.id);
+  const club = group.club;
+  const section = club?.sections.find(item => item.id === club.current);
+  const book = group.list.find(item => item.id === club?.book);
+  const meetings = (club?.meetings ?? (club?.meeting ? [{ meeting: club.meeting, section }] : []))
+    .filter(({ meeting }) => Date.parse(meeting.startsAt) >= Date.now())
+    .slice(0, 3);
+  return `<div class="stack group-hub"><header class="group-hub-banner">
+<span class="group-icon" aria-hidden="true">${h(group.initials)}</span>
+<div><h1>${h(group.name)}</h1><p>${Number.isSafeInteger(group.memberCount) ? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'} · ` : ''}You're a member</p>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
+<details class="group-hub-share"><summary>Share</summary>
+<label>Group link <input readonly value="${h(origin + base)}"></label>
+</details></header>
+${setup}
+<section><h2>Active clubs</h2>${book && section ? `<a class="panel group-hub-book" href="${base}/club">
+<span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Book club</p><h3>${h(book.value.title)}</h3>
+<p>${h(section.name)} · ${h(section.range)}</p></div></a>` :
+    `<p>No reading assignment is scheduled yet.</p>${pill('Open book club', base + '/club')}`}</section>
+<div class="columns"><section><h2>Lists</h2>
+${lists.length ? lists.map(list => `<a class="panel group-hub-list" href="${base}/lists#list-${path(list.id)}">
+<h3>${h(list.name)}</h3><p>${list.count} ${list.count === 1 ? 'item' : 'items'} · Group Space</p>
+<p>${h(listContribution(list.policy))}</p></a>`).join('') : hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>'}
+</section><aside class="stack">
+${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting }) => `<a class="group-hub-meetup" href="${base}/club#reading-schedule">
+<strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>`).join('')}</section>` : ''}
+<section class="panel green"><h2>What members are reading</h2>
+${group.reading.length ? `<p>${h(group.reading[0].member)} is reading ${h(group.reading[0].book.value.title)}.</p>` : ''}
+<a href="${base}/club#member-reading">See member reading</a></section></aside></div></div>`;
 }
 
 export function groupView(group, shelves, { readOnly = false } = {}) {
@@ -118,24 +153,21 @@ ${club.completion ? `<div class="meeting"><span>Club finished this section</span
 <progress aria-label="Club section completion" value="${h(club.completion.finished)}" max="${h(club.completion.total)}"></progress>
 ${club.completion.viewerFinished ? '<span>You finished this section.</span>' : ''}</div>` : ''}
 <div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
-<section><h2>Reading schedule</h2><div class="club-schedule">${club.sections.map((item) => {
-    const current = item.id === club.current;
+<section id="reading-schedule"><h2>Reading schedule</h2><div class="club-schedule">${(club.meetings ?? club.sections.map(section => ({ section }))).map(({ section: item, eventKey, meeting }) => {
+    const current = eventKey ? eventKey === club.eventKey : item.id === club.current;
     return `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'article'} class="club-section"${current ? ' data-current' : ''}>
-${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
+${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}${meeting ? ` · ${h(date(meeting.startsAt))}` : ''}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
   }).join('')}</div></section>` : ''}
 <div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
-<section><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item, finishedSection }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong>${finishedSection ? '<span aria-label="Finished current section">✓</span>' : ''}</div>
+<section id="member-reading"><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item, finishedSection }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong>${finishedSection ? '<span aria-label="Finished current section">✓</span>' : ''}</div>
 <a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
 ${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }
 export function groupListsView(group, data, { readOnly = false, editStatus } = {}) {
   const base = groupLink(group.id) + '/lists';
   const types = { book: 'Book', podcastEpisode: 'Episode', link: 'Link' };
-  const policy = value => value.kind === 'anyMember' ? 'Any member can add'
-    : value.kind === 'selectedRoles' ? 'Can add: ' + value.roles.join(', ')
-    : 'Can add: selected members';
   const addSource = list => `<form method="post" action="${base}/${path(list.id)}">
 ${field('retryId', crypto.randomUUID())}${data.canSearch ? `<label>Book or episode<select name="reference">
 <option value="">Choose an item or enter a link below</option>${data.choices.map(item =>
@@ -158,7 +190,7 @@ ${data.canSearch && data.lists.some(list => list.canAdd) ? `<form method="get" a
 <option value="book"${data.filters?.kind === 'book' ? ' selected' : ''}>BookHive</option>
 <option value="podcastEpisode"${data.filters?.kind === 'podcastEpisode' ? ' selected' : ''}>Voxport</option></select></label>
 <button>Search</button></form>${data.filters && !data.choices.length ? '<p>No matching books or episodes.</p>' : ''}` : ''}
-${data.lists.map(list => `<section class="panel"><h2>${h(list.name)}</h2><p>${h(policy(list.policy))}</p>
+${data.lists.map(list => `<section class="panel" id="list-${h(list.id)}"><h2>${h(list.name)}</h2><p>${h(listContribution(list.policy))}</p>
 ${list.entries.length ? list.entries.map(({ item, contributor, contributorName }) =>
     `<a class="row" rel="noreferrer" href="${h(item.url ?? ('https://pdsls.dev/' + encodeURIComponent(item.uri)))}">
 <div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}

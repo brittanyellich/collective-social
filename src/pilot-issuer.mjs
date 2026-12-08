@@ -236,8 +236,8 @@ export async function createPilotIssuer(config) {
           };
           const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath, scope,
             attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
-            afterApproval: ({ intent: proposal, ...approval }) => createFirstMeeting({
-              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal,
+            afterApproval: ({ intent: { proposal, append }, ...approval }) => createFirstMeeting({
+              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal, append,
               readAgenda: spaceClubAgenda({ actor: approval.actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) }),
             }),
           });
@@ -247,7 +247,12 @@ export async function createPilotIssuer(config) {
             const proposal = await firstMeetingProposal({ readBook, input: { ...input,
               startPage: startPage ? Number(startPage) : undefined, endPage: endPage ? Number(endPage) : undefined },
             });
-            return consent.begin(actor, target, proposal);
+            const current = await spaceClubAgenda({ actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) })(group);
+            if (current.club && (current.club.bookUri !== proposal.agenda.book.uri
+              || current.list[0].cid !== proposal.agenda.book.cid)) {
+              throw new RequestError(409, 'Meeting must use the current club edition');
+            }
+            return consent.begin(actor, target, { proposal, append: !!current.club });
           } };
         }
         if (readClubDiscussion) {

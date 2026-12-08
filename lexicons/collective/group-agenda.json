@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "record",
-      "key": "literal:self",
+      "key": "any",
       "record": {
         "type": "object",
         "required": ["book", "meetingKey", "section"],
