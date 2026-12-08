@@ -138,10 +138,10 @@ ${field('retryId', crypto.randomUUID())}${data.canSearch ? `<label>Book or episo
     `<option value="${h(item.uri)}">${h(types[item.kind])} · ${h(item.title)}</option>`).join('')}</select></label>` : '<label>BookHive or Voxport AT URI <input name="reference" maxlength="768"></label>'}
 <label>HTTPS link <input type="url" name="url"></label><label>Link title <input name="title" maxlength="100"></label>
 <button>Add to ${h(list.name)}</button></form>`;
-  const edit = list => `<details><summary>Edit list or add a book</summary>
-<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'rename')}
+  const edit = list => `<details><summary>${list.canApproveRename ? 'Edit list or add a book' : 'Add a BookHive book'}</summary>
+${list.canApproveRename ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'rename')}
 <label>List name <input name="name" required maxlength="100" value="${h(list.name)}"></label>
-<button>Approve rename</button></form>
+<button>Approve rename</button></form>` : ''}
 <form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('retryId', crypto.randomUUID())}
 <label>BookHive book AT URI <input name="uri" required maxlength="768"></label>
 <button>Approve adding book</button></form></details>`;

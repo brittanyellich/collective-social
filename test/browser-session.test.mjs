@@ -48,6 +48,16 @@ test('browser session survives restart, checks upstream access, and clears at lo
       assert.equal(params.get('state'), 'write-approval');
     },
   };
+  club.readLists = async () => ({ lists: [{ id: 'space-rehearsal' }, { id: 'different-list' }] });
+  club.edit = {
+    canRename: false,
+    begin: async (did, target, intent) => {
+      assert.equal(did, actor);
+      assert.equal(target, group);
+      assert.equal(intent.action, 'add');
+      return new URL('https://groups.test/oauth/authorize?step=edit');
+    },
+  };
   let replies = 0;
   club.writeThread = async ({ actor: did, group: target, section, input, finish }) => {
     assert.deepEqual([did, target, section, input.text, finish], [actor, group, 'opening', 'Fixture note', false]);
@@ -87,7 +97,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.deepEqual((await groups.json()).setupGroup, { id: group, name: 'Book club' });
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual(await read.json(), { group: { id: group }, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });
+    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });
@@ -106,6 +116,18 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const write = await second.handle(new Request(origin + '/browser/club-space/write/callback?state=write-approval',
       { headers: { cookie: browserCookie } }));
     assert.equal(write.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=list-ready');
+    const lists = await second.handle(new Request(origin + '/browser/read?view=club-lists&group=' + group,
+      { headers: { cookie: browserCookie } }));
+    assert.deepEqual((await lists.json()).groupLists.lists, [
+      { id: 'space-rehearsal', canApproveEdit: true, canApproveRename: false },
+      { id: 'different-list' },
+    ]);
+    const edit = intent => second.handle(new Request(origin + '/browser/club-space/edit/begin', {
+      method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group, ...intent }),
+    }));
+    assert.equal((await edit({ action: 'rename', name: 'Future book club books' })).status, 403);
+    assert.equal((await edit({ action: 'add', uri: 'at://did:plc:catalog/buzz.bookhive.book/example', retryId: 'fixture-add-1' }))
+      .headers.get('location'), 'https://groups.test/oauth/authorize?step=edit');
     const post = (cookie, caller, target = group) => second.handle(new Request(
       origin + '/browser/discussion?' + new URLSearchParams({ group: target, section: 'opening', action: 'post' }), {
         method: 'POST', headers: { origin: caller, ...(cookie && { cookie }) },
