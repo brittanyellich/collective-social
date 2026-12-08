@@ -104,7 +104,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const write = url.pathname.startsWith('/browser/club-space/write/');
       const edit = url.pathname.startsWith('/browser/club-space/edit/');
       const item = url.pathname.startsWith('/browser/club-space/item/');
-      const flow = edit ? club.edit : item ? club.item : write ? club.write : club;
+      const meeting = url.pathname.startsWith('/browser/club-space/meeting/');
+      const flow = meeting ? club.meeting : edit ? club.edit : item ? club.item : write ? club.write : club;
       if (!flow) return new Response(null, { status: 404, headers: defaults });
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
@@ -117,18 +118,20 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (intent?.action === 'rename' && !club.edit.canRename) {
             return new Response(null, { status: 403, headers: defaults });
           }
-          const approval = await flow.begin(saved.actor, group, intent);
+          const approval = await flow.begin(saved.actor, group, meeting ? Object.fromEntries(fields) : intent);
           return redirect(approval.href);
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           await flow.complete(saved.actor, url.searchParams);
-          if (!write && !item && !edit && club.setupReceipts) {
+          if (!write && !item && !edit && !meeting && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
+          if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '?meeting=saved');
           if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
           return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
+        if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '?meeting=failed');
         if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=failed');
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
       }
@@ -193,6 +196,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (setupGroup) result.setupGroup = setupGroup;
         }
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
+        if (view === 'group' && canSetUpSpace && club.meeting && !result.group?.club) result.canScheduleFirstMeeting = true;
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
         return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
