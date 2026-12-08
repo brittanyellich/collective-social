@@ -25,7 +25,7 @@ export async function browserBookHive(did, { resolveIdentity, fetch }) {
   return bookHivePds({ repo: did, pds: await activePds(did, resolveIdentity), fetch });
 }
 
-export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda }) {
+export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda, sectionProgress }) {
   const library = did => browserBookHive(did, { resolveIdentity, fetch });
 
   async function publicProfile(actor, pds) {
@@ -111,9 +111,11 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     }
 
     let reading = [];
+    let roster;
     try {
       const result = await selected.reader.reading(selected.summary.id);
       incomplete ||= result.incomplete;
+      if (!result.rosterIncomplete) roster = result.members;
       reading = result.reading.map(item => ({ ...item, book: bookLink(item.book) }));
     } catch (error) {
       if (error.status === 404 && view === 'group') throw error;
@@ -126,6 +128,16 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
           const { repo } = bookReference(uri);
           return bookLink(await (await library(repo)).book(uri));
         } });
+      } catch { incomplete = true; }
+    }
+    if (view === 'group' && sectionProgress && roster && club.club) {
+      try {
+        const progress = await sectionProgress({ actor, group: selected.summary.id, section: club.club.current, roster });
+        if (progress) {
+          const done = new Set(progress.finished);
+          club.club.completion = { finished: done.size, total: progress.total, viewerFinished: done.has(actor) };
+          reading = reading.map(item => ({ ...item, finishedSection: done.has(item.memberDid) }));
+        }
       } catch { incomplete = true; }
     }
     return { viewer, groups: summaries, group: { ...selected.summary, reading, ...club }, incomplete };

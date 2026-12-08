@@ -113,6 +113,10 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">Current section</p><h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
+${club.completion ? `<div class="meeting"><span>Club finished this section</span>
+<strong>${h(club.completion.finished)} of ${h(club.completion.total)}</strong>
+<progress aria-label="Club section completion" value="${h(club.completion.finished)}" max="${h(club.completion.total)}"></progress>
+${club.completion.viewerFinished ? '<span>You finished this section.</span>' : ''}</div>` : ''}
 <div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
 <section><h2>Reading schedule</h2><div class="club-schedule">${club.sections.map((item) => {
     const current = item.id === club.current;
@@ -122,7 +126,7 @@ ${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(ite
 <div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
-<section><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong></div>
+<section><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item, finishedSection }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong>${finishedSection ? '<span aria-label="Finished current section">✓</span>' : ''}</div>
 <a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
 ${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }

@@ -8,7 +8,7 @@ export const clubProgressCollection = 'app.collectivesocial.group.progress';
 
 const response = z.object({ $type: z.literal(clubResponseCollection), section: z.string(), text: z.string().min(1).max(2000),
   createdAt: z.iso.datetime({ offset: true }), parent: z.string().max(1200).optional(), spoiler: z.boolean().optional() });
-const progress = z.object({ $type: z.literal(clubProgressCollection), section: z.string(), finished: z.boolean(),
+export const sectionProgressRecord = z.object({ $type: z.literal(clubProgressCollection), section: z.string(), finished: z.boolean(),
   updatedAt: z.iso.datetime({ offset: true }) });
 
 export function spaceClubDiscussion({ actor, membership, readAgenda, records }) {
@@ -31,7 +31,7 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records }) 
         uri: `${space}/${actor}/${clubProgressCollection}/${section.id}` }),
     ]);
     const progressUri = `${space}/${actor}/${clubProgressCollection}/${section.id}`;
-    const progressValue = progress.safeParse(progressRows.find(row => row.repo === actor && row.uri === progressUri)?.value);
+    const progressValue = sectionProgressRecord.safeParse(progressRows.find(row => row.repo === actor && row.uri === progressUri)?.value);
     const finished = progressValue.success && progressValue.data.finished && progressValue.data.section === section.id;
     const responses = rows.flatMap(row => {
       const parsed = response.safeParse(row.value);
