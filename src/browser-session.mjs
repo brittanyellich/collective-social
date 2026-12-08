@@ -110,7 +110,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
           const body = await request.text();
-          if (body.length > 1024) return new Response(null, { status: 400, headers: defaults });
+          if (body.length > (meeting ? 48000 : 1024)) return new Response(null, { status: 400, headers: defaults });
           const fields = new URLSearchParams(body);
           const group = fields.get('group');
           fields.delete('group');
@@ -122,11 +122,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           return redirect(approval.href);
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
-          await flow.complete(saved.actor, url.searchParams);
+          const outcome = await flow.complete(saved.actor, url.searchParams);
           if (!write && !item && !edit && !meeting && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
-          if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=saved');
+          if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + (outcome?.readingPlanSaved ? '/club?meeting=plan-saved' : '/club?meeting=saved'));
           if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
           return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
@@ -235,7 +235,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (setupGroup) result.setupGroup = setupGroup;
         }
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
-        if (view === 'group' && canSetUpSpace && club.meeting) result.canScheduleFirstMeeting = true;
+        if (view === 'group' && canSetUpSpace && club.meeting) {
+          result.canScheduleFirstMeeting = true;
+          result.canSetReadingPlan = club.schedule && !result.group?.club;
+        }
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
         return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.schedule && { scheduleSpace: true }), ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && !club.schedule && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });

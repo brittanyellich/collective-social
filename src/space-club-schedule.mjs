@@ -76,6 +76,11 @@ export async function createFirstMeeting({ group, actor, approver, origin, sessi
     if (result.club.bookUri !== agenda.book.uri || result.list?.[0]?.cid !== agenda.book.cid) {
       throw new RequestError(409, 'Meeting must use the current club edition');
     }
+    if (result.readingPlan && !result.readingPlan.sections.some(item =>
+      JSON.stringify(item) === JSON.stringify(agenda.section))) {
+      throw new RequestError(409, 'Choose a section from the reading plan');
+    }
+    if (!result.club.meeting && !append) return;
     const existing = result.club.meetings?.find(entry => entry.eventKey === agenda.meetingKey);
     if (!existing && append) return;
     const actual = existing ? { ...result.club, ...existing, current: existing.section.id } : result.club;

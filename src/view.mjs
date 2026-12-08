@@ -149,6 +149,12 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
   const canOpenDiscussion = !readOnly || group.hasDiscussion;
+  const schedule = group.readingPlan
+    ? club.sections.flatMap(section => {
+      const meetings = club.meetings.filter(entry => entry.section.id === section.id);
+      return meetings.length ? meetings : [{ section }];
+    })
+    : club?.meetings ?? club?.sections.map(section => ({ section })) ?? [];
   return `<div class="stack club-overview"><header class="club-heading"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
 ${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}</p>` : ''}
 ${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</header>
@@ -161,18 +167,19 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 <label>First page<input name="startPage" type="number" min="1"></label>
 <label>Last page<input name="endPage" type="number" min="1"></label>
 <button>Save meetup</button></form></details>` : ''}
-${book && chapter ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
-<div class="stack"><div><p class="eyebrow">Current section</p><h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>
+${book ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
+<div class="stack"><div><p class="eyebrow">Club book</p><h2>${h(book.value.title)}</h2><p>${h(book.value.authors)}</p></div>
+${chapter ? `<p>Current section · ${h(chapter.name)}${chapter.range ? ` · ${h(chapter.range)}` : ''}</p>` : ''}
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
 ${club.completion ? `<div class="meeting"><span>Club finished this section</span>
 <strong>${h(club.completion.finished)} of ${h(club.completion.total)}</strong>
 <progress aria-label="Club section completion" value="${h(club.completion.finished)}" max="${h(club.completion.total)}"></progress>
 ${club.completion.viewerFinished ? '<span>You finished this section.</span>' : ''}</div>` : ''}
 <div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
-<section id="reading-schedule"><h2>Reading schedule</h2><div class="club-schedule">${(club.meetings ?? club.sections.map(section => ({ section }))).map(({ section: item, eventKey, meeting }) => {
+<section id="reading-schedule"><h2>Reading schedule</h2><div class="club-schedule">${schedule.map(({ section: item, eventKey, meeting }) => {
     const current = eventKey ? eventKey === club.eventKey : item.id === club.current;
     return `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'article'} class="club-section"${current ? ' data-current' : ''}>
-${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}${meeting ? ` · ${h(date(meeting.startsAt))}` : ''}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
+${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${[item.range, meeting ? date(meeting.startsAt) : group.readingPlan ? 'Meetup to be scheduled' : ''].filter(Boolean).map(h).join(' · ')}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
   }).join('')}</div></section>` : ''}
 <div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
