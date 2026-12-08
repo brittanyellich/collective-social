@@ -27,11 +27,11 @@ export const clubEventRecord = z.object({
   startsAt: z.iso.datetime({ offset: true }),
 });
 
-export function spaceClubAgenda({ actor, membership, records, readBook, now = Date.now }) {
+export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now }) {
   return async group => {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
-    const { space } = clubSpaceTarget(group);
+    const { space } = clubSpaceTarget(group, { schedule });
     async function own(collection) {
       const prefix = `${space}/${group}/${collection}/`;
       const rows = await records({ actor, group, space, collection });
