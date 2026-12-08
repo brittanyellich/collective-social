@@ -206,7 +206,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (setupGroup) result.setupGroup = setupGroup;
         }
         const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
-        if (view === 'group' && canSetUpSpace && club.meeting && !result.group?.club) result.canScheduleFirstMeeting = true;
+        if (view === 'group' && canSetUpSpace && club.meeting) result.canScheduleFirstMeeting = true;
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
         return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
