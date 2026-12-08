@@ -10,6 +10,8 @@
   "vars": {
     "COLLECTIVE_DEMO": "false",
     "BROWSER_ORIGIN": "https://collectivesocial.app",
-    "GROUPS_ORIGIN": "https://auth.collectivesocial.app"
+    "GROUPS_ORIGIN": "https://auth.collectivesocial.app",
+    "MCP_ORIGIN": "https://collectivesocial.app",
+    "MCP_ISSUER": "https://auth.collectivesocial.app"
   }
 }
