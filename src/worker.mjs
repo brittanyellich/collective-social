@@ -192,18 +192,18 @@ ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" actio
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
     const meetingStatus = url.searchParams.get('meeting');
-    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">First meetup saved.</p>'
+    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
       : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
-    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>Schedule the first meetup</summary>
+    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>${data.group.club ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
-<label>BookHive book AT URI <input name="book" required maxlength="768"></label>
+<label>BookHive book AT URI <input name="book" required maxlength="768" value="${h(data.group.club?.bookUri ?? '')}"></label>
 <label>Meeting name <input name="name" required maxlength="100"></label>
 <label>Time with UTC offset <input name="startsAt" required placeholder="2026-12-18T09:00:00-08:00"></label>
 <label>Reading section <input name="sectionName" required maxlength="100"></label>
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>
-<button>Approve first meetup</button></form></details>` : '';
+<button>Approve meetup</button></form></details>` : '';
     return html(data.group.name, note + setup + lists + meetingNotice + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
