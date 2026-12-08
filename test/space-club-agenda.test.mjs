@@ -15,17 +15,27 @@ test('private club overview resolves only the selected group’s event and exact
     section: { id: 'opening', name: 'Opening chapters', startPage: 3, endPage: 21 } };
   const calendar = { $type: calendarEvent, startsAt: '2026-12-11T18:00:00-08:00',
     createdAt: '2026-12-07T01:00:00Z', name: 'First meetup' };
+  const nextPlan = { ...plan, meetingKey: '3n3ungtvsp2s4',
+    section: { id: 'next', name: 'Second chunk', startPage: 22, endPage: 35 } };
+  const nextEvent = { ...calendar, name: 'Second meetup', startsAt: '2026-12-18T18:00:00-08:00' };
+  let clock = Date.parse('2026-12-07T01:00:00Z');
   let wrongEventOwner = false;
   let wrongEdition = false;
   let reads = 0;
-  const read = spaceClubAgenda({ actor,
+  const read = spaceClubAgenda({ actor, now: () => clock,
     membership: async ({ group: target }) => target === group ? { did: actor } : undefined,
     records: async ({ space: target, collection, uri }) => {
       reads += 1;
       assert.equal(target, space);
-      assert.equal(uri, `${space}/${group}/${collection}/${collection === agendaCollection ? 'self' : plan.meetingKey}`);
-      if (collection === agendaCollection) return [{ repo: group, uri, value: plan }];
-      return [{ repo: wrongEventOwner ? 'did:plc:other' : group, uri, value: calendar }];
+      assert.equal(uri, undefined);
+      const row = (repo, key, value) => ({ repo, uri: `${space}/${group}/${collection}/${key}`, value });
+      if (collection === agendaCollection) return [
+        row(group, 'self', plan), row(group, nextPlan.meetingKey, nextPlan),
+        row('did:plc:other', '3n3ungtvsp2s5', { ...nextPlan, meetingKey: '3n3ungtvsp2s5' }),
+      ];
+      return [row(wrongEventOwner ? 'did:plc:other' : group, plan.meetingKey, calendar),
+        row(group, nextPlan.meetingKey, nextEvent)];
+
     },
     readBook: async () => ({ ...book, cid: wrongEdition ? 'wrong' : book.cid }),
   });
@@ -37,6 +47,10 @@ test('private club overview resolves only the selected group’s event and exact
   assert.match(page, /Test edition.*Opening chapters.*Pages 3–21.*First meetup/s);
   assert.match(page, /bookhive\.buzz\/books\/bk_test/);
   assert.doesNotMatch(page, /Open discussion/);
+  assert.deepEqual(result.club.meetings.map(entry => entry.meeting.name), ['First meetup', 'Second meetup']);
+  assert.match(page, /Second chunk.*Pages 22–35.*Dec 18/s);
+  clock = Date.parse('2026-12-12T01:00:00-08:00');
+  assert.equal((await read(group)).club.current, 'next');
   wrongEventOwner = true;
   await assert.rejects(read(group), /Club meeting is unavailable/);
   wrongEventOwner = false;

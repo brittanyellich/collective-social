@@ -43,7 +43,28 @@ test('first meeting creates event and agenda together and recovers without repla
   assert.equal((await createFirstMeeting(input)).club.meeting.name, 'First meetup');
   assert.deepEqual(await createFirstMeeting(input), saved);
   await assert.rejects(createFirstMeeting({ ...input, proposal: { agenda, meeting: { ...meeting, name: 'Changed' } } }), { status: 409 });
+  const next = await firstMeetingProposal({ ...proposalInput, meetingKey: '3n3ungtvsp2s4',
+    input: { ...proposalInput.input, name: 'Second meetup', startsAt: '2026-12-18T18:00:00-08:00',
+      sectionName: 'Second chunk', startPage: 22, endPage: 35 } });
+  saved.club.meetings = [{ eventKey: agenda.meetingKey, meeting,
+    section: { ...agenda.section, range: 'Pages 3–21' } }];
+  const appendSession = { ...session, async fetchHandler(path, init) {
+    assert.equal(path, '/xrpc/com.atproto.space.applyWrites');
+    const { writes: operations } = JSON.parse(init.body);
+    assert.deepEqual(operations.map(write => [write.collection, write.rkey]), [
+      [calendarEvent, next.agenda.meetingKey], [agendaCollection, next.agenda.meetingKey],
+    ]);
+    writes += 1;
+    saved.club.sections.push({ ...next.agenda.section, range: 'Pages 22–35' });
+    saved.club.meetings.push({ eventKey: next.agenda.meetingKey, meeting: next.meeting, section: saved.club.sections.at(-1) });
+    return new Response(null, { status: 200 });
+  } };
+  const append = { ...input, session: appendSession, append: true, proposal: next };
+  await createFirstMeeting(append);
+  await createFirstMeeting(append);
+  assert.equal(saved.club.meetings.length, 2);
+  assert.equal(saved.club.eventKey, agenda.meetingKey);
   admin = false;
   await assert.rejects(createFirstMeeting(input), { status: 403 });
-  assert.equal(writes, 1);
+  assert.equal(writes, 2);
 });

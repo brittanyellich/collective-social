@@ -114,10 +114,10 @@ ${book && chapter ? `<section class="panel club">${cover(book.value.title, book.
 <div class="stack"><div><p class="eyebrow">Current section</p><h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
 <div class="actions">${pill('View book', bookTarget(book))}</div></div></section>
-<section><h2>Reading schedule</h2><div class="club-schedule">${club.sections.map((item) => {
-    const current = item.id === club.current;
+<section><h2>Reading schedule</h2><div class="club-schedule">${(club.meetings ?? club.sections.map(section => ({ section }))).map(({ section: item, eventKey, meeting }) => {
+    const current = eventKey ? eventKey === club.eventKey : item.id === club.current;
     return `<${canOpenDiscussion ? `a href="${threadLink(group.id, item.id)}"` : 'article'} class="club-section"${current ? ' data-current' : ''}>
-${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
+${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(item.name)}</h3><p>${h(item.range)}${meeting ? ` · ${h(date(meeting.startsAt))}` : ''}</p></${canOpenDiscussion ? 'a' : 'article'}>`;
   }).join('')}</div></section>` : ''}
 <div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">

@@ -46,9 +46,8 @@ function matches(actual, expected) {
     && key(actual.meeting ?? {}) === key(expected.meeting);
 }
 
-// First setup is create-only. Replacing a running agenda requires a separate
-// conditional write path so a delayed retry cannot replace a newer meeting.
-export async function createFirstMeeting({ group, actor, approver, origin, session, membership, readAgenda, proposal }) {
+// Every meeting is create-only. Later meetings use their own agenda record.
+export async function createFirstMeeting({ group, actor, approver, origin, session, membership, readAgenda, proposal, append = false }) {
   const { space } = clubSpaceTarget(group);
   if (!groupDid.test(actor ?? '') || approver !== actor || session.did !== group
     || URL.parse(origin)?.origin !== origin || !origin.startsWith('https://')) {
@@ -70,8 +69,17 @@ export async function createFirstMeeting({ group, actor, approver, origin, sessi
     range: startPage === undefined ? name : `Pages ${startPage}–${endPage}` } };
   async function read() {
     const result = await readAgenda(group);
-    if (!result.club) return;
-    if (!matches(result.club, expected) || result.list?.[0]?.cid !== agenda.book.cid) {
+    if (!result.club) {
+      if (append) throw new RequestError(409, 'Schedule the first club meeting first');
+      return;
+    }
+    if (result.club.bookUri !== agenda.book.uri || result.list?.[0]?.cid !== agenda.book.cid) {
+      throw new RequestError(409, 'Meeting must use the current club edition');
+    }
+    const existing = result.club.meetings?.find(entry => entry.eventKey === agenda.meetingKey);
+    if (!existing && append) return;
+    const actual = existing ? { ...result.club, ...existing, current: existing.section.id } : result.club;
+    if (!matches(actual, expected)) {
       throw new RequestError(409, 'A different club meeting is already scheduled');
     }
     return result;
@@ -85,7 +93,7 @@ export async function createFirstMeeting({ group, actor, approver, origin, sessi
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ repo: group, space, writes: [
-        create(calendarEvent, agenda.meetingKey, meeting), create(agendaCollection, 'self', agenda),
+        create(calendarEvent, agenda.meetingKey, meeting), create(agendaCollection, append ? agenda.meetingKey : 'self', agenda),
       ] }),
     });
   } catch {
