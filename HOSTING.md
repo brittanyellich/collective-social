@@ -425,3 +425,20 @@ contribution policy, and discards the group grant after the callback. The
 list revision check before item creation is an app check. The reference
 Space write schemas do not provide an atomic cross-record condition, so
 this flow stays restricted to the rehearsal steward and test list.
+
+### Browser Groups directory
+
+The signed-in Groups page searches the configured group listings by name,
+handle, or DID. The issuer verifies each public declaration and public
+Group Host metadata, and keeps existing memberships under **My groups**.
+It uses the verified listings for this first browser rollout. The broader
+discovery index remains available through the MCP directory.
+
+Set `groups.browserJoin` to `true` on the browser issuer to enable Join and
+Request to join. Existing sessions can still read memberships. Users
+authorize the Group Host join and verification RPCs when signing in to
+Collective; MCP consents stay separate. Each submission re-verifies the
+admission policy and sends the request as the signed-in person. A pending
+request shows a confirmation, and successful admission opens the group
+after the host confirms membership. Persistent request status and
+cancellation need separate Group Host integration.

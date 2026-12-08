@@ -26,7 +26,7 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club }) {
+export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
   const setupKey = () => JSON.stringify([club.group, club.steward, !!club.rehearsal]);
@@ -159,6 +159,23 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return new Response(null, { status, headers: defaults });
       }
     }
+    if (directory?.join && request.method === 'POST' && url.pathname === '/browser/group-join') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      if (!await directory.canJoin(saved.actor)) return new Response(null, { status: 403, headers: defaults });
+      const body = await request.text();
+      if (body.length > 1024) return new Response(null, { status: 400, headers: defaults });
+      const fields = new URLSearchParams(body);
+      const group = fields.get('group');
+      const policy = fields.get('policy');
+      if (!['open', 'approval'].includes(policy)) return new Response(null, { status: 400, headers: defaults });
+      try {
+        const result = await directory.join(saved.actor, group, policy);
+        return redirect(result.status === 'admitted' ? '/groups/' + encodeURIComponent(group) : '/groups?join=requested');
+      } catch {
+        return redirect('/groups?join=failed');
+      }
+    }
     if (read && request.method === 'GET' && url.pathname === '/browser/read') {
       const saved = await current(request);
       if (!saved) return denied();
@@ -191,6 +208,18 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           result.group.hasDiscussion = true;
         }
         if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (view === 'groups' && directory) {
+          const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+          try {
+            const discovered = await directory.discover({ query });
+            const joined = new Set(result.groups?.map(group => group.id));
+            const canJoin = directory.canJoin ? await directory.canJoin(saved.actor) : false;
+            result.directory = { ...discovered, query, groups: discovered.groups.filter(group => !joined.has(group.id)),
+              canJoin, joinNeedsConsent: !!directory.canJoin && !canJoin };
+          } catch {
+            result.directory = { groups: [], query, incomplete: true };
+          }
+        }
         if (view === 'groups' && club && saved.actor === club.steward) {
           const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
           if (setupGroup) result.setupGroup = setupGroup;

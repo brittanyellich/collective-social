@@ -111,11 +111,14 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       }
       return { groups, ...(page.nextCursor && { cursor: page.nextCursor }), ...(incomplete && { incomplete }) };
     },
-    async joinGroup(grant, did, confirmed) {
+    async joinGroup(grant, did, confirmed, expectedPolicy) {
       if (confirmed !== true || grant.subjectType !== 'person' || !groupDid.test(grant.actor)
         || !grant.scopes.includes(joinScope)) throw new RequestError(403, 'Group join consent required');
       const listed = await publicGroup(did);
       if (!listed) throw new RequestError(404, 'Group unavailable');
+      if (expectedPolicy && listed.summary.joinPolicy !== expectedPolicy) {
+        throw new RequestError(409, 'Group join policy changed');
+      }
       const { host } = listed;
       const answer = await xrpc(host, requestJoin, {}, grant.actor, { group: did });
       if (answer?.status === 'pending') return { status: 'pending', group: did };

@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 const port = 4400;
 const origin = 'https://auth.collectivesocial.app';
 const containerOrigin = 'http://container';
-const issuerPath = /^\/(?:\.well-known\/openid-configuration|auth|token(?:\/(?:introspection|revocation))?|jwks|interaction\/[^/]+|auth\/[^/]+|atproto\/(?:client\.json|jwks\.json|callback)|browser\/(?:atproto\/(?:client\.json|jwks\.json)|login|callback|logout|session|read|discussion|club-space\/(?:client\.json|(?:(?:item|write|edit|meeting)\/)?(?:begin|callback|client\.json)))|collective)$/;
+const issuerPath = /^\/(?:\.well-known\/openid-configuration|auth|token(?:\/(?:introspection|revocation))?|jwks|interaction\/[^/]+|auth\/[^/]+|atproto\/(?:client\.json|jwks\.json|callback)|browser\/(?:atproto\/(?:client\.json|jwks\.json)|login|callback|logout|session|read|discussion|group-join|club-space\/(?:client\.json|(?:(?:item|write|edit|meeting)\/)?(?:begin|callback|client\.json)))|collective)$/;
 
 export class CollectiveIssuer extends DurableObject {
   ready;
