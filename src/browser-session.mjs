@@ -126,12 +126,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (!write && !item && !edit && !meeting && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
-          if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '?meeting=saved');
+          if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=saved');
           if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
           return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
-        if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '?meeting=failed');
+        if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=failed');
         if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=failed');
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
       }
@@ -171,7 +171,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
-        const result = await read(saved, ['club-lists', 'club-thread'].includes(view) ? 'group' : view, group);
+        const result = await read(saved, ['club-lists', 'club-thread', 'group-hub'].includes(view) ? 'group' : view, group);
         if (view === 'club-thread') {
           const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
           const canWrite = club.canWriteThread ? await club.canWriteThread(saved.actor, group).catch(() => false) : false;
@@ -187,10 +187,20 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           }
           return Response.json({ ...result, groupLists: lists }, { headers: defaults });
         }
-        if (view === 'group' && club?.readThread && group === club.group && result.group?.club) {
+        if (['group', 'group-hub'].includes(view) && club?.readThread && group === club.group && result.group?.club) {
           result.group.hasDiscussion = true;
         }
-        if (view === 'group' && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (['group', 'group-hub'].includes(view) && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (view === 'group-hub' && result.hasClubLists) {
+          try {
+            const { lists } = await club.readLists(saved.actor, group);
+            result.listSummaries = lists.map(({ id, name, entries, policy }) => ({
+              id, name, count: entries.length, policy,
+            }));
+          } catch {
+            // The direct lists page handles its own authorization and recovery.
+          }
+        }
         if (view === 'groups' && club && saved.actor === club.steward) {
           const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
           if (setupGroup) result.setupGroup = setupGroup;

@@ -55,7 +55,7 @@ export function atmosphereReader({ actor, query, library }) {
           else incomplete = true;
         }
       }
-      return { reading: readers, incomplete };
+      return { reading: readers, incomplete, ...(truncated ? {} : { memberCount: new Set(values.map(row => row.actor?.did).filter(did => groupDid.test(did ?? ''))).size }) };
     },
     async spaceRecords(group, space, collection) {
       await requireMember(group);
