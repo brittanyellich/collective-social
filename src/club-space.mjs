@@ -4,11 +4,12 @@ import { RequestError } from './state.mjs';
 const spaceType = 'app.collectivesocial.group.space';
 const defaultKey = 'book-club';
 export const rehearsalSpaceKey = 'book-club-rehearsal';
+const scheduleSpaceKey = 'book-club-schedule';
 const policyType = 'org.atgrp.policy';
 const roles = ['admin', 'member'];
 
-export function clubSpaceTarget(group, { rehearsal = false } = {}) {
-  const skey = rehearsal ? rehearsalSpaceKey : defaultKey;
+export function clubSpaceTarget(group, { rehearsal = false, schedule = false } = {}) {
+  const skey = schedule ? scheduleSpaceKey : rehearsal ? rehearsalSpaceKey : defaultKey;
   if (typeof group !== 'string' || !groupDid.test(group)) throw new RequestError(400, 'Expected a group DID');
   const params = new URLSearchParams({ authority: group, skey, action: 'read_self', manage: 'create' });
   return { spaceType, skey, space: `at:space/${group}/${spaceType}/${skey}`, scope: `space:${spaceType}?${params}` };
@@ -32,9 +33,12 @@ function privatePolicy(result, space, permissions) {
 }
 
 // session is an isolated host OAuth session obtained for a steward's explicit group consent.
-export async function provisionClubSpace({ group, session, rehearsal = false }) {
-  const { space, scope, skey } = clubSpaceTarget(group, { rehearsal });
-  const permissions = rehearsal ? rehearsalWriteScopes(group) : [];
+export async function provisionClubSpace({ group, session, rehearsal = false, schedule = false }) {
+  const { space, scope, skey } = clubSpaceTarget(group, { rehearsal, schedule });
+  const permissions = schedule
+    ? ['app.collectivesocial.group.agenda', 'community.lexicon.calendar.event'].map(collection =>
+      `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`)
+    : rehearsal ? rehearsalWriteScopes(group) : [];
   const token = await session.getTokenInfo();
   const [name, query] = scope.split('?');
   const expected = new URLSearchParams(query);
@@ -71,7 +75,7 @@ export async function provisionClubSpace({ group, session, rehearsal = false }) 
   let created;
   try {
     created = await call('POST', 'createSpace', '', { spaceType, skey, policy: {
-      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true, ...(role === 'admin' && rehearsal && { permissions }) })),
+      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true, ...(role === 'admin' && permissions.length > 0 && { permissions }) })),
     } });
   } catch {
     // The host may have persisted the Space before the connection dropped.

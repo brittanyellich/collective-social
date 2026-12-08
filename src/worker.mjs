@@ -204,11 +204,12 @@ async function handler(request, env) {
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }) + signOut, data.viewer, '/groups');
     const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
     const status = url.searchParams.get('club-space');
-    const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'}</h2>
-${data.clubSpaceVerifiedAt ? `<p role="status">${data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space'} verified.</p>` : ''}
+    const spaceLabel = data.scheduleSpace ? 'Book Club Schedule Space' : data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
+    const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
+${data.clubSpaceVerifiedAt ? `<p role="status">${spaceLabel} verified.</p>` : ''}
 ${status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>${data.rehearsalSpace ? 'Create private rehearsal Space' : 'Create private club Space'}</button></form>
+<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create ${spaceLabel}</button></form>
 ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">

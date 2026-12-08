@@ -190,17 +190,17 @@ export async function createPilotIssuer(config) {
           ? spaceClubAgenda({ actor, readBook, ...agendaReader })(group) : { list: [] } : undefined });
       let club;
       if (config.clubSpace) {
-        const { group, steward, rehearsal = false } = config.clubSpace;
+        const { group, steward, rehearsal = false, setupScheduleSpace: schedule = false } = config.clubSpace;
         const hostOrigin = config.groups?.listings?.[group]?.origin;
         const host = URL.parse(hostOrigin);
-        if (typeof rehearsal !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
+        if (typeof rehearsal !== 'boolean' || typeof schedule !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
           throw new TypeError('Expected a pinned Group Host and approved Space steward');
         }
         const clubId = new URL('/browser/club-space/client.json', issuer).href;
         const clubMetadata = {
           ...browserClientMetadata, client_id: clubId, client_name: 'Collective Social Space Setup',
           redirect_uris: [new URL('/browser/club-space/callback', browserUrl).href],
-          scope: 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
+          scope: 'atproto ' + clubSpaceTarget(group, { rehearsal, schedule }).scope,
         };
         const clubStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: clubId, kind, partition });
         const makeClubClient = (metadata, store) => attempt => {
@@ -238,8 +238,8 @@ export async function createPilotIssuer(config) {
             },
           };
         };
-        club = { group, steward, rehearsal, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
-          origin: browserUrl.origin, hostOrigin, group, rehearsal, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
+        club = { group, steward, rehearsal, schedule, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
+          origin: browserUrl.origin, hostOrigin, group, rehearsal, schedule, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
         if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
