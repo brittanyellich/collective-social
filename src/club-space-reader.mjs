@@ -8,10 +8,10 @@ import { RequestError } from './state.mjs';
 
 const policyCollection = 'com.atproto.space.policy';
 
-export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, readAgenda = false, readDiscussion = false }) {
+export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, schedule = false, readAgenda = false, readDiscussion = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
-  const { space } = clubSpaceTarget(group, { rehearsal });
+  const { space } = clubSpaceTarget(group, { rehearsal, schedule });
 
   async function query(actor, name, parameters) {
     const method = 'org.atgrp.internal.' + name;

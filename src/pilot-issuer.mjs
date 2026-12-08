@@ -131,8 +131,9 @@ export async function createPilotIssuer(config) {
       const id = new URL('/browser/atproto/client.json', issuer).href;
       const readClubSpace = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true;
       const browserJoin = config.groups?.browserJoin === true;
-      const readClubAgenda = config.clubSpace?.rehearsal !== true && config.clubSpace?.readAgenda === true;
-      const readClubDiscussion = readClubAgenda && config.clubSpace?.readDiscussion === true;
+      const schedule = config.clubSpace?.setupScheduleSpace === true;
+      const readClubAgenda = (schedule || config.clubSpace?.rehearsal !== true) && config.clubSpace?.readAgenda === true;
+      const readClubDiscussion = readClubAgenda && !schedule && config.clubSpace?.readDiscussion === true;
       const writeClubDiscussion = readClubDiscussion && config.clubSpace?.writeDiscussion === true;
       const discussionScopes = writeClubDiscussion ? [clubResponseCollection, clubProgressCollection]
         .map(collection => createDiscussionScope(config.clubSpace.group, collection)) : [];
@@ -176,7 +177,7 @@ export async function createPilotIssuer(config) {
         }),
       };
       const agendaReader = readClubAgenda && clubSpaceReader({
-        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], readAgenda: true, readDiscussion: readClubDiscussion,
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], schedule, readAgenda: true, readDiscussion: readClubDiscussion,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
@@ -187,13 +188,13 @@ export async function createPilotIssuer(config) {
         sectionProgress: readClubDiscussion ? context => context.group === config.clubSpace.group
           ? clubSectionProgress(context, agendaReader) : undefined : undefined,
         agenda: agendaReader ? ({ actor, group, readBook }) => group === config.clubSpace.group
-          ? spaceClubAgenda({ actor, readBook, ...agendaReader })(group) : { list: [] } : undefined });
+          ? spaceClubAgenda({ actor, readBook, ...agendaReader, schedule })(group) : { list: [] } : undefined });
       let club;
       if (config.clubSpace) {
-        const { group, steward, rehearsal = false, setupScheduleSpace: schedule = false } = config.clubSpace;
+        const { group, steward, rehearsal = false, setupScheduleSpace = false } = config.clubSpace;
         const hostOrigin = config.groups?.listings?.[group]?.origin;
         const host = URL.parse(hostOrigin);
-        if (typeof rehearsal !== 'boolean' || typeof schedule !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
+        if (typeof rehearsal !== 'boolean' || typeof setupScheduleSpace !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
           throw new TypeError('Expected a pinned Group Host and approved Space steward');
         }
         const clubId = new URL('/browser/club-space/client.json', issuer).href;
@@ -245,7 +246,7 @@ export async function createPilotIssuer(config) {
         if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
           const callbackPath = '/browser/club-space/meeting/callback';
           const clientId = new URL('/browser/club-space/meeting/client.json', issuer).href;
-          const scope = ['atproto', ...firstMeetingScope(group)].join(' ');
+          const scope = ['atproto', ...firstMeetingScope(group, { schedule })].join(' ');
           const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Meeting Organizer',
             redirect_uris: [new URL(callbackPath, browserUrl).href], scope };
           const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
@@ -258,7 +259,7 @@ export async function createPilotIssuer(config) {
           const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath, scope,
             attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
             afterApproval: ({ intent: { proposal, append }, ...approval }) => createFirstMeeting({
-              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal, append,
+              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal, append, schedule,
               readAgenda: spaceClubAgenda({ actor: approval.actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) }),
             }),
           });

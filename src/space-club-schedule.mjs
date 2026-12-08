@@ -5,8 +5,8 @@ import { groupDid } from './group-directory.mjs';
 import { agendaCollection, clubAgendaRecord, clubEventRecord } from './space-club-agenda.mjs';
 import { RequestError } from './state.mjs';
 
-export function firstMeetingScope(group) {
-  const { spaceType, skey } = clubSpaceTarget(group);
+export function firstMeetingScope(group, { schedule = false } = {}) {
+  const { spaceType, skey } = clubSpaceTarget(group, { schedule });
   return [agendaCollection, calendarEvent].map(collection =>
     `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`);
 }
@@ -47,8 +47,8 @@ function matches(actual, expected) {
 }
 
 // Every meeting is create-only. Later meetings use their own agenda record.
-export async function createFirstMeeting({ group, actor, approver, origin, session, membership, readAgenda, proposal, append = false }) {
-  const { space } = clubSpaceTarget(group);
+export async function createFirstMeeting({ group, actor, approver, origin, session, membership, readAgenda, proposal, append = false, schedule = false }) {
+  const { space } = clubSpaceTarget(group, { schedule });
   if (!groupDid.test(actor ?? '') || approver !== actor || session.did !== group
     || URL.parse(origin)?.origin !== origin || !origin.startsWith('https://')) {
     throw new RequestError(403, 'Meeting setup requires group steward approval');
@@ -57,7 +57,7 @@ export async function createFirstMeeting({ group, actor, approver, origin, sessi
   const scopes = info.scope?.split(' ') ?? [];
   const member = await membership({ actor, group });
   if (info.sub !== group || info.iss !== origin || URL.parse(info.aud)?.href !== origin + '/'
-    || !firstMeetingScope(group).every(scope => scopes.includes(scope))
+    || !firstMeetingScope(group, { schedule }).every(scope => scopes.includes(scope))
     || member?.did !== actor || !member.roles?.includes('admin')) {
     throw new RequestError(403, 'Meeting setup approval is missing');
   }
