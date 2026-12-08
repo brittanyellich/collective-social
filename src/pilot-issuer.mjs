@@ -1,3 +1,4 @@
+import { clubSectionProgress } from './club-section-progress.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
 import { bookReference } from './bookhive.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
@@ -162,6 +163,8 @@ export async function createPilotIssuer(config) {
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
         fetch: browserFetch,
+        sectionProgress: readClubDiscussion ? context => context.group === config.clubSpace.group
+          ? clubSectionProgress(context, agendaReader) : undefined : undefined,
         agenda: agendaReader ? ({ actor, group, readBook }) => group === config.clubSpace.group
           ? spaceClubAgenda({ actor, readBook, ...agendaReader })(group) : { list: [] } : undefined });
       let club;

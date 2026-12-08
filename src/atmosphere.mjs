@@ -39,6 +39,7 @@ export function atmosphereReader({ actor, query, library }) {
     async reading(group) {
       await requireMember(group);
       const { values, truncated } = await pages('listMembers', { group }, 'members');
+      const members = values.map(({ actor }) => actor?.did).filter(did => groupDid.test(did ?? ''));
       const readers = [];
       let incomplete = truncated;
       for (let index = 0; index < values.length; index += 8) {
@@ -48,14 +49,14 @@ export function atmosphereReader({ actor, query, library }) {
           incomplete ||= result.truncated;
           return result.statuses.filter((record) => record.value.status === reading
             && bookReference(record.uri).repo === account.did)
-            .map((book) => ({ member: account.displayName ?? account.handle ?? account.did, book }));
+            .map((book) => ({ member: account.displayName ?? account.handle ?? account.did, memberDid: account.did, book }));
         }));
         for (const result of batch) {
           if (result.status === 'fulfilled') readers.push(...result.value);
           else incomplete = true;
         }
       }
-      return { reading: readers, incomplete, ...(truncated ? {} : { memberCount: new Set(values.map(row => row.actor?.did).filter(did => groupDid.test(did ?? ''))).size }) };
+      return { reading: readers, members, rosterIncomplete: truncated, incomplete, ...(truncated ? {} : { memberCount: new Set(members).size }) };
     },
     async spaceRecords(group, space, collection) {
       await requireMember(group);
