@@ -1,3 +1,4 @@
+import { meetupCalendar } from './meetup-calendar.mjs';
 import { meetingInput } from './club-meeting.mjs';
 import { z } from 'zod';
 import { member } from './demo.mjs';
@@ -149,6 +150,23 @@ async function handler(request, env) {
     }
   }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
+  const calendarPath = /^\/groups\/([^/]+)\/meetups\/([234567abcdefghijklmnopqrstuvwxyz]{13})\.ics$/.exec(url.pathname);
+  if (browser && request.method === 'GET' && calendarPath) {
+    const group = decodeURIComponent(calendarPath[1]);
+    const eventKey = calendarPath[2];
+    if (!groupDid.test(group)) return text('Meetup unavailable', 404);
+    const response = await browser(request, '/browser/read?' + new URLSearchParams({ view: 'group', group }));
+    if (response.status === 401) return redirect('/');
+    if (!response.ok) return text('Meetup unavailable', response.status === 404 ? 404 : 503);
+    const data = await response.json();
+    const club = data.group?.id === group ? data.group.club : undefined;
+    const entry = club?.meetings?.find(item => item.eventKey === eventKey);
+    if (!entry) return text('Meetup unavailable', 404);
+    return new Response(meetupCalendar({ group, ...entry }), { headers: {
+      ...headers, 'content-type': 'text/calendar; charset=utf-8',
+      'content-disposition': `attachment; filename="collective-${eventKey}.ics"`,
+    } });
+  }
   if (browser && request.method === 'GET' && !boundListRoute) {
     const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+)|(\/club))?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
