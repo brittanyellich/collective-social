@@ -84,13 +84,28 @@ ${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="ro
 <a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
 }
 
-export function groupsView(groups, { setupGroup } = {}) {
+export function groupsView(groups, { setupGroup, directory, join } = {}) {
   const setup = setupGroup ? `<section class="panel"><h2>Set up a book club</h2>
 <p>Choose your Atmosphere Group to set up its private club Space.</p>
 ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : '';
-  return `<h1>Groups</h1>${setup}<h2>My groups</h2><div class="grid">${groups.map((group) =>
+  const notice = join === 'requested' ? '<p role="status">Join request submitted.</p>' :
+    join === 'failed' ? '<p role="alert">The Group Host could not complete the join request.</p>' : '';
+  const discover = directory ? `<section class="group-discovery">
+<div class="group-directory-heading"><h2>Discover clubs</h2><form action="/groups" method="get">
+<label for="group-search">Search groups</label><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}"><button>Search</button></form></div>
+${notice}
+${directory.incomplete ? '<p role="status">Some groups could not be loaded.</p>' : ''}
+${directory.joinNeedsConsent && directory.groups.length ? '<p>Sign out and sign back in to approve joining groups.</p>' : ''}
+${directory.groups.length ? `<div class="grid">${directory.groups.map(group => `<article class="panel discovered-group">
+<div><h3>${h(group.name || group.handle || group.id)}</h3><p>${h(group.handle)}</p></div>
+<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>
+${directory.canJoin ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
+<button aria-label="${group.joinPolicy === 'open' ? 'Join' : 'Request to join'} ${h(group.name || group.handle || group.id)}">${group.joinPolicy === 'open' ? 'Join' : 'Request to join'}</button></form>` : ''}
+</article>`).join('')}</div>` : directory.incomplete ? '' : '<p>No public clubs found.</p>'}</section>` : '';
+  return `<div class="stack groups-index"><div><h1>Groups</h1><p>Book clubs and reading groups on Atmosphere Groups. Your memberships live in your account.</p></div>
+${setup}<section><h2>My groups</h2>${groups.length ? `<div class="stack">${groups.map((group) =>
     `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
-<div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>`;
+<div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>` : '<p>You haven’t joined a group yet.</p>'}</section>${discover}</div>`;
 }
 
 const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can add'

@@ -21,7 +21,8 @@ import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
 import { openIssuerD1 } from './issuer-d1.mjs';
 import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
-import { groupDid, membershipScope } from './group-directory.mjs';
+import { groupDid, groupDirectory, membershipScope } from './group-directory.mjs';
+import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
@@ -129,6 +130,7 @@ export async function createPilotIssuer(config) {
       }
       const id = new URL('/browser/atproto/client.json', issuer).href;
       const readClubSpace = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true;
+      const browserJoin = config.groups?.browserJoin === true;
       const readClubAgenda = config.clubSpace?.rehearsal !== true && config.clubSpace?.readAgenda === true;
       const readClubDiscussion = readClubAgenda && config.clubSpace?.readDiscussion === true;
       const writeClubDiscussion = readClubDiscussion && config.clubSpace?.writeDiscussion === true;
@@ -136,7 +138,7 @@ export async function createPilotIssuer(config) {
         .map(collection => createDiscussionScope(config.clubSpace.group, collection)) : [];
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
         redirect_uris: [new URL('/browser/callback', browserUrl).href],
-        scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda }), ...discussionScopes].join(' '),
+        scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }), ...discussionScopes].join(' '),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -154,6 +156,25 @@ export async function createPilotIssuer(config) {
       const listings = Object.entries(config.groups?.listings ?? {});
       const hosts = [...new Map([...listings.map(([, host]) => host), ...(config.groups?.hosts ?? [])]
         .map(host => [host.audience, host])).values()];
+      const browserDirectory = groupDirectory({
+        listings: new Map(listings), hosts, readPublicMeta: publicGroupMeta({ fetch: browserFetch }),
+        fetch: browserFetch, credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences }),
+      });
+      const joinPermissions = groupPdsScopes(config.audiences).split(' ');
+      const directory = {
+        discover: ({ query }) => browserDirectory.discoverGroups({ query }),
+        ...(browserJoin && {
+          async canJoin(actor) {
+            try {
+              const session = await browserClient.restore(actor);
+              const info = await session.getTokenInfo();
+              return session.did === actor && info.sub === actor
+                && joinPermissions.every(value => info.scope?.split(' ').includes(value));
+            } catch { return false; }
+          },
+          join: (actor, group, policy) => browserDirectory.joinGroup({ actor, subjectType: 'person', scopes: [joinScope] }, group, true, policy),
+        }),
+      };
       const agendaReader = readClubAgenda && clubSpaceReader({
         group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], readAgenda: true, readDiscussion: readClubDiscussion,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
@@ -359,7 +380,7 @@ export async function createPilotIssuer(config) {
       browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
-          scope: browserClientMetadata.scope, read, club }) };
+          scope: browserClientMetadata.scope, read, club, directory }) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       prune: grants.prune, async close() {

@@ -63,11 +63,28 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.deepEqual([did, target, section, input.text, finish], [actor, group, 'opening', 'Fixture note', false]);
     replies += 1;
   };
+  let joiningAllowed = false;
+  const joined = [];
+  const directoryAdapter = {
+    discover: async ({ query }) => {
+      assert.equal(query, 'science');
+      return { groups: [{ id: group, name: 'My group', joinPolicy: 'open' },
+        { id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }] };
+    },
+    canJoin: async did => did === actor && joiningAllowed,
+    join: async (did, target, policy) => {
+      assert.equal(did, actor);
+      assert.equal(target, 'did:plc:public');
+      assert.equal(policy, 'approval');
+      joined.push(target);
+      return { status: joined.length === 1 ? 'pending' : 'admitted' };
+    },
+  };
   function open() {
     const storage = openIssuerStorage(join(directory, 'state.sqlite'));
     const store = kind => oauthStore({ storage, secret, clientId, kind });
     return { storage, handle: browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
-      resolveAccountId: async () => actor, club, read: async (_saved, view) => view === 'groups' ? { groups: [{ id: group, name: 'Book club' }] } : { group: { id: group } },
+      resolveAccountId: async () => actor, club, directory: directoryAdapter, read: async (_saved, view) => view === 'groups' ? { groups: [{ id: group, name: 'Book club' }] } : { group: { id: group } },
       clientFor: ({ attempt }) => ({
         authorize: async () => new URL('https://pds.test/authorize'),
         callback: async () => ({ state: attempt, session: pds }),
@@ -92,9 +109,22 @@ test('browser session survives restart, checks upstream access, and clears at lo
   try {
     const session = () => second.handle(new Request(origin + '/browser/session', { headers: { cookie: browserCookie } }));
     assert.deepEqual(await (await session()).json(), { id: actor });
-    const groups = await second.handle(new Request(origin + '/browser/read?view=groups',
+    const groups = await second.handle(new Request(origin + '/browser/read?view=groups&q=science',
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual((await groups.json()).setupGroup, { id: group, name: 'Book club' });
+    const groupsData = await groups.json();
+    assert.deepEqual(groupsData.setupGroup, { id: group, name: 'Book club' });
+    assert.deepEqual(groupsData.directory.groups, [{ id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }]);
+    assert.equal(groupsData.directory.joinNeedsConsent, true);
+    const join = (headers) => second.handle(new Request(origin + '/browser/group-join', {
+      method: 'POST', headers, body: new URLSearchParams({ group: 'did:plc:public', policy: 'approval' }),
+    }));
+    assert.equal((await join({ origin })).status, 401);
+    assert.equal((await join({ origin, cookie: browserCookie })).status, 403);
+    joiningAllowed = true;
+    assert.equal((await join({ origin: 'https://other.test', cookie: browserCookie })).status, 403);
+    assert.equal(joined.length, 0);
+    assert.equal((await join({ origin, cookie: browserCookie })).headers.get('location'), '/groups?join=requested');
+    assert.equal((await join({ origin, cookie: browserCookie })).headers.get('location'), '/groups/did%3Aplc%3Apublic');
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
     assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });

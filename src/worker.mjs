@@ -104,6 +104,10 @@ async function handler(request, env) {
     const account = await form(request, z.object({ account: z.string().trim().min(1).max(512) }));
     return browser(request, url.pathname, new URLSearchParams(account).toString());
   }
+  if (browser && request.method === 'POST' && url.pathname === '/browser/group-join') {
+    const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid), policy: z.enum(['open', 'approval']) }));
+    return browser(request, url.pathname, new URLSearchParams(input).toString());
+  }
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
   }
@@ -154,7 +158,7 @@ async function handler(request, env) {
     const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : groupPath[4] ? 'group' : 'group-hub') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
-    const params = new URLSearchParams({ view, ...(group && { group }), ...(section && { section }) });
+    const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100) }), ...(group && { group }), ...(section && { section }) });
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
@@ -170,7 +174,7 @@ async function handler(request, env) {
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
     const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
-    if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup }) + signOut, data.viewer, '/groups');
+    if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') }) + signOut, data.viewer, '/groups');
     if (view === 'profile') {
       const page = html('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
         incomplete: data.incomplete, shelf: url.searchParams.get('shelf') }) + signOut, data.viewer, '/profile');

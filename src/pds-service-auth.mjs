@@ -39,8 +39,8 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
 // Use a dedicated AT Protocol OAuth client for MCP PDS grants. The SDK owns
 // DID resolution, DPoP, expiry and refresh. Only the resulting short-lived,
 // method-specific service JWT goes to Group Host.
-export function browserPdsScopes(audiences, { readClubSpace = false } = {}) {
-  const scope = groupPdsScopes(audiences, { joinAccess: false, memberships: true });
+export function browserPdsScopes(audiences, { readClubSpace = false, joinAccess = false } = {}) {
+  const scope = groupPdsScopes(audiences, { joinAccess, memberships: true });
   return [scope, ...[...new Set(audiences)].flatMap(audience => [
     permission(audience, members), ...(readClubSpace ? [permission(audience, spaceRecords)] : []),
   ])].join(' ');
