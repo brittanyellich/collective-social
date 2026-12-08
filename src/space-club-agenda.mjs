@@ -27,33 +27,51 @@ export const clubEventRecord = z.object({
   startsAt: z.iso.datetime({ offset: true }),
 });
 
-export function spaceClubAgenda({ actor, membership, records, readBook }) {
+export function spaceClubAgenda({ actor, membership, records, readBook, now = Date.now }) {
   return async group => {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
     const { space } = clubSpaceTarget(group);
-    async function own(collection, key) {
-      const uri = `${space}/${group}/${collection}/${key}`;
-      return (await records({ actor, group, space, collection, uri }))
-        .find(row => row.repo === group && row.uri === uri)?.value;
+    async function own(collection) {
+      const prefix = `${space}/${group}/${collection}/`;
+      const rows = await records({ actor, group, space, collection });
+      return new Map(rows.filter(row => row.repo === group && row.uri?.startsWith(prefix))
+        .map(row => [row.uri.slice(prefix.length), row.value]));
     }
-    const value = await own(agendaCollection, 'self');
-    if (!value) return { list: [] };
-    const plan = clubAgendaRecord.safeParse(value);
-    if (!plan.success) throw new RequestError(502, 'Club agenda is invalid');
-    const { book: reference, meetingKey, section: chosen } = plan.data;
+    const plans = await own(agendaCollection);
+    if (!plans.has('self')) return { list: [] };
+    const first = clubAgendaRecord.safeParse(plans.get('self'));
+    if (!first.success) throw new RequestError(502, 'Club agenda is invalid');
+    const reference = first.data.book;
     try { bookReference(reference.uri); } catch { throw new RequestError(502, 'Club book reference is invalid'); }
-    const [book, calendar] = await Promise.all([readBook(reference), own(calendarEvent, meetingKey)]);
+    const [book, events] = await Promise.all([readBook(reference), own(calendarEvent)]);
     if (book?.uri !== reference.uri || book.cid !== reference.cid || book.value?.$type !== bookType
       || typeof book.value.title !== 'string' || typeof book.value.authors !== 'string') {
       throw new RequestError(502, 'Assigned BookHive edition is unavailable');
     }
-    const meeting = clubEventRecord.safeParse(calendar);
-    if (!meeting.success) throw new RequestError(502, 'Club meeting is unavailable');
+    const meetings = [];
+    for (const [key, value] of plans) {
+      const parsed = clubAgendaRecord.safeParse(value);
+      if (!parsed.success) continue;
+      const plan = parsed.data;
+      if ((key !== 'self' && key !== plan.meetingKey)
+        || plan.book.uri !== reference.uri || plan.book.cid !== reference.cid) continue;
+      const event = clubEventRecord.safeParse(events.get(plan.meetingKey));
+      if (!event.success) {
+        if (key === 'self') throw new RequestError(502, 'Club meeting is unavailable');
+        continue;
+      }
+      const { startPage, endPage, name } = plan.section;
+      meetings.push({ eventKey: plan.meetingKey, meeting: event.data,
+        section: { ...plan.section, range: startPage === undefined ? name : `Pages ${startPage}–${endPage}` } });
+    }
+    meetings.sort((a, b) => Date.parse(a.meeting.startsAt) - Date.parse(b.meeting.startsAt)
+      || a.eventKey.localeCompare(b.eventKey));
+    const active = meetings.find(entry => Date.parse(entry.meeting.startsAt) >= now()) ?? meetings.at(-1);
     return {
       list: [{ ...book, id: reference.uri }],
-      club: { book: reference.uri, bookUri: reference.uri, current: chosen.id, eventKey: meetingKey, meeting: meeting.data,
-        sections: [{ ...chosen, range: chosen.startPage === undefined ? chosen.name : `Pages ${chosen.startPage}–${chosen.endPage}` }] },
+      club: { book: reference.uri, bookUri: reference.uri, current: active.section.id, eventKey: active.eventKey,
+        meeting: active.meeting, meetings, sections: [...new Map(meetings.map(entry => [entry.section.id, entry.section])).values()] },
     };
   };
 }

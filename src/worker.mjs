@@ -6,7 +6,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -150,12 +150,12 @@ async function handler(request, env) {
   }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
   if (browser && request.method === 'GET' && !boundListRoute) {
-    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+))?$/.exec(url.pathname);
+    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+)|(\/club))?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
     if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves', '/profile': 'profile' };
-    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : 'group') :
+    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : groupPath[4] ? 'group' : 'group-hub') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
     const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100) }), ...(group && { group }), ...(section && { section }) });
@@ -195,20 +195,23 @@ ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" actio
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
+    if (view === 'group-hub') return html(data.group.name,
+      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries }) + signOut,
+      data.viewer, '/groups');
     const meetingStatus = url.searchParams.get('meeting');
-    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">First meetup saved.</p>'
+    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
       : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
-    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>Schedule the first meetup</summary>
+    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>${data.group.club ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
-<label>BookHive book AT URI <input name="book" required maxlength="768"></label>
+<label>BookHive book AT URI <input name="book" required maxlength="768" value="${h(data.group.club?.bookUri ?? '')}"></label>
 <label>Meeting name <input name="name" required maxlength="100"></label>
 <label>Time with UTC offset <input name="startsAt" required placeholder="2026-12-18T09:00:00-08:00"></label>
 <label>Reading section <input name="sectionName" required maxlength="100"></label>
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>
-<button>Approve first meetup</button></form></details>` : '';
-    return html(data.group.name, note + setup + lists + meetingNotice + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
+<button>Approve meetup</button></form></details>` : '';
+    return html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
   let service;
