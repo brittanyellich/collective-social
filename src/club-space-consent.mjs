@@ -3,11 +3,11 @@ import { clubSpaceTarget, provisionClubSpace } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
-export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false,
+export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFor, canProvision, rehearsal = false, schedule = false,
   callbackPath = '/browser/club-space/callback',
-  scope = 'atproto ' + clubSpaceTarget(group, { rehearsal }).scope,
+  scope = 'atproto ' + clubSpaceTarget(group, { rehearsal, schedule }).scope,
   retainSession = false,
-  afterApproval = ({ session }) => provisionClubSpace({ group, session, rehearsal }),
+  afterApproval = ({ session }) => provisionClubSpace({ group, session, rehearsal, schedule }),
 }) {
   const redirectUri = new URL(callbackPath, origin).href;
   const validState = /^[a-zA-Z0-9_-]{22,128}$/;

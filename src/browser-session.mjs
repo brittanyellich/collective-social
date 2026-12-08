@@ -29,7 +29,7 @@ function redirect(location, ...cookies) {
 export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
-  const setupKey = () => JSON.stringify([club.group, club.steward, !!club.rehearsal]);
+  const setupKey = () => JSON.stringify([club.group, club.steward, ...(club.schedule ? ['schedule'] : [!!club.rehearsal])]);
   const denied = () => new Response(null, { status: 401, headers: defaults });
 
   async function current(request) {
@@ -238,7 +238,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'group' && canSetUpSpace && club.meeting) result.canScheduleFirstMeeting = true;
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
-        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.schedule && { scheduleSpace: true }), ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && !club.schedule && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: [403, 404].includes(error.status) ? error.status : 502, headers: defaults });
       }

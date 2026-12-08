@@ -66,3 +66,34 @@ test('only the initiating browser can consume the steward approval', async () =>
   assert.equal(attempts.size, 0);
   assert.equal(signedOut, true);
 });
+
+test('schedule setup grants admins only calendar and agenda creates in the new private Space', async () => {
+  const target = clubSpaceTarget(group, { schedule: true });
+  let stored;
+  const session = { did: group, getTokenInfo: async () => ({ sub: group, scope: target.scope }),
+    async fetchHandler(path, request) {
+      if (request.method === 'GET') {
+        assert.equal(new URL(path, 'https://host.test').searchParams.get('space'), target.space);
+        return stored ? Response.json(stored) : Response.json({ error: 'SpaceNotFound' }, { status: 400 });
+      }
+      assert.equal(path, '/xrpc/com.atproto.space.createSpace');
+      const { policy, skey } = JSON.parse(request.body);
+      assert.equal(skey, 'book-club-schedule');
+      assert.deepEqual(policy, {
+        $type: 'org.atgrp.policy', publicRead: false, unlisted: true,
+        grants: [
+          { role: 'admin', read: true, permissions: [
+            'space:app.collectivesocial.group.space?authority=did%3Aplc%3Atestclub&skey=book-club-schedule&collection=app.collectivesocial.group.agenda&action=create',
+            'space:app.collectivesocial.group.space?authority=did%3Aplc%3Atestclub&skey=book-club-schedule&collection=community.lexicon.calendar.event&action=create',
+          ] },
+          { role: 'member', read: true },
+        ],
+      });
+      stored = { space: target.space, policy };
+      return Response.json({ space: target.space });
+    } };
+  await assert.rejects(provisionClubSpace({ group, session, rehearsal: true }), { status: 403 });
+  assert.deepEqual(await provisionClubSpace({ group, session, schedule: true }), { space: target.space, status: 'ready' });
+  stored.policy.grants[0].permissions.pop();
+  await assert.rejects(provisionClubSpace({ group, session, schedule: true }), { status: 409 });
+});
