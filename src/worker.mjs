@@ -115,8 +115,9 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit|meeting)\/)?begin$/.test(url.pathname)) {
     if (url.pathname === '/browser/club-space/meeting/begin') {
       const data = await form(request, z.object({
-        group: z.string().max(512).regex(groupDid), book: z.string().max(768), name: z.string().max(100),
-        startsAt: z.string().max(40), sectionName: z.string().max(100),
+        group: z.string().max(512).regex(groupDid), book: z.string().max(768).optional(), name: z.string().max(100).optional(),
+        action: z.literal('plan').optional(), sections: z.string().max(3700).optional(),
+        startsAt: z.string().max(40).optional(), sectionName: z.string().max(100).optional(), section: z.string().max(128).optional(),
         startPage: z.string().max(6).optional(), endPage: z.string().max(6).optional(),
       }));
       return browser(request, url.pathname, new URLSearchParams(data).toString());
@@ -218,19 +219,31 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
       note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries }) + signOut,
       data.viewer, '/groups');
     const meetingStatus = url.searchParams.get('meeting');
-    const meetingNotice = meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
+    const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'
+      : meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
       : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
-    const firstMeeting = data.canScheduleFirstMeeting ? `<details class="panel"><summary>${data.group.club ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
+    const readingPlan = data.group.readingPlan;
+    const planForm = data.canSetReadingPlan ? `<section class="panel"><h2>Choose the club book</h2>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
-<label>BookHive book AT URI <input name="book" required maxlength="768" value="${h(data.group.club?.bookUri ?? '')}"></label>
+<input type="hidden" name="action" value="plan">
+<label>BookHive book AT URI <input name="book" required maxlength="768"></label>
+<label>Reading sections <textarea name="sections" required maxlength="3700" rows="5" aria-describedby="section-format"></textarea></label>
+<p id="section-format">Enter one section per line. To include pages, use “Chapter 1 | 1-20”.</p>
+<button>Approve reading plan</button></form></section>` : '';
+    const firstMeeting = data.canScheduleFirstMeeting && (!data.scheduleSpace || data.group.club) ? `<details class="panel"><summary>${data.group.club?.meeting ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
+<form method="post" action="/browser/club-space/meeting/begin">
+<input type="hidden" name="group" value="${h(data.group.id)}">
+${data.group.club ? '' : '<label>BookHive book AT URI <input name="book" required maxlength="768"></label>'}
 <label>Meeting name <input name="name" required maxlength="100"></label>
 <label>Time with UTC offset <input name="startsAt" required placeholder="2026-12-18T09:00:00-08:00"></label>
-<label>Reading section <input name="sectionName" required maxlength="100"></label>
+${readingPlan ? `<label>Reading section <select name="section" required>
+${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(section.name)}</option>`).join('')}</select></label>`
+  : `<label>Reading section <input name="sectionName" required maxlength="100"></label>
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
-<label>Last page <input name="endPage" type="number" min="1" max="100000"></label>
+<label>Last page <input name="endPage" type="number" min="1" max="100000"></label>`}
 <button>Approve meetup</button></form></details>` : '';
-    return html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
+    return html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + planForm + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
   }
 
   let service;

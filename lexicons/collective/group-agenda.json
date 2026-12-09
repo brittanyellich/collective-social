@@ -7,11 +7,12 @@
       "key": "any",
       "record": {
         "type": "object",
-        "required": ["book", "meetingKey", "section"],
+        "required": ["book"],
         "properties": {
           "book": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
           "meetingKey": { "type": "string", "format": "tid", "description": "Calendar event record key in this group's repo in the same Space." },
-          "section": { "type": "ref", "ref": "#section" }
+          "section": { "type": "ref", "ref": "#section" },
+          "sections": { "type": "array", "maxLength": 30, "items": { "type": "ref", "ref": "#section" } }
         }
       }
     },

@@ -14,9 +14,17 @@ const section = z.object({
   endPage: page.optional(),
 }).refine(({ startPage, endPage }) => startPage === undefined ? endPage === undefined
   : endPage !== undefined && endPage >= startPage);
+const bookReferenceSchema = z.object({ uri: z.string().max(768), cid: z.string().regex(/^b[a-z2-7]+$/) });
+export const readingPlanKey = 'reading-plan';
+export const readingPlanRecord = z.object({
+  $type: z.literal(agendaCollection),
+  book: bookReferenceSchema,
+  sections: z.array(section).min(1).max(30),
+}).refine(plan => new Set(plan.sections.map(item => item.id)).size === plan.sections.length);
+
 export const clubAgendaRecord = z.object({
   $type: z.literal(agendaCollection),
-  book: z.object({ uri: z.string().max(768), cid: z.string().regex(/^b[a-z2-7]+$/) }),
+  book: bookReferenceSchema,
   meetingKey: z.string().regex(/^[234567abcdefghijklmnopqrstuvwxyz]{13}$/),
   section,
 });
@@ -39,10 +47,13 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
         .map(row => [row.uri.slice(prefix.length), row.value]));
     }
     const plans = await own(agendaCollection);
-    if (!plans.has('self')) return { list: [] };
-    const first = clubAgendaRecord.safeParse(plans.get('self'));
-    if (!first.success) throw new RequestError(502, 'Club agenda is invalid');
-    const reference = first.data.book;
+    const parsedPlan = plans.has(readingPlanKey) ? readingPlanRecord.safeParse(plans.get(readingPlanKey)) : undefined;
+    if (parsedPlan && !parsedPlan.success) throw new RequestError(502, 'Club reading plan is invalid');
+    const plan = parsedPlan?.data;
+    const first = plans.has('self') ? clubAgendaRecord.safeParse(plans.get('self')) : undefined;
+    if (first && !first.success) throw new RequestError(502, 'Club agenda is invalid');
+    if (!plan && !first) return { list: [] };
+    const reference = plan?.book ?? first.data.book;
     try { bookReference(reference.uri); } catch { throw new RequestError(502, 'Club book reference is invalid'); }
     const [book, events] = await Promise.all([readBook(reference), own(calendarEvent)]);
     if (book?.uri !== reference.uri || book.cid !== reference.cid || book.value?.$type !== bookType
@@ -68,10 +79,13 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
     meetings.sort((a, b) => Date.parse(a.meeting.startsAt) - Date.parse(b.meeting.startsAt)
       || a.eventKey.localeCompare(b.eventKey));
     const active = meetings.find(entry => Date.parse(entry.meeting.startsAt) >= now()) ?? meetings.at(-1);
+    const plannedSections = plan?.sections.map(item => ({ ...item,
+      range: item.startPage === undefined ? '' : `Pages ${item.startPage}–${item.endPage}` }));
     return {
+      ...(plan && { readingPlan: plan }),
       list: [{ ...book, id: reference.uri }],
-      club: { book: reference.uri, bookUri: reference.uri, current: active.section.id, eventKey: active.eventKey,
-        meeting: active.meeting, meetings, sections: [...new Map(meetings.map(entry => [entry.section.id, entry.section])).values()] },
+      club: { book: reference.uri, bookUri: reference.uri, current: active?.section.id, eventKey: active?.eventKey,
+        meeting: active?.meeting, meetings, sections: plannedSections ?? [...new Map(meetings.map(entry => [entry.section.id, entry.section])).values()] },
     };
   };
 }

@@ -1,4 +1,5 @@
 import { clubSectionProgress } from './club-section-progress.mjs';
+import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
 import { bookReference } from './bookhive.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
@@ -256,25 +257,38 @@ export async function createPilotIssuer(config) {
               resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }) });
             return library.book(uri);
           };
-          const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath, scope,
+          const readAgenda = actor => spaceClubAgenda({ actor, ...agendaReader, schedule, readBook: ({ uri }) => readBook(uri) });
+          const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
+            scope: intent => intent.plan ? ['atproto', firstMeetingScope(group, { schedule })[0]].join(' ') : scope,
             attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
-            afterApproval: ({ intent: { proposal, append }, ...approval }) => createFirstMeeting({
-              ...approval, group, origin: hostOrigin, membership: agendaReader.membership, proposal, append, schedule,
-              readAgenda: spaceClubAgenda({ actor: approval.actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) }),
-            }),
+            afterApproval: ({ intent, ...approval }) => {
+              const services = { ...approval, group, membership: agendaReader.membership, readAgenda: readAgenda(approval.actor) };
+              return intent.plan ? createReadingPlan({ ...services, plan: intent.plan })
+                : createFirstMeeting({ ...services, origin: hostOrigin, ...intent, schedule });
+            },
           });
           club.meeting = { metadata, complete: consent.complete, async begin(actor, target, fields) {
             if (actor !== steward || target !== group) throw new RequestError(403, 'Meeting setup requires the approved steward');
+            const current = await readAgenda(actor)(group);
+            if (fields.action === 'plan') {
+              if (!schedule || current.club) throw new RequestError(409, 'The club already has a book');
+              return consent.begin(actor, target, { plan: await proposeReadingPlan(fields, readBook) });
+            }
+            if (schedule && !current.club) throw new RequestError(409, 'Choose the club book before scheduling');
+            const section = current.readingPlan?.sections.find(item => item.id === fields.section);
+            if (current.readingPlan && !section) throw new RequestError(400, 'Choose a section from the reading plan');
             const { startPage, endPage, ...input } = fields;
             const proposal = await firstMeetingProposal({ readBook, input: { ...input,
-              startPage: startPage ? Number(startPage) : undefined, endPage: endPage ? Number(endPage) : undefined },
+              book: current.club?.bookUri ?? input.book, sectionName: section?.name ?? input.sectionName,
+              startPage: section ? section.startPage : startPage ? Number(startPage) : undefined,
+              endPage: section ? section.endPage : endPage ? Number(endPage) : undefined },
             });
-            const current = await spaceClubAgenda({ actor, ...agendaReader, readBook: ({ uri }) => readBook(uri) })(group);
+            if (section) proposal.agenda.section = section;
             if (current.club && (current.club.bookUri !== proposal.agenda.book.uri
               || current.list[0].cid !== proposal.agenda.book.cid)) {
               throw new RequestError(409, 'Meeting must use the current club edition');
             }
-            return consent.begin(actor, target, { proposal, append: !!current.club });
+            return consent.begin(actor, target, { proposal, append: !!current.club?.meeting });
           } };
         }
         if (readClubDiscussion) {
