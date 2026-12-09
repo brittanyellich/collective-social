@@ -238,6 +238,17 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'group' && canSetUpSpace && club.meeting) {
           result.canScheduleFirstMeeting = true;
           result.canSetReadingPlan = club.schedule && !result.group?.club;
+          if (result.canSetReadingPlan) {
+            try {
+              const { shelves } = await read(saved, 'shelves');
+              const books = [...shelves.statuses, ...shelves.shelves.flatMap(shelf => shelf.books)];
+              result.bookChoices = [...new Map(books.map(book => [book.uri, {
+                uri: book.uri, title: book.value.title, authors: book.value.authors,
+              }])).values()].slice(0, 250);
+            } catch {
+              // The organizer can still paste a BookHive record link.
+            }
+          }
         }
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;

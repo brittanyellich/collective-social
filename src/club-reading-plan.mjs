@@ -4,7 +4,7 @@ import { agendaCollection, readingPlanKey, readingPlanRecord } from './space-clu
 import { firstMeetingScope } from './space-club-schedule.mjs';
 import { RequestError } from './state.mjs';
 
-export async function proposeReadingPlan({ book, sections }, readBook) {
+export async function proposeReadingPlan({ book, sections, sectionRows }, readBook) {
   bookReference(book);
   const edition = await readBook(book);
   if (edition?.uri !== book || edition.value?.$type !== bookType) {
@@ -13,7 +13,12 @@ export async function proposeReadingPlan({ book, sections }, readBook) {
   return readingPlanRecord.parse({
     $type: agendaCollection,
     book: { uri: book, cid: edition.cid },
-    sections: sections.trim().split(/\r?\n/).filter(line => line.trim()).map((line, index) => {
+    sections: sectionRows ? sectionRows.filter(row => row.name.trim() || row.startPage || row.endPage)
+      .map(({ name, startPage, endPage }, index) => ({
+        id: `section-${index + 1}`, name,
+        startPage: startPage ? Number(startPage) : undefined,
+        endPage: endPage ? Number(endPage) : undefined,
+      })) : sections.trim().split(/\r?\n/).filter(line => line.trim()).map((line, index) => {
       const [name, pages, extra] = line.split('|');
       const range = pages?.trim().match(/^(\d+)\s*-\s*(\d+)$/);
       if (extra !== undefined || (pages !== undefined && !range)) {
