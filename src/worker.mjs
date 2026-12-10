@@ -25,7 +25,7 @@ const redirect = (location, cookie) => new Response(null, {
 });
 const cookie = (value, lifetime) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${lifetime}`;
 
-async function form(request, schema) {
+async function form(request, schema, decode = fields => Object.fromEntries(fields)) {
   const type = request.headers.get('content-type');
   if (!type?.startsWith('application/x-www-form-urlencoded')) throw new RequestError(415, 'Expected a form');
   const reader = request.body.getReader();
@@ -42,7 +42,7 @@ async function form(request, schema) {
     }
     payload += decoder.decode(value, { stream: true });
   }
-  const result = schema.strict().safeParse(Object.fromEntries(new URLSearchParams(payload + decoder.decode())));
+  const result = schema.strict().safeParse(decode(new URLSearchParams(payload + decoder.decode())));
   if (!result.success) throw new RequestError(400, 'Check the form and try again');
   return result.data;
 }
@@ -98,7 +98,7 @@ async function handler(request, env) {
     return redirect('/', cookie(reader, 86_400));
   }
   if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
-  if (request.method === 'GET' && url.pathname === '/style.css') return env.ASSETS.fetch(request);
+  if (request.method === 'GET' && ['/style.css', '/club-setup.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
 
   const browser = !demo && !isMcp && browserGateway(env, url);
   if (browser && request.method === 'POST' && url.pathname === '/browser/login') {
@@ -117,10 +117,26 @@ async function handler(request, env) {
       const data = await form(request, z.object({
         group: z.string().max(512).regex(groupDid), book: z.string().max(768).optional(), name: z.string().max(100).optional(),
         action: z.literal('plan').optional(), sections: z.string().max(3700).optional(),
+        customBook: z.string().max(768).optional(), localStart: z.string().max(16).optional(), timeZone: z.string().max(80).optional(),
+        sectionRows: z.array(z.object({ name: z.string().max(100), startPage: z.string().max(6),
+          endPage: z.string().max(6) })).max(30).optional(),
         startsAt: z.string().max(40).optional(), sectionName: z.string().max(100).optional(), section: z.string().max(128).optional(),
         startPage: z.string().max(6).optional(), endPage: z.string().max(6).optional(),
-      }));
-      return browser(request, url.pathname, new URLSearchParams(data).toString());
+      }), fields => {
+        const names = fields.getAll('sectionTitle');
+        const starts = fields.getAll('sectionFirst');
+        const ends = fields.getAll('sectionLast');
+        if (names.length > 30 || starts.length !== names.length || ends.length !== names.length) {
+          throw new RequestError(400, 'Check the reading sections and try again');
+        }
+        for (const key of ['sectionTitle', 'sectionFirst', 'sectionLast']) fields.delete(key);
+        return { ...Object.fromEntries(fields), ...(names.length && { sectionRows: names.map((name, index) =>
+          ({ name, startPage: starts[index], endPage: ends[index] })) }) };
+      });
+      const { sectionRows, customBook, ...input } = data;
+      if (customBook?.trim()) input.book = customBook.trim();
+      if (sectionRows) input.sectionRows = JSON.stringify(sectionRows);
+      return browser(request, url.pathname, new URLSearchParams(input).toString());
     }
     const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid),
       action: z.enum(['rename', 'add']).optional(), name: z.string().max(100).optional(), uri: z.string().max(768).optional(),
@@ -223,27 +239,45 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
       : meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
       : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
     const readingPlan = data.group.readingPlan;
+    const sectionRow = `<fieldset class="club-section-fields"><legend>Reading section</legend>
+<label>Section name <input name="sectionTitle" maxlength="100"></label>
+<label>First page <input name="sectionFirst" type="number" min="1" max="100000"></label>
+<label>Last page <input name="sectionLast" type="number" min="1" max="100000"></label></fieldset>`;
     const planForm = data.canSetReadingPlan ? `<section class="panel"><h2>Choose the club book</h2>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
 <input type="hidden" name="action" value="plan">
-<label>BookHive book AT URI <input name="book" required maxlength="768"></label>
-<label>Reading sections <textarea name="sections" required maxlength="3700" rows="5" aria-describedby="section-format"></textarea></label>
-<p id="section-format">Enter one section per line. To include pages, use “Chapter 1 | 1-20”.</p>
+${data.bookChoices?.length ? `<label>Book from your BookHive shelves <select name="book">
+<option value="">Choose a book</option>${data.bookChoices.map(book => `<option value="${h(book.uri)}">${h(book.title)} · ${h(book.authors)}</option>`).join('')}</select></label>
+<label>Or paste a BookHive AT URI <input name="customBook" maxlength="768"></label>`
+  : '<label>BookHive book AT URI <input name="book" required maxlength="768"></label>'}
+<p>Enter the sections in reading order. Page ranges are optional.</p>
+<div data-section-rows>${sectionRow.repeat(3)}</div>
+<template data-section-template>${sectionRow}</template>
+<button type="button" data-add-section hidden>Add a section</button>
 <button>Approve reading plan</button></form></section>` : '';
     const firstMeeting = data.canScheduleFirstMeeting && (!data.scheduleSpace || data.group.club) ? `<details class="panel"><summary>${data.group.club?.meeting ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
 ${data.group.club ? '' : '<label>BookHive book AT URI <input name="book" required maxlength="768"></label>'}
 <label>Meeting name <input name="name" required maxlength="100"></label>
-<label>Time with UTC offset <input name="startsAt" required placeholder="2026-12-18T09:00:00-08:00"></label>
+<label>Meetup date and time <input name="localStart" type="datetime-local" required></label>
+<label>Time zone <input name="timeZone" list="club-time-zones" required maxlength="80" placeholder="America/Los_Angeles"></label>
+<datalist id="club-time-zones">${['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York',
+  'America/Toronto', 'Europe/London', 'Europe/Paris', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney', 'UTC']
+  .map(zone => `<option value="${zone}"></option>`).join('')}</datalist>
 ${readingPlan ? `<label>Reading section <select name="section" required>
 ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(section.name)}</option>`).join('')}</select></label>`
   : `<label>Reading section <input name="sectionName" required maxlength="100"></label>
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>`}
 <button>Approve meetup</button></form></details>` : '';
-    return html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + planForm + firstMeeting + groupView(data.group, undefined, { readOnly: true }) + signOut, data.viewer, '/groups');
+    const page = html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + planForm + firstMeeting + groupView(data.group, undefined, { readOnly: true })
+      + (planForm || firstMeeting ? '<script src="/club-setup.js" defer></script>' : '') + signOut, data.viewer, '/groups');
+    if (planForm || firstMeeting) {
+      page.headers.set('content-security-policy', headers['content-security-policy'] + "; script-src 'self'");
+    }
+    return page;
   }
 
   let service;

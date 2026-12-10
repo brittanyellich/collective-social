@@ -1,4 +1,5 @@
 import { clubSectionProgress } from './club-section-progress.mjs';
+import { meetingStart } from './club-setup-fields.mjs';
 import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
 import { bookReference } from './bookhive.mjs';
@@ -272,13 +273,14 @@ export async function createPilotIssuer(config) {
             const current = await readAgenda(actor)(group);
             if (fields.action === 'plan') {
               if (!schedule || current.club) throw new RequestError(409, 'The club already has a book');
-              return consent.begin(actor, target, { plan: await proposeReadingPlan(fields, readBook) });
+              return consent.begin(actor, target, { plan: await proposeReadingPlan({ ...fields, sectionRows: fields.sectionRows ? JSON.parse(fields.sectionRows) : undefined }, readBook) });
             }
             if (schedule && !current.club) throw new RequestError(409, 'Choose the club book before scheduling');
             const section = current.readingPlan?.sections.find(item => item.id === fields.section);
             if (current.readingPlan && !section) throw new RequestError(400, 'Choose a section from the reading plan');
             const { startPage, endPage, ...input } = fields;
             const proposal = await firstMeetingProposal({ readBook, input: { ...input,
+              startsAt: input.localStart ? meetingStart(input.localStart, input.timeZone) : input.startsAt,
               book: current.club?.bookUri ?? input.book, sectionName: section?.name ?? input.sectionName,
               startPage: section ? section.startPage : startPage ? Number(startPage) : undefined,
               endPage: section ? section.endPage : endPage ? Number(endPage) : undefined },
