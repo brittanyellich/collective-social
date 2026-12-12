@@ -7,12 +7,13 @@ import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
 import { mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
+import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
 if (!configPath && !configJSON) throw new Error('Set the private issuer configuration');
 const config = JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
-const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -36,7 +37,7 @@ const loopbackCallbacks = config.clients.flatMap(client => client.redirect_uris 
   .map(uri => new URL(uri))
   .filter(uri => uri.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(uri.hostname))
   .map(uri => uri.origin);
-const formActions = ["'self'", 'https:', ...new Set(loopbackCallbacks)].join(' ');
+const formActions = ["'self'", 'https:', ...new Set(loopbackCallbacks), ...registrationFormActions(!!registration)].join(' ');
 
 function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
   res.writeHead(status, { 'content-type': contentType, 'cache-control': 'no-store',
@@ -44,6 +45,10 @@ function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
     // Keep the Origin on issuer form posts without sending a referrer to the PDS.
     'referrer-policy': contentType.startsWith('text/html') ? 'same-origin' : 'no-referrer' });
   res.end(body);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 }
 
 async function forward(res, response) {
@@ -106,7 +111,11 @@ async function interaction(req, res, url) {
       if (wantsMemberships) actions.push('list my memberships');
       if (wantsRehearsal) actions.push('read and add a private rehearsal list item');
       const action = 'Allow Collective to ' + actions.join(', ');
+      const client = await provider.Client.find(String(details.params.client_id));
+      const returnHost = URL.parse(String(details.params.redirect_uri ?? ''))?.host ?? 'unknown';
       return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
+        + '<p>App: <strong>' + escapeHtml(client?.clientName ?? 'Unnamed MCP client') + '</strong>. After you approve, you return to <strong>'
+        + escapeHtml(returnHost) + '</strong>. Only continue if you started this connection.</p>'
         + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
@@ -179,6 +188,13 @@ const server = createServer(async (req, res) => {
       return forward(res, await bridge.callback(new Request(url, { method: req.method, headers: req.headers })));
     }
     if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
+    if (url.pathname === '/.well-known/oauth-authorization-server' && req.method === 'GET') {
+      req.url = '/.well-known/openid-configuration';
+    }
+    if (registration && url.pathname === '/reg' && req.method === 'POST') {
+      const rejected = await screenRegistration(req, registration);
+      if (rejected) return send(res, 400, JSON.stringify(rejected), 'application/json');
+    }
     return oidc(req, res);
   } catch {
     if (res.headersSent) return res.end();

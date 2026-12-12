@@ -442,3 +442,24 @@ admission policy and sends the request as the signed-in person. A pending
 request shows a confirmation, and successful admission opens the group
 after the host confirms membership. Persistent request status and
 cancellation need separate Group Host integration.
+
+### Dynamic client registration
+
+Set `"registration": { "enabled": true }` in the issuer JSON to let MCP clients
+such as Claude.ai, Claude Code and Codex register themselves (RFC 7591) at
+`/reg`. The issuer also serves its metadata at
+`/.well-known/oauth-authorization-server` (RFC 8414) as well as
+`/.well-known/openid-configuration`.
+
+Registration is open, so the issuer accepts only public clients
+(`token_endpoint_auth_method: none`, PKCE S256 required) using the
+`authorization_code` and optional `refresh_token` grants. Redirect URIs must be
+HTTPS on an approved host (default `claude.ai`, `claude.com`, `chatgpt.com`;
+override with `registration.httpsHosts`) or a loopback address on any port.
+Other metadata such as logos, JWKS and scopes is dropped. No registration
+access token is issued, so registrations can't be changed afterwards. The
+consent page shows the client's name and the host it returns to, because a
+registered name proves nothing.
+
+Registered clients are stored without expiry. Rate-limit `POST /reg` at the
+edge before enabling this on a public issuer.
