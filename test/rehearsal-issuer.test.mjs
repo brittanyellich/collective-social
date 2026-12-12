@@ -138,4 +138,17 @@ test('the discussion Space setup is opt-in and steward-only', async t => {
   } finally {
     await issuer.close();
   }
+  const reads = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readDiscussion: true, writeDiscussion: true } });
+  try {
+    assert.ok(reads.browser.club.readThread && reads.browser.club.writeThread);
+  } finally {
+    await reads.close();
+  }
+  // Schedule mode without the discussion Space keeps discussion off.
+  const off = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, discussionSpace: false, readDiscussion: true, writeDiscussion: true } });
+  try {
+    assert.equal(off.browser.club.readThread, undefined);
+  } finally {
+    await off.close();
+  }
 });

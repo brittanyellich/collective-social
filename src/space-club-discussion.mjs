@@ -11,14 +11,14 @@ const response = z.object({ $type: z.literal(clubResponseCollection), section: z
 export const sectionProgressRecord = z.object({ $type: z.literal(clubProgressCollection), section: z.string(), finished: z.boolean(),
   updatedAt: z.iso.datetime({ offset: true }) });
 
-export function spaceClubDiscussion({ actor, membership, readAgenda, records }) {
+export function spaceClubDiscussion({ actor, membership, readAgenda, records, discussion = false }) {
   return async function thread(group, sectionId) {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
     const { club } = await readAgenda(group);
     const section = club?.sections.find(item => item.id === sectionId);
     if (!section) throw new RequestError(404, 'Section unavailable');
-    const { space } = clubSpaceTarget(group);
+    const { space } = clubSpaceTarget(group, { discussion });
     const context = { actor, group, space, field: 'section', equals: section.id };
     function owns(row, collection) {
       return groupDid.test(row.repo ?? '') && row.uri?.startsWith(`${space}/${row.repo}/${collection}/`)
