@@ -17,7 +17,7 @@ Production today serves #74 and the three group tools only. These PRs close the 
 | No self-registration for MCP clients; `/.well-known/oauth-authorization-server` 404 | #79 (`registration.enabled`) | Connect Claude.ai, Claude Code or Codex without a client ID |
 | No MCP club read | #80 (`clubSpace.mcpRead`, Worker `MCP_CLUB_READ=true`) | Section 2 readback via `collective_group` |
 | MCP list item write switched off | Config only, proven by #81 (`rehearsal`, `readLists`, `writeItems`, Worker `MCP_REHEARSAL=true`) | Section 1 |
-| Members can't post or reply | Needs a new discussion Space with member write permission (not built yet) | Section 3 |
+| Members can't post or reply | #82–#86: discussion Space, steward setup button, website and MCP discussion (`discussionSpace`, `readDiscussion`, `writeDiscussion`, `mcpDiscussion`, `mcpDiscussionWrite`, Worker `MCP_DISCUSSION=true`) | Section 3, after you create the discussion Space |
 | Members can't add to a group list | Needs a member-contribution design (not built yet) | Section 4 |
 
 The coordinator tells you which rows are live before you start. Sections marked **BLOCKED** can't run yet: you'd only get "tool not found".
@@ -85,17 +85,19 @@ Today's deployed form (#74) uses plain text fields. The shelf picker, section ro
 7. Phone (or a narrow browser window): same page. Expected: readable, no horizontal scroll, buttons tappable.
 8. Member B opens the Club page. Expected: same book, meetup and section, with no setup controls.
 
-## 3. Section discussion: two people via MCP — **BLOCKED (members have no write permission yet)**
+## 3. Section discussion: two people via MCP (needs #82–#86 live)
 
-The existing club Space lets members read only, so neither the website nor MCP can post yet. The fix is a new discussion Space where members can create their own responses. That needs your Grain approval as steward when it's ready.
+Discussion lives in a new private Space, `book-club-discussion`, where members write their own posts. The original club Space stays read-only.
 
-1. Reconnect the MCP after the discussion scopes are enabled. Expected: Collective consent lists club read and discussion write.
+0. Website, as steward: open the group page and select **Create discussion Space**. Approve in Grain (consent: create the `book-club-discussion` Space only). Expected: "Discussion Space ready. Members can now post."
+1. Reconnect the MCP. Expected: Collective consent lists "read club section discussions" and "post replies and mark sections finished as me". Your PDS approval adds creating responses and progress in Overcommitted's `book-club-discussion` Space only.
 2. You (A): *"Read the collective_discussion for overcommitted.dev section `<section-id>`."* Expected: an empty or existing thread for that section.
 3. A: *"Post 'Test from A: first impressions' to that section with collective_post, requestId `discussA0001`."* Then repeat the identical call. Expected: one post, attributed to you.
 4. B (second account or otto): *"Read that section's discussion and reply to A's post (use its id as parent) with 'Reply from B', requestId `discussB0001`."* Expected: the reply attaches to A's post, attributed to B.
 5. Spoiler: A posts with `spoiler: true`. B, before marking the section read, reads the thread. Expected: spoiler hidden for B. B runs *"collective_finish_section for that section"* and reads again. Expected: spoiler visible.
 6. Both open the section page on the website. Expected: same thread, correct names, reply nested under A.
 7. Scope: ask for the discussion of a group you're not in. Expected: denied.
+8. Outsider: someone who isn't a member connects and asks to read or post in that section. Expected: refused, nothing written.
 
 ## 4. Suggestions group list — **BLOCKED (member contributions not built)**
 
