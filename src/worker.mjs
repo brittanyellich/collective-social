@@ -291,7 +291,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
   }
   if (!service) {
     if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': resource
-      ? `Bearer resource_metadata="${resource.metadataUrl}", scope="${resource.metadata.scopes_supported[0]}"`
+      ? `Bearer resource_metadata="${resource.metadataUrl}", scope="${resource.metadata.scopes_supported.join(' ')}"`
       : 'Bearer' } });
     if (request.method === 'GET' && url.pathname === '/') return html('Sign in', welcome(demo));
     return text('Authorization required', 401);
