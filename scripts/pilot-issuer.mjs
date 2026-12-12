@@ -5,7 +5,7 @@ import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs'
 import { publicGroupMeta } from '../src/public-group-meta.mjs';
 import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
-import { mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
+import { clubAgendaScope, mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 
@@ -13,7 +13,7 @@ const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
 if (!configPath && !configJSON) throw new Error('Set the private issuer configuration');
 const config = JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
-const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, clubAgenda, club, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -25,7 +25,7 @@ const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
   groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
-  pdsOAuthClient, rehearsalLists,
+  pdsOAuthClient, rehearsalLists, clubAgenda,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
     clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,
@@ -77,6 +77,8 @@ async function interaction(req, res, url) {
   const wantsJoin = scopes.has(joinScope);
   const wantsMemberships = scopes.has(membershipScope);
   const wantsRehearsal = scopes.has(rehearsalItemScope);
+  const wantsClub = !!club && scopes.has(clubAgendaScope);
+  const clubAudiences = wantsClub ? [club.audience] : [];
   if (details.prompt.name === 'login') {
     if (req.method === 'GET') {
       const actor = await bridge.resumeLogin(details.uid);
@@ -95,7 +97,7 @@ async function interaction(req, res, url) {
       }
       if (!accountId) return send(res, 400, 'Enter an AT Protocol handle or DID to continue.');
       return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin,
-        memberships: wantsMemberships, directory: accountId === config.groups.directoryActor }));
+        memberships: wantsMemberships, club: clubAudiences, directory: accountId === config.groups.directoryActor }));
     }
   }
 
@@ -109,6 +111,7 @@ async function interaction(req, res, url) {
       const actions = ['list public groups'];
       if (wantsJoin) actions.push('join open groups or request admission');
       if (wantsMemberships) actions.push('list my memberships');
+      if (wantsClub) actions.push('read the club book, reading plan and meetups in groups I belong to');
       if (wantsRehearsal) actions.push('read and add a private rehearsal list item');
       const action = 'Allow Collective to ' + actions.join(', ');
       const client = await provider.Client.find(String(details.params.client_id));
@@ -119,17 +122,18 @@ async function interaction(req, res, url) {
         + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
-    if (wantsJoin || wantsMemberships) {
+    if (wantsJoin || wantsMemberships || wantsClub) {
       if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only discovers public groups');
-      const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships }).split(' ');
+      const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships, club: clubAudiences }).split(' ');
       if (!await pdsOAuthClient.hasPermissions(accountId, needed)) {
-        if (resumed) return send(res, 400, 'PDS authorization did not include group join access');
-        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships }));
+        if (resumed) return send(res, 400, 'PDS authorization did not include the requested group access');
+        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships, club: clubAudiences }));
       }
     }
     const grant = details.grantId ? await provider.Grant.find(details.grantId) :
       new provider.Grant({ accountId, clientId: details.params.client_id });
-    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope, ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
+    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope, ...(wantsClub ? [clubAgendaScope] : []),
+      ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
     if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
     if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
     const grantId = await grant.save();

@@ -99,3 +99,26 @@ test('separate MCP consents keep join and membership PDS grants usable', async (
   assert.equal(await client.restoreFor(actor, { audience, method }), undefined);
   assert.equal(await client.restoreFor(actor, { audience, method: membershipsMethod }), rows.get('memberships'));
 });
+
+test('club reads use a separate PDS grant limited to the club Group Host', async () => {
+  const { scopedPdsSessions, sessionPartition } = await import('../src/issuer-pds-sessions.mjs');
+  const other = 'did:web:other.test#atgrp';
+  const club = groupPdsScopes([audience, other], { joinAccess: false, memberships: true, club: [audience] });
+  assert.match(club, new RegExp(`rpc:org.atgrp.internal.listSpaceRecords\\?aud=${encodeURIComponent(audience)}`));
+  assert.match(club, /listMembers/);
+  assert.doesNotMatch(club, new RegExp(`listSpaceRecords\\?aud=${encodeURIComponent(other)}`));
+  assert.doesNotMatch(groupPdsScopes([audience], { memberships: true }), /listSpaceRecords|listMembers/);
+  assert.equal(sessionPartition(club), 'club');
+  const session = (scope) => ({ did: actor, getTokenInfo: async () => ({ sub: actor, scope }) });
+  const memberships = groupPdsScopes([audience], { joinAccess: false, memberships: true });
+  const rows = new Map([['memberships', session(memberships)], ['club', session(club)]]);
+  const client = scopedPdsSessions({ clientFor: (partition) => ({ restore: async () => rows.get(partition) }) });
+  for (const method of ['org.atgrp.internal.listSpaceRecords', 'org.atgrp.internal.listMembers']) {
+    assert.equal(await client.restoreFor(actor, { audience, method }), rows.get('club'));
+    assert.equal(await client.restoreFor(actor, { audience: other, method }), undefined);
+  }
+  assert.equal(await client.restoreFor(actor, { audience, method: 'org.atgrp.internal.getActorGroups' }), rows.get('memberships'));
+  rows.delete('club');
+  assert.equal(await client.restoreFor(actor, { audience, method: 'org.atgrp.internal.listSpaceRecords' }), undefined);
+  assert.equal(await client.hasPermissions(actor, club.split(' ')), false);
+});

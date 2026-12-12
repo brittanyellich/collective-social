@@ -164,6 +164,7 @@ test('hosted MCP challenges on the canonical origin and checks adapter authoriza
   const challenge = await fetch(resource, { headers: { cookie: 'browser=fixture' } });
   assert.equal(challenge.status, 401);
   assert.match(challenge.headers.get('www-authenticate'), /resource_metadata="https:\/\/collective.test\//);
+  assert.match(challenge.headers.get('www-authenticate'), /scope="collective:mcp collective:groups:join collective:groups:read"/);
   assert.deepEqual(await (await fetch(metadataUrl)).json(), {
     resource, authorization_servers: [issuer], bearer_methods_supported: ['header'],
     scopes_supported: ['collective:mcp', 'collective:groups:join', 'collective:groups:read'],
@@ -346,4 +347,11 @@ test('browser and MCP hide spoiler threads until the reader finishes the section
   const finished = await request(`/section-progress/${group}/${section}`, { method: 'POST', headers: browser('theo', { origin }) });
   assert.equal(finished.status, 303);
   assert.equal((await thread()).structuredContent.posts[0].text, 'Hidden ending fixture');
+});
+
+test('MCP resource advertises club reads only when enabled', async () => {
+  const { mcpResource } = await import('../src/mcp.mjs');
+  const env = { GROUPS: {}, MCP_ORIGIN: 'https://collective.test', MCP_ISSUER: 'https://auth.collective.test' };
+  assert.doesNotMatch(mcpResource(env).metadata.scopes_supported.join(' '), /collective:club:read/);
+  assert.match(mcpResource({ ...env, MCP_CLUB_READ: 'true' }).metadata.scopes_supported.join(' '), /collective:club:read/);
 });

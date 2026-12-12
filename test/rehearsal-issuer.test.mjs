@@ -45,3 +45,39 @@ test('issuer starts with separate, opt-in Space and rehearsal item OAuth clients
     await disabled.close();
   }
 });
+
+test('MCP club reads are opt-in and pinned to the configured club group', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-club-issuer-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', clientCallback: 'http://127.0.0.1:55172/callback',
+    filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.groups = { listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } };
+  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true };
+
+  const off = await createPilotIssuer(config);
+  assert.equal(off.clubAgenda, undefined);
+  assert.doesNotMatch(off.clientMetadata.scope, /listSpaceRecords/);
+  await off.close();
+
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readAgenda: false, mcpRead: true } }));
+  await assert.rejects(createPilotIssuer({ ...config, audiences: ['did:web:elsewhere.test#atgrp'], clubSpace: { ...config.clubSpace, mcpRead: true } }));
+
+  const on = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, mcpRead: true } });
+  try {
+    assert.match(on.clientMetadata.scope, /listSpaceRecords\?aud=did%3Aweb%3Ahost.test%23atgrp/);
+    assert.deepEqual(on.club, { audience: 'did:web:host.test#atgrp' });
+    assert.throws(() => on.clubAgenda({ actor: 'did:plc:member', group: 'did:plc:other' }), { status: 404 });
+    // Without a club PDS grant the member's read is refused before any Group Host call.
+    await assert.rejects(on.clubAgenda({ actor: 'did:plc:member', group }), { status: 403 });
+  } finally {
+    await on.close();
+  }
+});

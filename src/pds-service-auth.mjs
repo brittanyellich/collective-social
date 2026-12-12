@@ -25,13 +25,14 @@ export function hasGroupPermission(scopes, audience, method) {
   }) ?? false;
 }
 
-export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false } = {}) {
+export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false, club = [] } = {}) {
   const scopes = ['atproto'];
   for (const audience of new Set(audiences)) {
     if (!validAudience(audience)) throw new TypeError('Expected a Group Host DID and service fragment');
     if (directory || joinAccess) scopes.push(permission(audience, profile));
     if (!directory && joinAccess) scopes.push(permission(audience, join));
     if (!directory && memberships) scopes.push(permission(audience, membershipsMethod));
+    if (!directory && club.includes(audience)) scopes.push(permission(audience, members), permission(audience, spaceRecords));
   }
   return scopes.join(' ');
 }

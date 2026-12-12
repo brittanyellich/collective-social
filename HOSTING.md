@@ -463,3 +463,16 @@ registered name proves nothing.
 
 Registered clients are stored without expiry. Rate-limit `POST /reg` at the
 edge before enabling this on a public issuer.
+
+### MCP club reads
+
+Set `clubSpace.mcpRead: true` (with `clubSpace.readAgenda: true`) in the
+issuer JSON and `MCP_CLUB_READ=true` on the Worker to offer
+`collective:club:read`. With that consent, `collective_group` returns the club
+book, reading plan and meetups for the configured club group. The issuer asks
+the member's PDS for a separate grant limited to `listMembers` and
+`listSpaceRecords` at that group's Group Host, stored in its own session
+partition so it can't widen or replace the join and membership grants. Each
+call rechecks the member's live membership before reading the Space. The
+Worker's 401 challenge now lists every supported scope, so clients that
+register dynamically request the same set.

@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { groupDid, membershipScope } from './group-directory.mjs';
+import { clubAgendaScope } from './mcp-directory-binding.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
@@ -106,6 +107,7 @@ export function mcpResource(env) {
       authorization_servers: [env.MCP_ISSUER],
       bearer_methods_supported: ['header'],
       scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope,
+        ...(env.MCP_CLUB_READ === 'true' ? [clubAgendaScope] : []),
         ...(env.MCP_REHEARSAL === 'true' ? ['collective:rehearsal:item'] : [])],
     },
   };
