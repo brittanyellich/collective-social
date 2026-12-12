@@ -25,7 +25,7 @@ export function hasGroupPermission(scopes, audience, method) {
   }) ?? false;
 }
 
-export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false, club = [] } = {}) {
+export function groupPdsScopes(audiences, { directory = false, joinAccess = true, memberships = false, club = [], spaceWrites = [] } = {}) {
   const scopes = ['atproto'];
   for (const audience of new Set(audiences)) {
     if (!validAudience(audience)) throw new TypeError('Expected a Group Host DID and service fragment');
@@ -34,6 +34,8 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
     if (!directory && memberships) scopes.push(permission(audience, membershipsMethod));
     if (!directory && club.includes(audience)) scopes.push(permission(audience, members), permission(audience, spaceRecords));
   }
+  // Space record writes on the member's own PDS only ride along with a club read grant.
+  if (!directory && club.length) scopes.push(...spaceWrites.filter(scope => /^space:[^ ]+&action=create$/.test(scope)));
   return scopes.join(' ');
 }
 

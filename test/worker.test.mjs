@@ -354,4 +354,6 @@ test('MCP resource advertises club reads only when enabled', async () => {
   const env = { GROUPS: {}, MCP_ORIGIN: 'https://collective.test', MCP_ISSUER: 'https://auth.collective.test' };
   assert.doesNotMatch(mcpResource(env).metadata.scopes_supported.join(' '), /collective:club:read/);
   assert.match(mcpResource({ ...env, MCP_CLUB_READ: 'true' }).metadata.scopes_supported.join(' '), /collective:club:read/);
+  assert.doesNotMatch(mcpResource(env).metadata.scopes_supported.join(' '), /discussion/);
+  assert.match(mcpResource({ ...env, MCP_DISCUSSION: 'true' }).metadata.scopes_supported.join(' '), /collective:club:discussion:read collective:club:discussion:write/);
 });
