@@ -112,7 +112,7 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
   }
-  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit|meeting)\/)?begin$/.test(url.pathname)) {
+  if (browser && request.method === 'POST' && /^\/browser\/club-space\/((write|item|edit|meeting|discussion)\/)?begin$/.test(url.pathname)) {
     if (url.pathname === '/browser/club-space/meeting/begin') {
       const data = await form(request, z.object({
         group: z.string().max(512).regex(groupDid), book: z.string().max(768).optional(), name: z.string().max(100).optional(),
@@ -144,7 +144,7 @@ async function handler(request, env) {
     }));
     return browser(request, url.pathname, new URLSearchParams(input).toString());
   }
-  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit|meeting)\/)?callback$/.test(url.pathname)) {
+  if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit|meeting|discussion)\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
@@ -224,11 +224,13 @@ async function handler(request, env) {
     const spaceLabel = data.scheduleSpace ? 'Book Club Schedule Space' : data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
 ${data.clubSpaceVerifiedAt ? `<p role="status">${spaceLabel} verified.</p>` : ''}
-${status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
+${status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>' : status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create ${spaceLabel}</button></form>
 ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
+${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/discussion/begin">
+<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create discussion Space</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
     if (view === 'group-hub') return html(data.group.name,

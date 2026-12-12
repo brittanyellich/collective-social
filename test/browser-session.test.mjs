@@ -48,6 +48,17 @@ test('browser session survives restart, checks upstream access, and clears at lo
       assert.equal(params.get('state'), 'write-approval');
     },
   };
+  club.discussion = {
+    begin: async (did, target) => {
+      assert.equal(did, actor);
+      assert.equal(target, group);
+      return new URL('https://groups.test/oauth/authorize?step=discussion');
+    },
+    complete: async (did, params) => {
+      assert.equal(did, actor);
+      assert.equal(params.get('state'), 'discussion-approval');
+    },
+  };
   club.readLists = async () => ({ lists: [{ id: 'space-rehearsal' }, { id: 'different-list' }] });
   club.edit = {
     canRename: false,
@@ -127,7 +138,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await join({ origin, cookie: browserCookie })).headers.get('location'), '/groups/did%3Aplc%3Apublic');
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, canSetUpSpace: true, rehearsalSpace: true, canSeedRehearsal: true });
+    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, canSetUpSpace: true, canSetUpDiscussion: true, rehearsalSpace: true, canSeedRehearsal: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });
@@ -158,6 +169,13 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await edit({ action: 'rename', name: 'Future book club books' })).status, 403);
     assert.equal((await edit({ action: 'add', uri: 'at://did:plc:catalog/buzz.bookhive.book/example', retryId: 'fixture-add-1' }))
       .headers.get('location'), 'https://groups.test/oauth/authorize?step=edit');
+    const discussionBegin = await second.handle(new Request(origin + '/browser/club-space/discussion/begin', {
+      method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
+    }));
+    assert.equal(discussionBegin.headers.get('location'), 'https://groups.test/oauth/authorize?step=discussion');
+    const discussionDone = await second.handle(new Request(origin + '/browser/club-space/discussion/callback?state=discussion-approval',
+      { headers: { cookie: browserCookie } }));
+    assert.equal(discussionDone.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=discussion-ready');
     const post = (cookie, caller, target = group) => second.handle(new Request(
       origin + '/browser/discussion?' + new URLSearchParams({ group: target, section: 'opening', action: 'post' }), {
         method: 'POST', headers: { origin: caller, ...(cookie && { cookie }) },
