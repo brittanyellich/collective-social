@@ -105,9 +105,36 @@ test('the rehearsal item pilot runs alongside the production schedule Space and 
     assert.ok(club.meeting);
     assert.match(club.item.metadata.scope, /skey=book-club-rehearsal&collection=app.collectivesocial.group.listitem&action=create$/);
     assert.ok(issuer.clubAgenda);
+    assert.equal(club.discussion, undefined);
     assert.equal(await issuer.rehearsalLists({ actor: 'did:plc:outsider' }), undefined);
     // No item grant yet: the steward can read but not add.
     assert.equal((await issuer.rehearsalLists({ actor: steward })).addGroupListItem, undefined);
+  } finally {
+    await issuer.close();
+  }
+});
+
+test('the discussion Space setup is opt-in and steward-only', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-discussion-setup-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', browser: 'https://browser.test',
+    clientCallback: 'http://127.0.0.1:55172/callback', filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true, discussionSpace: true };
+  const issuer = await createPilotIssuer(config);
+  try {
+    const { discussion } = issuer.browser.club;
+    assert.equal(discussion.metadata.redirect_uris[0], 'https://browser.test/browser/club-space/discussion/callback');
+    assert.equal(discussion.metadata.scope, 'atproto space:app.collectivesocial.group.space?authority=did%3Aplc%3Agroup&skey=book-club-discussion&action=read_self&manage=create');
+    await assert.rejects(discussion.begin('did:plc:member', group), { status: 403 });
+    await assert.rejects(discussion.begin('did:plc:steward', 'did:plc:other'), { status: 403 });
   } finally {
     await issuer.close();
   }

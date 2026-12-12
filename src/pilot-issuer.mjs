@@ -12,7 +12,7 @@ import { RequestError } from './state.mjs';
 import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
 import { rehearsalItemLease, rehearsalList, stewardRehearsal } from './club-space-rehearsal.mjs';
-import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
+import { clubSpaceTarget, provisionClubSpace, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
 import { browserBookHive, browserReading } from './browser-reading.mjs';
@@ -276,6 +276,18 @@ export async function createPilotIssuer(config) {
           origin: browserUrl.origin, hostOrigin, group, rehearsal, schedule, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (config.clubSpace.discussionSpace === true) {
+          const callbackPath = '/browser/club-space/discussion/callback';
+          const clientId = new URL('/browser/club-space/discussion/client.json', issuer).href;
+          const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Discussion Setup',
+            redirect_uris: [new URL(callbackPath, browserUrl).href],
+            scope: 'atproto ' + clubSpaceTarget(group, { discussion: true }).scope };
+          const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+          club.discussion = { metadata, ...clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
+            scope: metadata.scope, attempts: store('club-consent'), clientFor: makeClubClient(metadata, store),
+            canProvision: actor => actor === steward,
+            afterApproval: ({ session }) => provisionClubSpace({ group, session, discussion: true }) }) };
+        }
         if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
           const callbackPath = '/browser/club-space/meeting/callback';
           const clientId = new URL('/browser/club-space/meeting/client.json', issuer).href;

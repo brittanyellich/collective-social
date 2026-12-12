@@ -105,7 +105,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       const edit = url.pathname.startsWith('/browser/club-space/edit/');
       const item = url.pathname.startsWith('/browser/club-space/item/');
       const meeting = url.pathname.startsWith('/browser/club-space/meeting/');
-      const flow = meeting ? club.meeting : edit ? club.edit : item ? club.item : write ? club.write : club;
+      const discussion = url.pathname.startsWith('/browser/club-space/discussion/');
+      const flow = discussion ? club.discussion : meeting ? club.meeting : edit ? club.edit : item ? club.item : write ? club.write : club;
       if (!flow) return new Response(null, { status: 404, headers: defaults });
       try {
         if (request.method === 'POST' && url.pathname.endsWith('/begin')) {
@@ -123,12 +124,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           const outcome = await flow.complete(saved.actor, url.searchParams);
-          if (!write && !item && !edit && !meeting && club.setupReceipts) {
+          if (!write && !item && !edit && !meeting && !discussion && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
           if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + (outcome?.readingPlanSaved ? '/club?meeting=plan-saved' : '/club?meeting=saved'));
           if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
-          return redirect('/groups/' + encodeURIComponent(club.group) + (item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
+          return redirect('/groups/' + encodeURIComponent(club.group) + (discussion ? '?club-space=discussion-ready' : item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch {
         if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=failed');
@@ -252,7 +253,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
-        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.schedule && { scheduleSpace: true }), ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && !club.schedule && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
+        return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.schedule && { scheduleSpace: true }), ...(club.discussion && { canSetUpDiscussion: true }), ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && !club.schedule && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: [403, 404].includes(error.status) ? error.status : 502, headers: defaults });
       }

@@ -170,10 +170,13 @@ const server = createServer(async (req, res) => {
     if (browser?.club?.edit && req.method === 'GET' && url.pathname === '/browser/club-space/edit/client.json') {
       return send(res, 200, JSON.stringify(browser.club.edit.metadata), 'application/json');
     }
+    if (browser?.club?.discussion && req.method === 'GET' && url.pathname === '/browser/club-space/discussion/client.json') {
+      return send(res, 200, JSON.stringify(browser.club.discussion.metadata), 'application/json');
+    }
     if (browser?.club?.meeting && req.method === 'GET' && url.pathname === '/browser/club-space/meeting/client.json') {
       return send(res, 200, JSON.stringify(browser.club.meeting.metadata), 'application/json');
     }
-    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|group-join|club-space\/((write|item|edit|meeting)\/)?(begin|callback))$/.test(url.pathname)) {
+    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|group-join|club-space\/((write|item|edit|meeting|discussion)\/)?(begin|callback))$/.test(url.pathname)) {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(new URL(url.pathname + url.search, browser.origin), {
