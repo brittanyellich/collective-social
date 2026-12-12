@@ -43,6 +43,11 @@ export async function createPilotIssuer(config) {
   if (!config.clients?.length || !config.cookieKeys?.length || !config.issuerJwks?.keys?.length
     || !config.pdsKeyset?.length || !config.introspection?.client_id || !config.introspection?.client_secret
     || !config.audiences?.length) throw new TypeError('Incomplete pilot issuer configuration');
+  const registration = config.registration?.enabled === true;
+  if (registration && config.registration.httpsHosts !== undefined && (!Array.isArray(config.registration.httpsHosts)
+    || config.registration.httpsHosts.some(host => typeof host !== 'string' || URL.parse('https://' + host)?.host !== host))) {
+    throw new TypeError('Expected registration HTTPS hostnames');
+  }
   const callbackUrl = new URL('/atproto/callback', issuer).href;
   const clientId = new URL('/atproto/client.json', issuer).href;
   const interactionPath = (id) => '/interaction/' + id;
@@ -53,11 +58,6 @@ export async function createPilotIssuer(config) {
   let browserFetch;
   let itemLease;
   let rehearsalLists;
-  const registration = config.registration?.enabled === true;
-  if (registration && config.registration.httpsHosts !== undefined && (!Array.isArray(config.registration.httpsHosts)
-    || config.registration.httpsHosts.some(host => typeof host !== 'string' || URL.parse('https://' + host)?.host !== host))) {
-    throw new TypeError('Expected registration HTTPS hostnames');
-  }
   const itemPilot = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true
     && config.clubSpace?.writeItems === true;
   try {
