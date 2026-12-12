@@ -8,10 +8,10 @@ import { RequestError } from './state.mjs';
 
 const policyCollection = 'com.atproto.space.policy';
 
-export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, schedule = false, readAgenda = false, readDiscussion = false }) {
+export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, schedule = false, discussion = false, readAgenda = false, readDiscussion = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
-  const { space } = clubSpaceTarget(group, { rehearsal, schedule });
+  const { space } = clubSpaceTarget(group, { rehearsal, schedule, discussion });
 
   async function query(actor, name, parameters) {
     const method = 'org.atgrp.internal.' + name;
@@ -27,7 +27,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     return response.json();
   }
 
-  const collections = [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
+  const collections = discussion ? [clubProgressCollection, clubResponseCollection, policyCollection] : [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
     ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection, policyCollection] : [])];
   const reader = {
     async membership({ actor, group: target }) {
@@ -55,7 +55,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
       throw new RequestError(502, 'Group Host returned too many pages');
     },
     async canWriteSpace({ actor, group: target, space: requested, collection }) {
-      if (!readDiscussion || rehearsal || target !== group || requested !== space
+      if (!(readDiscussion || discussion) || rehearsal || target !== group || requested !== space
         || ![clubProgressCollection, clubResponseCollection].includes(collection)) return false;
       const member = await reader.membership({ actor, group: target });
       if (!member) return false;

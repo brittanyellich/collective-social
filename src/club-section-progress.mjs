@@ -1,10 +1,10 @@
 import { clubSpaceTarget } from './club-space.mjs';
 import { clubProgressCollection, sectionProgressRecord } from './space-club-discussion.mjs';
 
-export async function clubSectionProgress({ actor, group, section, roster }, { records }) {
+export async function clubSectionProgress({ actor, group, section, roster }, { records, discussion = false }) {
   const members = new Set(roster);
   if (!members.has(actor)) return;
-  const { space } = clubSpaceTarget(group);
+  const { space } = clubSpaceTarget(group, { discussion });
   const rows = await records({ actor, group, space, collection: clubProgressCollection, field: 'section', equals: section });
   const latest = new Map();
   for (const row of rows) {

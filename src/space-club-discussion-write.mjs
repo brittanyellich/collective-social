@@ -8,19 +8,20 @@ import { RequestError } from './state.mjs';
 const post = z.object({ text: z.string().trim().min(1).max(2000),
   parent: z.string().min(1).max(1200).optional(), spoiler: z.boolean().optional(), requestId: retryId });
 
-export function createDiscussionScope(group, collection) {
-  const { spaceType, skey } = clubSpaceTarget(group);
+export function createDiscussionScope(group, collection, { discussion = false } = {}) {
+  const { spaceType, skey } = clubSpaceTarget(group, { discussion });
   return `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`;
 }
 
 // Member content is written to the member's own PDS. The caller supplies an
 // authenticated member session and a fresh membership/Space-policy check.
-export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readThread, records, now = () => new Date().toISOString() }) {
+export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readThread, records, discussion = false,
+  now = () => new Date().toISOString() }) {
   async function create(group, collection, key, value, equal) {
-    const { space } = clubSpaceTarget(group);
+    const { space } = clubSpaceTarget(group, { discussion });
     if (!groupDid.test(actor ?? '') || session.did !== actor) throw new RequestError(403, 'Member Space approval is required');
     const token = await session.getTokenInfo();
-    const required = createDiscussionScope(group, collection);
+    const required = createDiscussionScope(group, collection, { discussion });
     if (token.sub !== actor || !token.scope?.split(' ').includes(required)
       || !await canWriteSpace({ actor, group, space, collection })) {
       throw new RequestError(403, 'Member Space approval is required');
