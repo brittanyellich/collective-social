@@ -26,6 +26,7 @@ import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, groupDirectory, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
+import { defaultRegistrationHosts } from './issuer-registration.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
 
@@ -42,6 +43,11 @@ export async function createPilotIssuer(config) {
   if (!config.clients?.length || !config.cookieKeys?.length || !config.issuerJwks?.keys?.length
     || !config.pdsKeyset?.length || !config.introspection?.client_id || !config.introspection?.client_secret
     || !config.audiences?.length) throw new TypeError('Incomplete pilot issuer configuration');
+  const registration = config.registration?.enabled === true;
+  if (registration && config.registration.httpsHosts !== undefined && (!Array.isArray(config.registration.httpsHosts)
+    || config.registration.httpsHosts.some(host => typeof host !== 'string' || URL.parse('https://' + host)?.host !== host))) {
+    throw new TypeError('Expected registration HTTPS hostnames');
+  }
   const callbackUrl = new URL('/atproto/callback', issuer).href;
   const clientId = new URL('/atproto/client.json', issuer).href;
   const interactionPath = (id) => '/interaction/' + id;
@@ -105,6 +111,7 @@ export async function createPilotIssuer(config) {
         devInteractions: { enabled: false },
         introspection: { enabled: true, allowedPolicy: (_ctx, client) => client.clientId === config.introspection.client_id },
         revocation: { enabled: true },
+        ...(registration && { registration: { enabled: true, initialAccessToken: false, issueRegistrationAccessToken: false } }),
         resourceIndicators: { enabled: true, defaultResource: () => resource.href,
           getResourceServerInfo: (_ctx, indicator) => {
             if (indicator !== resource.href) throw new Error('Unknown resource');
@@ -400,6 +407,7 @@ export async function createPilotIssuer(config) {
           scope: browserClientMetadata.scope, read, club, directory }) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
+      registration: registration && { httpsHosts: config.registration.httpsHosts ?? defaultRegistrationHosts },
       prune: grants.prune, async close() {
         await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose]();
       } };
