@@ -122,3 +122,10 @@ test('club reads use a separate PDS grant limited to the club Group Host', async
   assert.equal(await client.restoreFor(actor, { audience, method: 'org.atgrp.internal.listSpaceRecords' }), undefined);
   assert.equal(await client.hasPermissions(actor, club.split(' ')), false);
 });
+
+test('discussion write scopes are only requested alongside a club read grant', () => {
+  const write = 'space:app.collectivesocial.group.space?authority=did%3Aplc%3Agroup&skey=book-club-discussion&collection=app.collectivesocial.group.response&action=create';
+  assert.ok(groupPdsScopes([audience], { club: [audience], spaceWrites: [write] }).split(' ').includes(write));
+  assert.doesNotMatch(groupPdsScopes([audience], { spaceWrites: [write] }), /space:/);
+  assert.doesNotMatch(groupPdsScopes([audience], { club: [audience], spaceWrites: ['space:x?action=delete'] }), /space:/);
+});

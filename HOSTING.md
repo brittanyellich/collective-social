@@ -476,3 +476,13 @@ partition so it can't widen or replace the join and membership grants. Each
 call rechecks the member's live membership before reading the Space. The
 Worker's 401 challenge now lists every supported scope, so clients that
 register dynamically request the same set.
+
+### Club discussion
+
+`clubSpace.discussionSpace: true` adds a steward button that creates the
+private `book-club-discussion` Space, where members may write their own
+responses and progress. With `readDiscussion` and `writeDiscussion` the website
+reads and writes discussion there. For MCP, set `clubSpace.mcpDiscussion`
+(needs `mcpRead`) and optionally `mcpDiscussionWrite`, plus
+`MCP_DISCUSSION=true` on the Worker. The member's PDS grant then also allows
+creating response and progress records in that Space only.

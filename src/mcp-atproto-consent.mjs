@@ -22,13 +22,13 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
   }
 
   return {
-    async begin({ actor, interaction, join = true, directory = false, memberships = false, club = [] }) {
+    async begin({ actor, interaction, join = true, directory = false, memberships = false, club = [], spaceWrites = [] }) {
       if (!groupDid.test(actor) || typeof interaction !== 'string' || !interaction) {
         throw new TypeError('Expected a verified person and pending MCP interaction');
       }
       const attempt = Array.from(crypto.getRandomValues(new Uint8Array(32)),
         (byte) => byte.toString(16).padStart(2, '0')).join('');
-      const scope = groupPdsScopes(audiences, { directory, joinAccess: join, memberships, club });
+      const scope = groupPdsScopes(audiences, { directory, joinAccess: join, memberships, club, spaceWrites });
       const client = clientFor({ actor, attempt, scope });
       const authorization = await client.authorize(actor, { scope, state: attempt, redirect_uri: callback.href });
       await pending.set(attempt, { actor, interaction, scope });
