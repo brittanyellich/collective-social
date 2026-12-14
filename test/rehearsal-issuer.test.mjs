@@ -45,3 +45,155 @@ test('issuer starts with separate, opt-in Space and rehearsal item OAuth clients
     await disabled.close();
   }
 });
+
+test('MCP club reads are opt-in and pinned to the configured club group', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-club-issuer-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', clientCallback: 'http://127.0.0.1:55172/callback',
+    filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.groups = { listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } };
+  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true };
+
+  const off = await createPilotIssuer(config);
+  assert.equal(off.clubAgenda, undefined);
+  assert.doesNotMatch(off.clientMetadata.scope, /listSpaceRecords/);
+  await off.close();
+
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readAgenda: false, mcpRead: true } }));
+  await assert.rejects(createPilotIssuer({ ...config, audiences: ['did:web:elsewhere.test#atgrp'], clubSpace: { ...config.clubSpace, mcpRead: true } }));
+
+  const on = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, mcpRead: true } });
+  try {
+    assert.match(on.clientMetadata.scope, /listSpaceRecords\?aud=did%3Aweb%3Ahost.test%23atgrp/);
+    assert.deepEqual(on.club, { audience: 'did:web:host.test#atgrp', spaceWrites: [] });
+    assert.equal(on.clubDiscussion, undefined);
+    assert.throws(() => on.clubAgenda({ actor: 'did:plc:member', group: 'did:plc:other' }), { status: 404 });
+    // Without a club PDS grant the member's read is refused before any Group Host call.
+    await assert.rejects(on.clubAgenda({ actor: 'did:plc:member', group }), { status: 403 });
+  } finally {
+    await on.close();
+  }
+});
+
+test('the rehearsal item pilot runs alongside the production schedule Space and MCP club reads', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-item-schedule-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  const steward = 'did:plc:steward';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', browser: 'https://browser.test',
+    clientCallback: 'http://127.0.0.1:55172/callback', filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.clubSpace = { group, steward, setupScheduleSpace: true, readAgenda: true, scheduleFirstMeeting: true,
+    mcpRead: true, rehearsal: true, readLists: true, writeItems: true };
+  const issuer = await createPilotIssuer(config);
+  try {
+    const { club } = issuer.browser;
+    assert.match(club.metadata.scope, /skey=book-club-schedule/);
+    assert.ok(club.meeting);
+    assert.match(club.item.metadata.scope, /skey=book-club-rehearsal&collection=app.collectivesocial.group.listitem&action=create$/);
+    assert.ok(issuer.clubAgenda);
+    assert.equal(club.discussion, undefined);
+    assert.equal(await issuer.rehearsalLists({ actor: 'did:plc:outsider' }), undefined);
+    // No item grant yet: the steward can read but not add.
+    assert.equal((await issuer.rehearsalLists({ actor: steward })).addGroupListItem, undefined);
+  } finally {
+    await issuer.close();
+  }
+});
+
+test('the discussion Space setup is opt-in and steward-only', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-discussion-setup-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', browser: 'https://browser.test',
+    clientCallback: 'http://127.0.0.1:55172/callback', filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true, discussionSpace: true };
+  const issuer = await createPilotIssuer(config);
+  try {
+    const { discussion } = issuer.browser.club;
+    assert.equal(discussion.metadata.redirect_uris[0], 'https://browser.test/browser/club-space/discussion/callback');
+    assert.equal(discussion.metadata.scope, 'atproto space:app.collectivesocial.group.space?authority=did%3Aplc%3Agroup&skey=book-club-discussion&action=read_self&manage=create');
+    await assert.rejects(discussion.begin('did:plc:member', group), { status: 403 });
+    await assert.rejects(discussion.begin('did:plc:steward', 'did:plc:other'), { status: 403 });
+  } finally {
+    await issuer.close();
+  }
+  const reads = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readDiscussion: true, writeDiscussion: true } });
+  try {
+    assert.ok(reads.browser.club.readThread && reads.browser.club.writeThread);
+  } finally {
+    await reads.close();
+  }
+  // Schedule mode without the discussion Space keeps discussion off.
+  const off = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, discussionSpace: false, readDiscussion: true, writeDiscussion: true } });
+  try {
+    assert.equal(off.browser.club.readThread, undefined);
+  } finally {
+    await off.close();
+  }
+});
+
+test('MCP discussion is opt-in, needs the discussion Space and asks the member PDS only for discussion writes', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-mcp-discussion-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:group';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', clientCallback: 'http://127.0.0.1:55172/callback',
+    filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.groups = { listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } };
+  const clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true, mcpRead: true, mcpDiscussion: true };
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace }), /discussion Space/);
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...clubSpace, mcpRead: false, discussionSpace: true } }));
+
+  const readOnly = await createPilotIssuer({ ...config, clubSpace: { ...clubSpace, discussionSpace: true } });
+  try {
+    const service = readOnly.clubDiscussion({ actor: 'did:plc:member' });
+    assert.deepEqual(Object.keys(service), ['thread']);
+    assert.doesNotMatch(readOnly.clientMetadata.scope, /action=create/);
+    assert.throws(() => service.thread('did:plc:other', 'opening'), { status: 404 });
+  } finally {
+    await readOnly.close();
+  }
+  const write = await createPilotIssuer({ ...config, clubSpace: { ...clubSpace, discussionSpace: true, mcpDiscussionWrite: true } });
+  try {
+    const service = write.clubDiscussion({ actor: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' });
+    assert.deepEqual(Object.keys(service).sort(), ['finishSection', 'post', 'thread']);
+    assert.deepEqual(write.club.spaceWrites.map(scope => new URL('x:' + scope.split('?')[1].replace(/^/, '?')).searchParams.get('collection')),
+      ['app.collectivesocial.group.response', 'app.collectivesocial.group.progress']);
+    for (const scope of write.club.spaceWrites) {
+      assert.match(scope, /skey=book-club-discussion&/);
+      assert.ok(write.clientMetadata.scope.split(' ').includes(scope));
+    }
+    // No club PDS grant: the member is refused before any Group Host write.
+    await assert.rejects(service.post(group, 'opening', { text: 'Hi', requestId: 'mcp-1' }), { status: 403 });
+  } finally {
+    await write.close();
+  }
+});

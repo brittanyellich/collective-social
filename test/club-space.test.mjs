@@ -97,3 +97,28 @@ test('schedule setup grants admins only calendar and agenda creates in the new p
   stored.policy.grants[0].permissions.pop();
   await assert.rejects(provisionClubSpace({ group, session, schedule: true }), { status: 409 });
 });
+
+test('the discussion Space puts admins and members in the writer set without group permissions', async () => {
+  const target = clubSpaceTarget(group, { discussion: true, schedule: true });
+  assert.equal(target.skey, 'book-club-discussion');
+  assert.match(target.scope, /skey=book-club-discussion&action=read_self&manage=create$/);
+  let stored;
+  const session = { did: group, getTokenInfo: async () => ({ sub: group, scope: 'atproto ' + target.scope }),
+    async fetchHandler(path, request) {
+      if (request.method === 'GET') return stored ? Response.json(stored) : Response.json({ error: 'SpaceNotFound' }, { status: 400 });
+      const { policy, skey } = JSON.parse(request.body);
+      assert.equal(skey, 'book-club-discussion');
+      assert.deepEqual(policy.grants, [{ role: 'admin', read: true, write: true }, { role: 'member', read: true, write: true }]);
+      stored = { space: target.space, policy };
+      return Response.json({ space: target.space });
+    } };
+  assert.deepEqual(await provisionClubSpace({ group, session, discussion: true }), { space: target.space, status: 'ready' });
+  // A read-only Space, or one granting members group permissions, is not accepted as the discussion Space.
+  stored.policy.grants[1].write = false;
+  await assert.rejects(provisionClubSpace({ group, session, discussion: true }), { status: 409 });
+  stored.policy.grants[1] = { role: 'member', read: true, write: true, permissions: ['space:x'] };
+  await assert.rejects(provisionClubSpace({ group, session, discussion: true }), { status: 409 });
+  // The original read-only scope cannot provision the discussion Space.
+  const wrong = { ...session, getTokenInfo: async () => ({ sub: group, scope: 'atproto ' + scope }) };
+  await assert.rejects(provisionClubSpace({ group, session: wrong, discussion: true }), { status: 403 });
+});

@@ -442,3 +442,47 @@ admission policy and sends the request as the signed-in person. A pending
 request shows a confirmation, and successful admission opens the group
 after the host confirms membership. Persistent request status and
 cancellation need separate Group Host integration.
+
+### Dynamic client registration
+
+Set `"registration": { "enabled": true }` in the issuer JSON to let MCP clients
+such as Claude.ai, Claude Code and Codex register themselves (RFC 7591) at
+`/reg`. The issuer also serves its metadata at
+`/.well-known/oauth-authorization-server` (RFC 8414) as well as
+`/.well-known/openid-configuration`.
+
+Registration is open, so the issuer accepts only public clients
+(`token_endpoint_auth_method: none`, PKCE S256 required) using the
+`authorization_code` and optional `refresh_token` grants. Redirect URIs must be
+HTTPS on an approved host (default `claude.ai`, `claude.com`, `chatgpt.com`;
+override with `registration.httpsHosts`) or a loopback address on any port.
+Other metadata such as logos, JWKS and scopes is dropped. No registration
+access token is issued, so registrations can't be changed afterwards. The
+consent page shows the client's name and the host it returns to, because a
+registered name proves nothing.
+
+Registered clients are stored without expiry. Rate-limit `POST /reg` at the
+edge before enabling this on a public issuer.
+
+### MCP club reads
+
+Set `clubSpace.mcpRead: true` (with `clubSpace.readAgenda: true`) in the
+issuer JSON and `MCP_CLUB_READ=true` on the Worker to offer
+`collective:club:read`. With that consent, `collective_group` returns the club
+book, reading plan and meetups for the configured club group. The issuer asks
+the member's PDS for a separate grant limited to `listMembers` and
+`listSpaceRecords` at that group's Group Host, stored in its own session
+partition so it can't widen or replace the join and membership grants. Each
+call rechecks the member's live membership before reading the Space. The
+Worker's 401 challenge now lists every supported scope, so clients that
+register dynamically request the same set.
+
+### Club discussion
+
+`clubSpace.discussionSpace: true` adds a steward button that creates the
+private `book-club-discussion` Space, where members may write their own
+responses and progress. With `readDiscussion` and `writeDiscussion` the website
+reads and writes discussion there. For MCP, set `clubSpace.mcpDiscussion`
+(needs `mcpRead`) and optionally `mcpDiscussionWrite`, plus
+`MCP_DISCUSSION=true` on the Worker. The member's PDS grant then also allows
+creating response and progress records in that Space only.

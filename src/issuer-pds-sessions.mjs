@@ -3,11 +3,13 @@ import { hasGroupPermission } from './pds-service-auth.mjs';
 const prefix = 'rpc:org.atgrp.';
 const join = prefix + 'requestJoin?';
 const reads = prefix + 'internal.getActorGroups?';
+const clubReads = prefix + 'internal.listSpaceRecords?';
 
 export function sessionPartition(scope) {
   if (!scope) return null;
   if (scope === 'atproto') return 'identity-only';
   const scopes = scope.split(' ');
+  if (scopes.some((permission) => permission.startsWith(clubReads))) return 'club';
   const hasJoin = scopes.some((permission) => permission.startsWith(join));
   const hasMemberships = scopes.some((permission) => permission.startsWith(reads));
   if (hasJoin && hasMemberships) return 'join-and-memberships';
@@ -33,15 +35,16 @@ export function scopedPdsSessions({ clientFor, jwks }) {
   return {
     jwks,
     async restoreFor(actor, { audience, method }) {
-      const partition = sessionPartition(`rpc:${method}?`);
-      const options = partition ? [partition, 'join-and-memberships', null] : [null, 'join', 'join-and-memberships'];
+      const partition = method === 'org.atgrp.internal.listMembers' ? 'club' : sessionPartition(`rpc:${method}?`);
+      const options = partition === 'club' ? ['club']
+        : [...(partition ? [partition, 'join-and-memberships', null] : [null, 'join', 'join-and-memberships']), 'club'];
       for await (const { session, permissions } of available(actor, options)) {
         if (hasGroupPermission(permissions, audience, method)) return session;
       }
     },
     async hasPermissions(actor, required) {
       const missing = new Set(required);
-      for await (const { permissions } of available(actor, [null, 'join', 'memberships', 'join-and-memberships'])) {
+      for await (const { permissions } of available(actor, [null, 'join', 'memberships', 'join-and-memberships', 'club'])) {
         for (const scope of permissions) missing.delete(scope);
         if (!missing.size) return true;
       }

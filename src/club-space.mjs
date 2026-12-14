@@ -5,11 +5,12 @@ const spaceType = 'app.collectivesocial.group.space';
 const defaultKey = 'book-club';
 export const rehearsalSpaceKey = 'book-club-rehearsal';
 const scheduleSpaceKey = 'book-club-schedule';
+export const discussionSpaceKey = 'book-club-discussion';
 const policyType = 'org.atgrp.policy';
 const roles = ['admin', 'member'];
 
-export function clubSpaceTarget(group, { rehearsal = false, schedule = false } = {}) {
-  const skey = schedule ? scheduleSpaceKey : rehearsal ? rehearsalSpaceKey : defaultKey;
+export function clubSpaceTarget(group, { rehearsal = false, schedule = false, discussion = false } = {}) {
+  const skey = discussion ? discussionSpaceKey : schedule ? scheduleSpaceKey : rehearsal ? rehearsalSpaceKey : defaultKey;
   if (typeof group !== 'string' || !groupDid.test(group)) throw new RequestError(400, 'Expected a group DID');
   const params = new URLSearchParams({ authority: group, skey, action: 'read_self', manage: 'create' });
   return { spaceType, skey, space: `at:space/${group}/${spaceType}/${skey}`, scope: `space:${spaceType}?${params}` };
@@ -21,21 +22,23 @@ export function rehearsalWriteScopes(group) {
     `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`);
 }
 
-function privatePolicy(result, space, permissions) {
+// write puts members in the Space's writer set so their own records sync to
+// readers. permissions are for acting as the group (org.atgrp.policy#grant).
+function privatePolicy(result, space, permissions, write = false) {
   const policy = result?.policy;
   return result?.space === space && policy?.$type === policyType
     && policy.publicRead === false && policy.unlisted === true
     && Array.isArray(policy.grants) && policy.grants.length === roles.length
     && roles.every(role => policy.grants.some(grant => grant?.role === role && grant.read === true
-      && (grant.write === undefined || grant.write === false)
+      && (write ? grant.write === true : grant.write === undefined || grant.write === false)
       && Array.isArray(grant.permissions ?? [])
       && [...(grant.permissions ?? [])].sort().join(' ') === (role === 'admin' ? [...permissions].sort().join(' ') : '')));
 }
 
 // session is an isolated host OAuth session obtained for a steward's explicit group consent.
-export async function provisionClubSpace({ group, session, rehearsal = false, schedule = false }) {
-  const { space, scope, skey } = clubSpaceTarget(group, { rehearsal, schedule });
-  const permissions = schedule
+export async function provisionClubSpace({ group, session, rehearsal = false, schedule = false, discussion = false }) {
+  const { space, scope, skey } = clubSpaceTarget(group, { rehearsal, schedule, discussion });
+  const permissions = discussion ? [] : schedule
     ? ['app.collectivesocial.group.agenda', 'community.lexicon.calendar.event'].map(collection =>
       `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection, action: 'create' })}`)
     : rehearsal ? rehearsalWriteScopes(group) : [];
@@ -64,7 +67,7 @@ export async function provisionClubSpace({ group, session, rehearsal = false, sc
     const query = '?' + new URLSearchParams({ space });
     const result = await call('GET', 'getSpace', query);
     if (result.ok) {
-      if (!privatePolicy(result.data, space, permissions)) throw new RequestError(409, 'Existing Space policy needs review');
+      if (!privatePolicy(result.data, space, permissions, discussion)) throw new RequestError(409, 'Existing Space policy needs review');
       return true;
     }
     if (result.status === 400 && result.data?.error === 'SpaceNotFound') return false;
@@ -75,7 +78,8 @@ export async function provisionClubSpace({ group, session, rehearsal = false, sc
   let created;
   try {
     created = await call('POST', 'createSpace', '', { spaceType, skey, policy: {
-      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true, ...(role === 'admin' && permissions.length > 0 && { permissions }) })),
+      $type: policyType, publicRead: false, unlisted: true, grants: roles.map(role => ({ role, read: true, ...(discussion && { write: true }),
+        ...(role === 'admin' && permissions.length > 0 && { permissions }) })),
     } });
   } catch {
     // The host may have persisted the Space before the connection dropped.

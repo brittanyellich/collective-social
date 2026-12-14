@@ -5,14 +5,15 @@ import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs'
 import { publicGroupMeta } from '../src/public-group-meta.mjs';
 import { openGroupIndex, syncGroupIndex } from '../src/group-index.mjs';
 import { membershipScope } from '../src/group-directory.mjs';
-import { mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
+import { clubAgendaScope, discussionReadScope, discussionWriteScope, mcpDirectoryBinding, rehearsalItemScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
+import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
 if (!configPath && !configJSON) throw new Error('Set the private issuer configuration');
 const config = JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
-const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, clubAgenda, clubDiscussion, club, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -24,7 +25,7 @@ const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
   groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
-  pdsOAuthClient, rehearsalLists,
+  pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
     clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,
@@ -36,7 +37,7 @@ const loopbackCallbacks = config.clients.flatMap(client => client.redirect_uris 
   .map(uri => new URL(uri))
   .filter(uri => uri.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(uri.hostname))
   .map(uri => uri.origin);
-const formActions = ["'self'", 'https:', ...new Set(loopbackCallbacks)].join(' ');
+const formActions = ["'self'", 'https:', ...new Set(loopbackCallbacks), ...registrationFormActions(!!registration)].join(' ');
 
 function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
   res.writeHead(status, { 'content-type': contentType, 'cache-control': 'no-store',
@@ -44,6 +45,10 @@ function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
     // Keep the Origin on issuer form posts without sending a referrer to the PDS.
     'referrer-policy': contentType.startsWith('text/html') ? 'same-origin' : 'no-referrer' });
   res.end(body);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 }
 
 async function forward(res, response) {
@@ -72,6 +77,11 @@ async function interaction(req, res, url) {
   const wantsJoin = scopes.has(joinScope);
   const wantsMemberships = scopes.has(membershipScope);
   const wantsRehearsal = scopes.has(rehearsalItemScope);
+  const wantsDiscussion = !!clubDiscussion && scopes.has(discussionReadScope);
+  const wantsDiscussionWrite = wantsDiscussion && club.spaceWrites.length > 0 && scopes.has(discussionWriteScope);
+  const wantsClub = !!club && (scopes.has(clubAgendaScope) || wantsDiscussion);
+  const clubAudiences = wantsClub ? [club.audience] : [];
+  const spaceWrites = wantsDiscussionWrite ? club.spaceWrites : [];
   if (details.prompt.name === 'login') {
     if (req.method === 'GET') {
       const actor = await bridge.resumeLogin(details.uid);
@@ -90,7 +100,7 @@ async function interaction(req, res, url) {
       }
       if (!accountId) return send(res, 400, 'Enter an AT Protocol handle or DID to continue.');
       return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin,
-        memberships: wantsMemberships, directory: accountId === config.groups.directoryActor }));
+        memberships: wantsMemberships, club: clubAudiences, spaceWrites, directory: accountId === config.groups.directoryActor }));
     }
   }
 
@@ -104,23 +114,32 @@ async function interaction(req, res, url) {
       const actions = ['list public groups'];
       if (wantsJoin) actions.push('join open groups or request admission');
       if (wantsMemberships) actions.push('list my memberships');
+      if (wantsClub) actions.push('read the club book, reading plan and meetups in groups I belong to');
+      if (wantsDiscussion) actions.push('read club section discussions');
+      if (wantsDiscussionWrite) actions.push('post replies and mark sections finished as me');
       if (wantsRehearsal) actions.push('read and add a private rehearsal list item');
       const action = 'Allow Collective to ' + actions.join(', ');
+      const client = await provider.Client.find(String(details.params.client_id));
+      const returnHost = URL.parse(String(details.params.redirect_uri ?? ''))?.host ?? 'unknown';
       return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
+        + '<p>App: <strong>' + escapeHtml(client?.clientName ?? 'Unnamed MCP client') + '</strong>. After you approve, you return to <strong>'
+        + escapeHtml(returnHost) + '</strong>. Only continue if you started this connection.</p>'
         + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
-    if (wantsJoin || wantsMemberships) {
+    if (wantsJoin || wantsMemberships || wantsClub) {
       if (accountId === config.groups.directoryActor) return send(res, 403, 'The directory account only discovers public groups');
-      const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships }).split(' ');
+      const needed = groupPdsScopes(config.audiences, { joinAccess: wantsJoin, memberships: wantsMemberships, club: clubAudiences, spaceWrites }).split(' ');
       if (!await pdsOAuthClient.hasPermissions(accountId, needed)) {
-        if (resumed) return send(res, 400, 'PDS authorization did not include group join access');
-        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships }));
+        if (resumed) return send(res, 400, 'PDS authorization did not include the requested group access');
+        return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin, memberships: wantsMemberships, club: clubAudiences, spaceWrites }));
       }
     }
     const grant = details.grantId ? await provider.Grant.find(details.grantId) :
       new provider.Grant({ accountId, clientId: details.params.client_id });
-    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope, ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
+    const grantScopes = pendingScopes.filter(scope => [mcpScope, joinScope, membershipScope, ...(wantsClub && scopes.has(clubAgendaScope) ? [clubAgendaScope] : []),
+      ...(wantsDiscussion ? [discussionReadScope] : []), ...(wantsDiscussionWrite ? [discussionWriteScope] : []),
+      ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
     if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
     if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
     const grantId = await grant.save();
@@ -157,10 +176,13 @@ const server = createServer(async (req, res) => {
     if (browser?.club?.edit && req.method === 'GET' && url.pathname === '/browser/club-space/edit/client.json') {
       return send(res, 200, JSON.stringify(browser.club.edit.metadata), 'application/json');
     }
+    if (browser?.club?.discussion && req.method === 'GET' && url.pathname === '/browser/club-space/discussion/client.json') {
+      return send(res, 200, JSON.stringify(browser.club.discussion.metadata), 'application/json');
+    }
     if (browser?.club?.meeting && req.method === 'GET' && url.pathname === '/browser/club-space/meeting/client.json') {
       return send(res, 200, JSON.stringify(browser.club.meeting.metadata), 'application/json');
     }
-    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|group-join|club-space\/((write|item|edit|meeting)\/)?(begin|callback))$/.test(url.pathname)) {
+    if (browser && /^\/browser\/(login|callback|logout|session|read|discussion|group-join|club-space\/((write|item|edit|meeting|discussion)\/)?(begin|callback))$/.test(url.pathname)) {
       const supplied = Buffer.from(req.headers['x-collective-service-key'] ?? '');
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(new URL(url.pathname + url.search, browser.origin), {
@@ -179,6 +201,13 @@ const server = createServer(async (req, res) => {
       return forward(res, await bridge.callback(new Request(url, { method: req.method, headers: req.headers })));
     }
     if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
+    if (url.pathname === '/.well-known/oauth-authorization-server' && req.method === 'GET') {
+      req.url = '/.well-known/openid-configuration';
+    }
+    if (registration && url.pathname === '/reg' && req.method === 'POST') {
+      const rejected = await screenRegistration(req, registration);
+      if (rejected) return send(res, 400, JSON.stringify(rejected), 'application/json');
+    }
     return oidc(req, res);
   } catch {
     if (res.headersSent) return res.end();

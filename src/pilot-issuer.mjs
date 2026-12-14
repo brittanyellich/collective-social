@@ -7,12 +7,12 @@ import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-edi
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
 import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
-import { rehearsalItemScope } from './mcp-directory-binding.mjs';
+import { clubAgendaScope, discussionReadScope, discussionWriteScope, rehearsalItemScope } from './mcp-directory-binding.mjs';
 import { RequestError } from './state.mjs';
 import { spaceGroupLists } from './space-group-lists.mjs';
 import { clubSpaceReader } from './club-space-reader.mjs';
 import { rehearsalItemLease, rehearsalList, stewardRehearsal } from './club-space-rehearsal.mjs';
-import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
+import { clubSpaceTarget, provisionClubSpace, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
 import { browserBookHive, browserReading } from './browser-reading.mjs';
@@ -26,6 +26,7 @@ import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, groupDirectory, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
+import { defaultRegistrationHosts } from './issuer-registration.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
 
@@ -42,6 +43,23 @@ export async function createPilotIssuer(config) {
   if (!config.clients?.length || !config.cookieKeys?.length || !config.issuerJwks?.keys?.length
     || !config.pdsKeyset?.length || !config.introspection?.client_id || !config.introspection?.client_secret
     || !config.audiences?.length) throw new TypeError('Incomplete pilot issuer configuration');
+  const clubHost = config.clubSpace && config.groups?.listings?.[config.clubSpace.group];
+  const mcpClub = config.clubSpace?.mcpRead === true && config.clubSpace.readAgenda === true
+    && (config.clubSpace.setupScheduleSpace === true || config.clubSpace.rehearsal !== true) ? clubHost : undefined;
+  if (config.clubSpace?.mcpRead === true && (!mcpClub || URL.parse(mcpClub.origin)?.origin !== mcpClub.origin
+    || !config.audiences?.includes(mcpClub.audience))) throw new TypeError('MCP club reads need the pinned club Group Host and audience');
+  const registration = config.registration?.enabled === true;
+  if (registration && config.registration.httpsHosts !== undefined && (!Array.isArray(config.registration.httpsHosts)
+    || config.registration.httpsHosts.some(host => typeof host !== 'string' || URL.parse('https://' + host)?.host !== host))) {
+    throw new TypeError('Expected registration HTTPS hostnames');
+  }
+  const mcpDiscussion = config.clubSpace?.mcpDiscussion === true;
+  const mcpDiscussionWrite = mcpDiscussion && config.clubSpace.mcpDiscussionWrite === true;
+  if (mcpDiscussion && (!mcpClub || config.clubSpace.discussionSpace !== true)) {
+    throw new TypeError('MCP discussion needs MCP club reads and the discussion Space');
+  }
+  const mcpSpaceWrites = mcpDiscussionWrite ? [clubResponseCollection, clubProgressCollection]
+    .map(collection => createDiscussionScope(config.clubSpace.group, collection, { discussion: true })) : [];
   const callbackUrl = new URL('/atproto/callback', issuer).href;
   const clientId = new URL('/atproto/client.json', issuer).href;
   const interactionPath = (id) => '/interaction/' + id;
@@ -52,6 +70,9 @@ export async function createPilotIssuer(config) {
   let browserFetch;
   let itemLease;
   let rehearsalLists;
+  let mcpFetch;
+  let clubAgenda;
+  let clubDiscussion;
   const itemPilot = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true
     && config.clubSpace?.writeItems === true;
   try {
@@ -62,7 +83,7 @@ export async function createPilotIssuer(config) {
       redirect_uris: [callbackUrl], grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: 'private_key_jwt',
       token_endpoint_auth_signing_alg: 'ES256', dpop_bound_access_tokens: true,
-      scope: groupPdsScopes(config.audiences, { memberships: true }), jwks_uri: new URL('/atproto/jwks.json', issuer).href,
+      scope: groupPdsScopes(config.audiences, { memberships: true, club: mcpClub ? [mcpClub.audience] : [], spaceWrites: mcpSpaceWrites }), jwks_uri: new URL('/atproto/jwks.json', issuer).href,
     };
     const keyset = await Promise.all(config.pdsKeyset.map(key => JoseKey.fromJWK(key)));
     const locks = new Map();
@@ -86,7 +107,7 @@ export async function createPilotIssuer(config) {
     };
     const clientFor = ({ actor, attempt, scope }) => makeClient({ actor, attempt, partition: sessionPartition(scope) });
     const lookupClients = new Map();
-    for (const partition of [null, 'join', 'memberships', 'join-and-memberships']) {
+    for (const partition of [null, 'join', 'memberships', 'join-and-memberships', 'club']) {
       lookupClients.set(partition, makeClient({ attempt: 'service', partition }));
     }
     const pdsOAuthClient = scopedPdsSessions({
@@ -105,10 +126,12 @@ export async function createPilotIssuer(config) {
         devInteractions: { enabled: false },
         introspection: { enabled: true, allowedPolicy: (_ctx, client) => client.clientId === config.introspection.client_id },
         revocation: { enabled: true },
+        ...(registration && { registration: { enabled: true, initialAccessToken: false, issueRegistrationAccessToken: false } }),
         resourceIndicators: { enabled: true, defaultResource: () => resource.href,
           getResourceServerInfo: (_ctx, indicator) => {
             if (indicator !== resource.href) throw new Error('Unknown resource');
-            return { audience: indicator, scope: [mcpScope, joinScope, membershipScope, ...(itemPilot ? [rehearsalItemScope] : [])].join(' '), accessTokenFormat: 'opaque' };
+            return { audience: indicator, scope: [mcpScope, joinScope, membershipScope, ...(mcpClub ? [clubAgendaScope] : []),
+              ...(mcpDiscussion ? [discussionReadScope] : []), ...(mcpDiscussionWrite ? [discussionWriteScope] : []), ...(itemPilot ? [rehearsalItemScope] : [])].join(' '), accessTokenFormat: 'opaque' };
           } },
       },
       findAccount: async (_ctx, id) => groupDid.test(id) ? { accountId: id, claims: async () => ({ sub: id }) } : undefined,
@@ -124,6 +147,43 @@ export async function createPilotIssuer(config) {
       const { did } = await lookupClients.get(null).identityResolver.resolve(handle, { signal: AbortSignal.timeout(8000) });
       return did;
     }
+    if (mcpClub) {
+      const schedule = config.clubSpace.setupScheduleSpace === true;
+      const { group } = config.clubSpace;
+      mcpFetch = createSafeFetch({ allowImplicitRedirect: true });
+      const reader = clubSpaceReader({ group, host: mcpClub, schedule, readAgenda: true, fetch: mcpFetch,
+        credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
+      const readBook = async ({ uri }) => {
+        const { repo } = bookReference(uri);
+        const library = await browserBookHive(repo, { fetch: mcpFetch,
+          resolveIdentity: did => lookupClients.get(null).identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }) });
+        return library.book(uri);
+      };
+      clubAgenda = ({ actor, group: target }) => {
+        if (target !== group) throw new RequestError(404, 'Group unavailable');
+        return spaceClubAgenda({ actor, ...reader, schedule, readBook })(target);
+      };
+      if (mcpDiscussion) {
+        const discussionReader = clubSpaceReader({ group, host: mcpClub, discussion: true, fetch: mcpFetch,
+          credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
+        // Per call: the thread rechecks live membership, and writes recheck the
+        // member's own PDS grant and the discussion Space policy.
+        clubDiscussion = ({ actor }) => {
+          const readAgenda = target => clubAgenda({ actor, group: target });
+          const thread = (target, section) => {
+            if (target !== group) throw new RequestError(404, 'Group unavailable');
+            return spaceClubDiscussion({ actor, readAgenda, ...discussionReader, discussion: true })(target, section);
+          };
+          if (!mcpDiscussionWrite) return { thread };
+          const writer = async () => spaceClubDiscussionWriter({ actor, session: await lookupClients.get('club').restore(actor)
+              .catch(() => { throw new RequestError(403, 'Member Space approval is required'); }),
+            ...discussionReader, discussion: true, readThread: thread });
+          return { thread,
+            post: async (target, section, input) => (await writer()).post(target, section, input),
+            finishSection: async (target, section) => (await writer()).finishSection(target, section) };
+        };
+      }
+    }
     let browser;
     if (config.browserOrigin) {
       const browserUrl = new URL(config.browserOrigin);
@@ -135,10 +195,12 @@ export async function createPilotIssuer(config) {
       const browserJoin = config.groups?.browserJoin === true;
       const schedule = config.clubSpace?.setupScheduleSpace === true;
       const readClubAgenda = (schedule || config.clubSpace?.rehearsal !== true) && config.clubSpace?.readAgenda === true;
-      const readClubDiscussion = readClubAgenda && !schedule && config.clubSpace?.readDiscussion === true;
+      // Schedule mode keeps the old read-only club Space, so discussion there needs the member-write discussion Space.
+      const discussionSpace = config.clubSpace?.discussionSpace === true;
+      const readClubDiscussion = readClubAgenda && (discussionSpace || !schedule) && config.clubSpace?.readDiscussion === true;
       const writeClubDiscussion = readClubDiscussion && config.clubSpace?.writeDiscussion === true;
       const discussionScopes = writeClubDiscussion ? [clubResponseCollection, clubProgressCollection]
-        .map(collection => createDiscussionScope(config.clubSpace.group, collection)) : [];
+        .map(collection => createDiscussionScope(config.clubSpace.group, collection, { discussion: discussionSpace })) : [];
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
         redirect_uris: [new URL('/browser/callback', browserUrl).href],
         scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }), ...discussionScopes].join(' '),
@@ -183,12 +245,17 @@ export async function createPilotIssuer(config) {
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
+      const discussionReader = readClubDiscussion && discussionSpace ? clubSpaceReader({
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], discussion: true,
+        credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
+        fetch: browserFetch,
+      }) : agendaReader;
       const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did),
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
         fetch: browserFetch,
         sectionProgress: readClubDiscussion ? context => context.group === config.clubSpace.group
-          ? clubSectionProgress(context, agendaReader) : undefined : undefined,
+          ? clubSectionProgress(context, { ...discussionReader, discussion: discussionSpace }) : undefined : undefined,
         agenda: agendaReader ? ({ actor, group, readBook }) => group === config.clubSpace.group
           ? spaceClubAgenda({ actor, readBook, ...agendaReader, schedule })(group) : { list: [] } : undefined });
       let club;
@@ -245,6 +312,18 @@ export async function createPilotIssuer(config) {
           origin: browserUrl.origin, hostOrigin, group, rehearsal, schedule, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision: actor => actor === steward,
         }) };
+        if (config.clubSpace.discussionSpace === true) {
+          const callbackPath = '/browser/club-space/discussion/callback';
+          const clientId = new URL('/browser/club-space/discussion/client.json', issuer).href;
+          const metadata = { ...clubMetadata, client_id: clientId, client_name: 'Collective Social Discussion Setup',
+            redirect_uris: [new URL(callbackPath, browserUrl).href],
+            scope: 'atproto ' + clubSpaceTarget(group, { discussion: true }).scope };
+          const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+          club.discussion = { metadata, ...clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
+            scope: metadata.scope, attempts: store('club-consent'), clientFor: makeClubClient(metadata, store),
+            canProvision: actor => actor === steward,
+            afterApproval: ({ session }) => provisionClubSpace({ group, session, discussion: true }) }) };
+        }
         if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
           const callbackPath = '/browser/club-space/meeting/callback';
           const clientId = new URL('/browser/club-space/meeting/client.json', issuer).href;
@@ -295,7 +374,7 @@ export async function createPilotIssuer(config) {
         }
         if (readClubDiscussion) {
           club.readThread = (actor, group, section, agenda) =>
-            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...agendaReader })(group, section);
+            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section);
           if (writeClubDiscussion) {
             club.canWriteThread = async (actor, target) => {
               if (target !== group) return false;
@@ -303,11 +382,12 @@ export async function createPilotIssuer(config) {
               const token = await session.getTokenInfo();
               return session.did === actor && token.sub === actor
                 && discussionScopes.every(scope => token.scope?.split(' ').includes(scope))
-                && await agendaReader.canWriteSpace({ actor, group, space: clubSpaceTarget(group).space, collection: clubResponseCollection });
+                && await discussionReader.canWriteSpace({ actor, group, space: clubSpaceTarget(group, { discussion: discussionSpace }).space,
+                  collection: clubResponseCollection });
             };
             club.writeThread = async ({ actor, group, section, agenda, input, finish }) => {
               const writer = spaceClubDiscussionWriter({ actor, session: await browserClient.restore(actor),
-                ...agendaReader, readThread: (target, part) => club.readThread(actor, target, part, agenda) });
+                ...discussionReader, discussion: discussionSpace, readThread: (target, part) => club.readThread(actor, target, part, agenda) });
               return finish ? writer.finishSection(group, section) : writer.post(group, section, input);
             };
           }
@@ -400,13 +480,16 @@ export async function createPilotIssuer(config) {
           scope: browserClientMetadata.scope, read, club, directory }) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
+      clubAgenda, clubDiscussion, club: mcpClub && { audience: mcpClub.audience, spaceWrites: mcpSpaceWrites },
+      registration: registration && { httpsHosts: config.registration.httpsHosts ?? defaultRegistrationHosts },
       prune: grants.prune, async close() {
-        await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose]();
+        await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose](); await mcpFetch?.[Symbol.asyncDispose]();
       } };
   } catch (error) {
     state.close();
     grants?.close();
     await browserFetch?.[Symbol.asyncDispose]();
+    await mcpFetch?.[Symbol.asyncDispose]();
     throw error;
   }
 }
