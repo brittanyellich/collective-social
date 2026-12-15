@@ -7,7 +7,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookView, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -166,6 +166,20 @@ async function handler(request, env) {
       return result.status >= 400 ? text('The club discussion change could not be saved.', result.status) : result;
     }
   }
+  if (browser && request.method === 'POST') {
+    const suggestionPath = /^\/groups\/([^/]+)\/suggestions(\/withdraw)?$/.exec(url.pathname);
+    if (suggestionPath) {
+      const group = decodeURIComponent(suggestionPath[1]);
+      if (!groupDid.test(group)) return text('Group unavailable', 404);
+      const action = suggestionPath[2] ? 'withdraw' : 'suggest';
+      const input = await form(request, action === 'withdraw' ? z.object({ ref: z.string().max(1200) }) : z.object({
+        kind: z.enum(['link', 'book']), url: z.string().max(2048).optional(), title: z.string().max(100).optional(),
+        uri: z.string().max(768).optional(), note: z.string().max(500).optional(), requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+      }));
+      const result = await browser(request, '/browser/suggestions?' + new URLSearchParams({ group, action }), new URLSearchParams(input).toString());
+      return result.status >= 400 ? text('The suggestion could not be saved.', result.status) : result;
+    }
+  }
   const boundListRoute = env.GROUPS && /^\/groups\/[^/]+\/lists(?:\/[^/]+)?$/.test(url.pathname);
   const calendarPath = /^\/groups\/([^/]+)\/meetups\/([234567abcdefghijklmnopqrstuvwxyz]{13})\.ics$/.exec(url.pathname);
   if (browser && request.method === 'GET' && calendarPath) {
@@ -185,12 +199,12 @@ async function handler(request, env) {
     } });
   }
   if (browser && request.method === 'GET' && !boundListRoute) {
-    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+)|(\/club))?$/.exec(url.pathname);
+    const groupPath = /^\/groups\/([^/]+)(?:(\/lists)|\/sections\/([^/]+)|(\/club)|(\/suggestions))?$/.exec(url.pathname);
     const group = groupPath ? decodeURIComponent(groupPath[1]) : undefined;
     const section = groupPath?.[3] ? decodeURIComponent(groupPath[3]) : undefined;
     if (section && !key.safeParse(section).success) return text('Section unavailable', 404);
     const views = { '/': 'home', '/groups': 'groups', '/shelves': 'shelves', '/profile': 'profile' };
-    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : section ? 'club-thread' : groupPath[4] ? 'group' : 'group-hub') :
+    const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : groupPath[5] ? 'club-suggestions' : section ? 'club-thread' : groupPath[4] ? 'group' : 'group-hub') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
     const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100) }), ...(group && { group }), ...(section && { section }) });
@@ -203,7 +217,7 @@ async function handler(request, env) {
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
-    if (response.status === 403 && ['club-lists', 'club-thread'].includes(view)) return text('Sign out and sign in again to approve private club access.', 403);
+    if (response.status === 403 && ['club-lists', 'club-thread', 'club-suggestions'].includes(view)) return text('Sign out and sign in again to approve private club access.', 403);
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
@@ -218,8 +232,10 @@ async function handler(request, env) {
     }
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
+    if (view === 'club-suggestions') return html('Suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }) + signOut, data.viewer, '/groups');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }) + signOut, data.viewer, '/groups');
-    const lists = data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '';
+    const lists = (data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '')
+      + (data.hasSuggestions ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Suggestions</a></p>` : '');
     const status = url.searchParams.get('club-space');
     const spaceLabel = data.scheduleSpace ? 'Book Club Schedule Space' : data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
@@ -234,7 +250,7 @@ ${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/dis
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
     if (view === 'group-hub') return html(data.group.name,
-      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries }) + signOut,
+      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions }) + signOut,
       data.viewer, '/groups');
     const meetingStatus = url.searchParams.get('meeting');
     const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'

@@ -160,6 +160,29 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return new Response(null, { status, headers: defaults });
       }
     }
+    if (club?.suggestions && request.method === 'POST' && url.pathname === '/browser/suggestions') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const group = url.searchParams.get('group');
+      const action = url.searchParams.get('action');
+      if (group !== club.group || !['suggest', 'withdraw'].includes(action)) return new Response(null, { status: 404, headers: defaults });
+      try {
+        const value = await request.text();
+        if (value.length > 8000) return new Response(null, { status: 400, headers: defaults });
+        const fields = new URLSearchParams(value);
+        const service = await club.suggestions(saved.actor);
+        if (action === 'withdraw') await service.withdraw(group, fields.get('ref'));
+        else {
+          const kind = fields.get('kind');
+          const source = kind === 'link' ? { kind, url: fields.get('url'), title: fields.get('title') } : { kind, uri: fields.get('uri') };
+          await service.suggest(group, { source, note: fields.get('note') || undefined, requestId: fields.get('requestId') });
+        }
+        return redirect('/groups/' + encodeURIComponent(group) + '/suggestions?suggestion=' + (action === 'withdraw' ? 'withdrawn' : 'saved'));
+      } catch (error) {
+        const status = [400, 403, 404, 409].includes(error.status) ? error.status : error.name === 'ZodError' ? 400 : 502;
+        return new Response(null, { status, headers: defaults });
+      }
+    }
     if (directory?.join && request.method === 'POST' && url.pathname === '/browser/group-join') {
       const saved = await current(request);
       if (!saved) return denied();
@@ -186,6 +209,14 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
+        if (view === 'club-suggestions') {
+          if (!club?.suggestions || group !== club.group) return new Response(null, { status: 404, headers: defaults });
+          const result = await read(saved, 'group', group);
+          const suggestions = await (await club.suggestions(saved.actor)).list(group);
+          // Stewards promote book picks into the group-owned list with the existing list-edit approval.
+          const canPromote = !!club.edit && saved.actor === club.steward;
+          return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote }, { headers: defaults });
+        }
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
@@ -209,6 +240,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           result.group.hasDiscussion = true;
         }
         if (['group', 'group-hub'].includes(view) && club?.readLists && group === club.group) result.hasClubLists = true;
+        if (['group', 'group-hub'].includes(view) && club?.suggestions && group === club.group) result.hasSuggestions = true;
         if (view === 'group-hub' && result.hasClubLists) {
           try {
             const { lists } = await club.readLists(saved.actor, group);

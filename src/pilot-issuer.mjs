@@ -6,6 +6,7 @@ import { bookReference } from './bookhive.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
 import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
+import { spaceClubSuggestions, suggestionScope } from './space-club-suggestions.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, rehearsalItemScope } from './mcp-directory-binding.mjs';
 import { RequestError } from './state.mjs';
@@ -201,9 +202,12 @@ export async function createPilotIssuer(config) {
       const writeClubDiscussion = readClubDiscussion && config.clubSpace?.writeDiscussion === true;
       const discussionScopes = writeClubDiscussion ? [clubResponseCollection, clubProgressCollection]
         .map(collection => createDiscussionScope(config.clubSpace.group, collection, { discussion: discussionSpace })) : [];
+      const browserSuggestions = discussionSpace && readClubAgenda && config.clubSpace?.suggestions === true;
+      if (config.clubSpace?.suggestions === true && !browserSuggestions) throw new TypeError('Suggestions need the discussion Space and club reads');
+      const suggestionScopes = browserSuggestions ? ['create', 'delete'].map(action => suggestionScope(config.clubSpace.group, action)) : [];
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
         redirect_uris: [new URL('/browser/callback', browserUrl).href],
-        scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }), ...discussionScopes].join(' '),
+        scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }), ...discussionScopes, ...suggestionScopes].join(' '),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -245,7 +249,7 @@ export async function createPilotIssuer(config) {
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
-      const discussionReader = readClubDiscussion && discussionSpace ? clubSpaceReader({
+      const discussionReader = (readClubDiscussion || browserSuggestions) && discussionSpace ? clubSpaceReader({
         group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], discussion: true,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
@@ -371,6 +375,10 @@ export async function createPilotIssuer(config) {
             }
             return consent.begin(actor, target, { proposal, append: !!current.club?.meeting });
           } };
+        }
+        if (browserSuggestions) {
+          club.suggestions = async actor => spaceClubSuggestions({ actor, group, ...discussionReader,
+            session: await browserClient.restore(actor).catch(() => undefined) });
         }
         if (readClubDiscussion) {
           club.readThread = (actor, group, section, agenda) =>

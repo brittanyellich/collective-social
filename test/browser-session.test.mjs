@@ -59,6 +59,12 @@ test('browser session survives restart, checks upstream access, and clears at lo
       assert.equal(params.get('state'), 'discussion-approval');
     },
   };
+  const suggested = [];
+  club.suggestions = async did => ({
+    list: async target => ({ suggestions: [{ ref: 'at:space/one', actor: did, mine: true }], target }),
+    suggest: async (target, input) => suggested.push(['suggest', target, input]),
+    withdraw: async (target, ref) => suggested.push(['withdraw', target, ref]),
+  });
   club.readLists = async () => ({ lists: [{ id: 'space-rehearsal' }, { id: 'different-list' }] });
   club.edit = {
     canRename: false,
@@ -138,7 +144,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await join({ origin, cookie: browserCookie })).headers.get('location'), '/groups/did%3Aplc%3Apublic');
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, canSetUpSpace: true, canSetUpDiscussion: true, rehearsalSpace: true, canSeedRehearsal: true });
+    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, hasSuggestions: true, canSetUpSpace: true, canSetUpDiscussion: true, rehearsalSpace: true, canSeedRehearsal: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });
@@ -176,6 +182,24 @@ test('browser session survives restart, checks upstream access, and clears at lo
     const discussionDone = await second.handle(new Request(origin + '/browser/club-space/discussion/callback?state=discussion-approval',
       { headers: { cookie: browserCookie } }));
     assert.equal(discussionDone.headers.get('location'), '/groups/did%3Aplc%3Aclub?club-space=discussion-ready');
+    const suggestions = await second.handle(new Request(origin + '/browser/read?view=club-suggestions&group=' + group,
+      { headers: { cookie: browserCookie } }));
+    const suggestionData = await suggestions.json();
+    assert.equal(suggestionData.suggestions[0].ref, 'at:space/one');
+    assert.equal(suggestionData.canPromote, true);
+    assert.equal((await second.handle(new Request(origin + '/browser/read?view=club-suggestions&group=did:plc:other',
+      { headers: { cookie: browserCookie } }))).status, 404);
+    const suggest = (action, body, cookie = browserCookie, target = group) => second.handle(new Request(
+      origin + '/browser/suggestions?' + new URLSearchParams({ group: target, action }),
+      { method: 'POST', headers: { origin, ...(cookie && { cookie }) }, body: new URLSearchParams(body) }));
+    assert.equal((await suggest('suggest', { kind: 'link', url: 'https://example.org/', title: 'Ex', requestId: 'suggest-0001' }, null)).status, 401);
+    assert.equal((await suggest('suggest', {}, browserCookie, 'did:plc:other')).status, 404);
+    assert.equal((await suggest('suggest', { kind: 'link', url: 'https://example.org/', title: 'Ex', requestId: 'suggest-0001' }))
+      .headers.get('location'), '/groups/did%3Aplc%3Aclub/suggestions?suggestion=saved');
+    assert.equal((await suggest('withdraw', { ref: 'at:space/one' })).headers.get('location'), '/groups/did%3Aplc%3Aclub/suggestions?suggestion=withdrawn');
+    assert.deepEqual(suggested, [
+      ['suggest', group, { source: { kind: 'link', url: 'https://example.org/', title: 'Ex' }, note: undefined, requestId: 'suggest-0001' }],
+      ['withdraw', group, 'at:space/one']]);
     const post = (cookie, caller, target = group) => second.handle(new Request(
       origin + '/browser/discussion?' + new URLSearchParams({ group: target, section: 'opening', action: 'post' }), {
         method: 'POST', headers: { origin: caller, ...(cookie && { cookie }) },

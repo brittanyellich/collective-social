@@ -139,6 +139,15 @@ test('the discussion Space setup is opt-in and steward-only', async t => {
   } finally {
     await issuer.close();
   }
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, discussionSpace: false, suggestions: true } }), /Suggestions/);
+  const suggestions = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, suggestions: true } });
+  try {
+    const service = await suggestions.browser.club.suggestions('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa');
+    assert.deepEqual(Object.keys(service).sort(), ['list', 'suggest', 'withdraw']);
+    await assert.rejects(service.suggest(group, { source: { kind: 'link', url: 'https://example.org/', title: 'Ex' }, requestId: 'suggest-0001' }));
+  } finally {
+    await suggestions.close();
+  }
   const reads = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readDiscussion: true, writeDiscussion: true } });
   try {
     assert.ok(reads.browser.club.readThread && reads.browser.club.writeThread);
