@@ -1,4 +1,5 @@
 import { clubProgressCollection, clubResponseCollection } from './space-club-discussion.mjs';
+import { clubSuggestionCollection } from './space-club-suggestions.mjs';
 import { agendaCollection } from './space-club-agenda.mjs';
 import { calendarEvent } from './club-meeting.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
@@ -27,7 +28,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     return response.json();
   }
 
-  const collections = discussion ? [clubProgressCollection, clubResponseCollection, policyCollection] : [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
+  const collections = discussion ? [clubProgressCollection, clubResponseCollection, clubSuggestionCollection, policyCollection] : [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
     ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection, policyCollection] : [])];
   const reader = {
     async membership({ actor, group: target }) {
@@ -36,6 +37,20 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
       const member = result.members?.find(row => row.actor?.did === actor);
       if (!member || !Array.isArray(member.roles)) return;
       return { did: actor, roles: member.roles.map(({ role }) => role).filter(role => typeof role === 'string') };
+    },
+    // Current member DIDs, so merged views drop records from people who left.
+    async members({ actor, group: target }) {
+      if (target !== group || !groupDid.test(actor ?? '')) throw new RequestError(404, 'Group unavailable');
+      const dids = [];
+      let cursor;
+      for (let page = 0; page < 10; page += 1) {
+        const result = await query(actor, 'listMembers', { group, limit: 100, ...(cursor && { cursor }) });
+        if (!Array.isArray(result.members)) throw new RequestError(502, 'Invalid member list');
+        dids.push(...result.members.map(row => row.actor?.did).filter(did => groupDid.test(did ?? '')));
+        if (!result.cursor) return dids;
+        cursor = result.cursor;
+      }
+      throw new RequestError(502, 'Group Host returned too many pages');
     },
     async records({ actor, group: target, space: requested, collection, uri, field, equals }) {
       if (target !== group || requested !== space || !groupDid.test(actor ?? '')
@@ -56,7 +71,7 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     },
     async canWriteSpace({ actor, group: target, space: requested, collection }) {
       if (!(readDiscussion || discussion) || rehearsal || target !== group || requested !== space
-        || ![clubProgressCollection, clubResponseCollection].includes(collection)) return false;
+        || ![clubProgressCollection, clubResponseCollection, ...(discussion ? [clubSuggestionCollection] : [])].includes(collection)) return false;
       const member = await reader.membership({ actor, group: target });
       if (!member) return false;
       const uri = `${space}/${group}/${policyCollection}/self`;

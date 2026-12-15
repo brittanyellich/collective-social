@@ -35,7 +35,7 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
     if (!directory && club.includes(audience)) scopes.push(permission(audience, members), permission(audience, spaceRecords));
   }
   // Space record writes on the member's own PDS only ride along with a club read grant.
-  if (!directory && club.length) scopes.push(...spaceWrites.filter(scope => /^space:[^ ]+&action=create$/.test(scope)));
+  if (!directory && club.length) scopes.push(...spaceWrites.filter(scope => /^space:[^ ]+&action=(?:create|delete)$/.test(scope)));
   return scopes.join(' ');
 }
 

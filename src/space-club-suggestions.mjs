@@ -1,0 +1,106 @@
+import { z } from 'zod';
+import { clubSpaceTarget } from './club-space.mjs';
+import { groupDid } from './group-directory.mjs';
+import { listName, listSource, retryId } from './group-list.mjs';
+import { RequestError } from './state.mjs';
+
+export const clubSuggestionCollection = 'app.collectivesocial.group.suggestion';
+
+const record = z.object({ $type: z.literal(clubSuggestionCollection), item: listSource,
+  note: z.string().trim().max(500).optional(), createdAt: z.iso.datetime({ offset: true }) });
+const input = z.strictObject({ source: listSource, note: z.string().trim().max(500).optional(), requestId: retryId });
+
+// Suggestions live in the discussion Space, in each member's own repo.
+export function suggestionScope(group, action) {
+  const { spaceType, skey } = clubSpaceTarget(group, { discussion: true });
+  return `space:${spaceType}?${new URLSearchParams({ authority: group, skey, collection: clubSuggestionCollection, action })}`;
+}
+
+const denied = () => new RequestError(403, 'Member Space approval is required');
+
+// The merged Suggestions view: every current member's own suggestion records.
+// Writes use the member's own PDS session and recheck the grant, live
+// membership and the Space policy on every call.
+export function spaceClubSuggestions({ actor, group, session, membership, members, records, canWriteSpace,
+  now = () => new Date().toISOString() }) {
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  const prefix = repo => `${space}/${repo}/${clubSuggestionCollection}/`;
+
+  async function member(target) {
+    if (target !== group || !groupDid.test(actor ?? '') || (await membership({ actor, group }))?.did !== actor) {
+      throw new RequestError(404, 'Group unavailable');
+    }
+  }
+
+  async function writer(target, action) {
+    await member(target);
+    if (!session || session.did !== actor) throw denied();
+    const token = await session.getTokenInfo();
+    if (token.sub !== actor || !token.scope?.split(' ').includes(suggestionScope(group, action))
+      || !await canWriteSpace({ actor, group, space, collection: clubSuggestionCollection })) throw denied();
+  }
+
+  async function own(uri) {
+    const rows = await records({ actor, group, space, collection: clubSuggestionCollection, uri });
+    return rows.find(row => row.uri === uri && row.repo === actor);
+  }
+
+  async function call(method, body) {
+    try {
+      return await session.fetchHandler('/xrpc/com.atproto.space.' + method, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+    } catch {
+      // The reader decides whether a write with a lost response landed.
+    }
+  }
+
+  return {
+    async list(target) {
+      await member(target);
+      const [roster, rows] = await Promise.all([members({ actor, group }),
+        records({ actor, group, space, collection: clubSuggestionCollection })]);
+      const current = new Set(roster);
+      const suggestions = rows.flatMap(row => {
+        const parsed = record.safeParse(row.value);
+        const key = row.uri?.slice(prefix(row.repo).length);
+        if (!current.has(row.repo) || !row.uri?.startsWith(prefix(row.repo)) || !/^[A-Za-z0-9_-]{1,128}$/.test(key ?? '')
+          || !parsed.success) return [];
+        const { item, note, createdAt } = parsed.data;
+        return [{ ref: row.uri, actor: row.repo, item, ...(note && { note }), createdAt, mine: row.repo === actor }];
+      }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { suggestions };
+    },
+    async suggest(target, value) {
+      const { source, note, requestId } = input.parse(value);
+      if (source.kind === 'link') listName.parse(source.title);
+      await writer(target, 'create');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([group, requestId])));
+      const rkey = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      const uri = prefix(actor) + rkey;
+      const same = row => JSON.stringify(row.value.item) === JSON.stringify(source) && (row.value.note ?? undefined) === (note || undefined);
+      const existing = await own(uri);
+      if (existing) {
+        if (!same(existing)) throw new RequestError(409, 'Request already belongs to a different suggestion');
+        return { uri };
+      }
+      const response = await call('createRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey,
+        record: { $type: clubSuggestionCollection, item: source, ...(note && { note }), createdAt: now() } });
+      if (response?.ok && (await response.json().catch(() => null))?.uri === uri) return { uri };
+      const saved = await own(uri);
+      if (saved && same(saved)) return { uri };
+      throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the suggestion');
+    },
+    async withdraw(target, ref) {
+      if (typeof ref !== 'string' || !ref.startsWith(prefix(actor)) || !/^[A-Za-z0-9_-]{1,128}$/.test(ref.slice(prefix(actor).length))) {
+        throw new RequestError(404, 'Suggestion unavailable');
+      }
+      await writer(target, 'delete');
+      if (!await own(ref)) return { withdrawn: true };
+      const response = await call('deleteRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey: ref.split('/').at(-1) });
+      if (!await own(ref)) return { withdrawn: true };
+      throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the withdrawal');
+    },
+  };
+}

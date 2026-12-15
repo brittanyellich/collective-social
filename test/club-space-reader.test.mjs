@@ -67,3 +67,24 @@ test('member writes require the group-owned private policy and a currently writa
   assert.equal(await reader.canWriteSpace(input), false);
   assert.equal(await reader.canWriteSpace({ ...input, collection: 'app.collectivesocial.group.list' }), false);
 });
+
+test('the discussion reader lists current members and serves suggestions', async () => {
+  const { clubSuggestionCollection } = await import('../src/space-club-suggestions.mjs');
+  const group = 'did:plc:group';
+  const actor = 'did:plc:reader';
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  const reader = clubSpaceReader({ group, discussion: true, host: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' },
+    credential: async () => 'fixture',
+    async fetch(url) {
+      if (url.pathname.endsWith('listMembers')) {
+        assert.equal(url.searchParams.get('q'), null);
+        return url.searchParams.get('cursor') ? Response.json({ members: [{ actor: { did: 'did:plc:two' } }] })
+          : Response.json({ members: [{ actor: { did: actor } }, { actor: { did: 'bad' } }], cursor: 'next' });
+      }
+      assert.equal(url.searchParams.get('collection'), clubSuggestionCollection);
+      return Response.json({ records: ['row'] });
+    } });
+  assert.deepEqual(await reader.members({ actor, group }), [actor, 'did:plc:two']);
+  await assert.rejects(reader.members({ actor, group: 'did:plc:other' }), { status: 404 });
+  assert.deepEqual(await reader.records({ actor, group, space, collection: clubSuggestionCollection }), ['row']);
+});
