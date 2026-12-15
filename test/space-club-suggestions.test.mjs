@@ -73,3 +73,29 @@ test('writes need the member grant, the Space policy and membership', async () =
   await assert.rejects(fixture().service().suggest(group, { ...input, source: { kind: 'link', url: 'http://x.test', title: 'x' } }));
   assert.match(suggestionScope(group, 'create'), /skey=book-club-discussion&collection=app.collectivesocial.group.suggestion&action=create$/);
 });
+
+test('MCP suggestion read and write scopes are separate', async () => {
+  const { mcpDirectoryBinding, suggestionsReadScope, suggestionsWriteScope } = await import('../src/mcp-directory-binding.mjs');
+  let scopes = ['collective:mcp', suggestionsReadScope];
+  const writes = [];
+  const binding = mcpDirectoryBinding({ directory: {},
+    authenticate: async () => ({ actor, subjectType: 'person', scopes }),
+    clubSuggestions: async grant => ({ list: async () => ({ suggestions: [], actor: grant.actor }),
+      suggest: async (...args) => { writes.push(args); return { uri: 'x' }; }, withdraw: async () => ({ withdrawn: true }) }),
+  });
+  const call = (operation, args) => binding.fetch(new Request('https://issuer.test/collective', {
+    method: 'POST', headers: { 'x-collective-channel': 'mcp' }, body: JSON.stringify({ operation, args }),
+  }));
+  const tools = async () => (await (await call('viewer', [])).json()).mcpTools;
+  assert.ok((await tools()).includes('collective_suggestions'));
+  assert.equal((await tools()).includes('collective_suggest'), false);
+  assert.deepEqual(await (await call('suggestions', [group])).json(), { suggestions: [], actor });
+  assert.equal((await call('suggest', [group, {}])).status, 403);
+  scopes = ['collective:mcp', suggestionsWriteScope];
+  assert.equal((await call('suggest', [group, {}])).status, 403);
+  scopes.push(suggestionsReadScope);
+  assert.equal((await call('suggest', [group])).status, 400);
+  assert.deepEqual(await (await call('suggest', [group, { a: 1 }])).json(), { uri: 'x' });
+  assert.deepEqual(await (await call('withdrawSuggestion', [group, 'ref'])).json(), { withdrawn: true });
+  assert.equal(writes.length, 1);
+});

@@ -70,10 +70,20 @@ test('MCP club reads are opt-in and pinned to the configured club group', async 
   await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, readAgenda: false, mcpRead: true } }));
   await assert.rejects(createPilotIssuer({ ...config, audiences: ['did:web:elsewhere.test#atgrp'], clubSpace: { ...config.clubSpace, mcpRead: true } }));
 
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, mcpRead: true, mcpSuggestions: true } }), /MCP suggestions/);
+  const withSuggestions = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, mcpRead: true, discussionSpace: true, suggestions: true, mcpSuggestions: true } });
+  try {
+    assert.equal(withSuggestions.club.suggestionWrites.length, 2);
+    assert.match(withSuggestions.club.suggestionWrites[1], /group.suggestion&action=delete$/);
+    await assert.rejects((await withSuggestions.clubSuggestions({ actor: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' })).list(group));
+  } finally {
+    await withSuggestions.close();
+  }
   const on = await createPilotIssuer({ ...config, clubSpace: { ...config.clubSpace, mcpRead: true } });
   try {
     assert.match(on.clientMetadata.scope, /listSpaceRecords\?aud=did%3Aweb%3Ahost.test%23atgrp/);
-    assert.deepEqual(on.club, { audience: 'did:web:host.test#atgrp', spaceWrites: [] });
+    assert.deepEqual(on.club, { audience: 'did:web:host.test#atgrp', spaceWrites: [], suggestionWrites: [] });
+    assert.equal(on.clubSuggestions, undefined);
     assert.equal(on.clubDiscussion, undefined);
     assert.throws(() => on.clubAgenda({ actor: 'did:plc:member', group: 'did:plc:other' }), { status: 404 });
     // Without a club PDS grant the member's read is refused before any Group Host call.
