@@ -198,11 +198,8 @@ the issuer's `audiences` setting. The tool deduplicates results by group DID
 and reports when a host fails or pagination reaches the read limit. Private
 memberships stay out of `collective_discover_groups`.
 
-The Cloudflare config `wrangler.mcp-preview.jsonc` targets a separate Worker named
-`collective-social-mcp-preview` on workers.dev. It has no fictional member
-state binding and leaves demo mode disabled. Check the bundle with
-`npx wrangler deploy --config wrangler.mcp-preview.jsonc --dry-run`. Before deploying, set the exact preview origin, issuer origin and protected
-group-adapter settings above. Keep the service key in a secret scoped to the preview Worker.
+MCP is served by the main website Worker at `https://collectivesocial.app/mcp`.
+The earlier separate workers.dev MCP preview Worker has been retired.
 
 ### Backfill the public declaration index
 
