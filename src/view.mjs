@@ -112,7 +112,7 @@ const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can
   : policy.kind === 'selectedRoles' ? 'Can add: ' + policy.roles.join(', ')
   : 'Can add: selected members';
 
-export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [] } = {}) {
+export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false } = {}) {
   const base = groupLink(group.id);
   const club = group.club;
   const section = club?.sections.find(item => item.id === club.current);
@@ -135,6 +135,7 @@ ${setup}
 ${lists.length ? lists.map(list => `<a class="panel group-hub-list" href="${base}/lists#list-${path(list.id)}">
 <h3>${h(list.name)}</h3><p>${list.count} ${list.count === 1 ? 'item' : 'items'} · Group Space</p>
 <p>${h(listContribution(list.policy))}</p></a>`).join('') : hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>'}
+${hasSuggestions ? pill('Member suggestions', base + '/suggestions') : ''}
 </section><aside class="stack">
 ${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting, eventKey }) => `<div class="group-hub-meetup"><a href="${base}/club#reading-schedule">
 <strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
@@ -219,6 +220,29 @@ ${list.entries.length ? list.entries.map(({ item, contributor, contributorName }
 <div><strong>${h(item.title)}</strong><p>${h(types[item.kind])} · Added by ${h(contributorName ?? contributor)}</p></div></a>`).join('') : '<p>No items yet.</p>'}
 ${list.canApproveEdit ? edit(list) : readOnly ? '<p>List editing and additions are unavailable on this page.</p>' : list.canAdd ? addSource(list) : '<p>Your current role or contribution access does not include adding to this list.</p>'}
 </section>`).join('')}</div>`;
+}
+
+const sourceLabel = item => item.kind === 'link' ? item.title : item.uri;
+
+export function suggestionsView(group, data, { status } = {}) {
+  const base = groupLink(group.id);
+  return `<div class="stack"><p><a href="${base}">${h(group.name)}</a></p><h1>Suggestions</h1>
+${status === 'saved' ? '<p role="status">Suggestion saved.</p>' : status === 'withdrawn' ? '<p role="status">Suggestion withdrawn.</p>' : ''}
+<p>Suggestions stay in your own account. Only group members can see them, and they disappear if you leave the group.</p>
+${data.suggestions.length ? `<ul class="stack">${data.suggestions.map(row => `<li class="panel">
+${row.item.kind === 'link' ? `<a href="${h(row.item.url)}" rel="noopener noreferrer">${h(row.item.title)}</a>` : `<span>${h(sourceLabel(row.item))}</span>`}
+${row.note ? `<p>${h(row.note)}</p>` : ''}<p>${row.mine ? 'Suggested by you' : 'Suggested by ' + h(row.actor)}</p>
+${row.mine ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
+${data.canPromote && row.item.kind === 'book' ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('uri', row.item.uri)}${field('retryId', crypto.randomUUID())}<button>Add to group list</button></form>` : ''}
+</li>`).join('')}</ul>` : '<p>No suggestions yet.</p>'}
+<form class="panel stack" method="post" action="${base}/suggestions"><h2>Suggest something</h2>
+${field('requestId', crypto.randomUUID())}
+<label>Type <select name="kind"><option value="link">Link</option><option value="book">BookHive book</option></select></label>
+<label>Link (https) <input name="url" type="url" maxlength="2048"></label>
+<label>Title <input name="title" maxlength="100"></label>
+<label>BookHive book URI <input name="uri" maxlength="768"></label>
+<label>Note (optional) <textarea name="note" maxlength="500"></textarea></label>
+<button>Suggest</button></form></div>`;
 }
 
 export function groupListSettingsView(group, data) {
