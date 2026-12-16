@@ -2,7 +2,7 @@
 
 Status: approved by Brittany (answers below). Not built.
 
-Today the club features work for one group (Overcommitted) and one steward DID, both set in `config/issuer.json`. This note describes how Collective and its MCP can work for any group, on any Group Host, with no per-group config.
+Today the club features work for one group (Overcommitted) and one steward DID, both set in `config/issuer.json`. This note describes how Collective and its MCP can work for any group on Grain (other Group Hosts later), with no per-group config.
 
 ## Steward rights come from the group
 
