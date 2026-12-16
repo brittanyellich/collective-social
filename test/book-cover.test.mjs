@@ -23,7 +23,7 @@ test('covers come only from the BookHive catalog and only as images', async () =
   assert.ok(calls.every(url => decodeURIComponent(url).includes('did:plc:enu2j5xjlqsjaylv3du4myh4')), calls.join(' '));
   for (const bad of [{ ref: { $link: cid }, mimeType: 'image/svg+xml', size: 3 }, { ref: { $link: cid }, mimeType: 'image/png', size: 9_000_000 },
     { ref: { $link: '../x' }, mimeType: 'image/png', size: 3 }, undefined]) {
-    assert.equal((await bookCover(new Request('https://app.test/covers/bk_abc'), fixture(bad))).status, 404);
+    assert.equal((await bookCover(new Request('https://app.test/covers/bk_abc'), fixture(bad))).headers.get('content-type'), 'image/gif');
   }
   assert.equal(await bookCover(new Request('https://app.test/covers/../etc'), { fetch }), undefined);
   assert.equal(coverUrl('bk_abc'), '/covers/bk_abc');

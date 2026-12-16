@@ -3,6 +3,7 @@
 const catalogDid = 'did:plc:enu2j5xjlqsjaylv3du4myh4';
 const coverPath = /^\/covers\/(bk_[A-Za-z0-9_-]{1,128})$/;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const blank = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), c => c.charCodeAt(0));
 const maxBytes = 2_000_000;
 let catalogPds;
 
@@ -23,7 +24,8 @@ export async function bookCover(request, { fetch = globalThis.fetch, cache } = {
   if (!match || request.method !== 'GET') return;
   const hit = await cache?.match(request);
   if (hit) return hit;
-  const missing = () => new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' } });
+  // No cover: a transparent pixel, so the generated cover underneath shows instead of a broken icon.
+  const missing = () => new Response(blank, { headers: { 'content-type': 'image/gif', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' } });
   try {
     const origin = await pds(fetch);
     const record = await fetch(`${origin}/xrpc/com.atproto.repo.getRecord?` + new URLSearchParams({
