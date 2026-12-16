@@ -1,0 +1,52 @@
+{
+  "issuer": "https://auth.collectivesocial.app",
+  "resource": "https://collectivesocial.app/mcp",
+  "browserOrigin": "https://collectivesocial.app",
+  "port": 4400,
+  "trustProxy": true,
+  "filename": "/tmp/collective-issuer.sqlite",
+  "d1": {
+    "account": "adf874842159d9b3330e115c709d28fd",
+    "database": "2b637c82-e26b-4c34-ab2d-7609d4e57d3f"
+  },
+  "audiences": ["did:web:groups.grain.social#atgrp"],
+  "groups": {
+    "listings": {
+      "did:plc:bnq5k43mh4ekjlqsktkzif3c": {
+        "origin": "https://groups.grain.social",
+        "audience": "did:web:groups.grain.social#atgrp"
+      }
+    },
+    "browserJoin": true
+  },
+  "publicGroupIndex": true,
+  "registration": { "enabled": true },
+  "clients": [
+    {
+      "client_id": "collective-mcp-pilot",
+      "redirect_uris": ["http://127.0.0.1:55172/callback"],
+      "token_endpoint_auth_method": "none",
+      "grant_types": ["authorization_code"],
+      "response_types": ["code"]
+    }
+  ],
+  "introspection": { "client_id": "collective-mcp-verifier" },
+  "clubSpace": {
+    "group": "did:plc:bnq5k43mh4ekjlqsktkzif3c",
+    "steward": "did:plc:4hodhjl2kposuchzvpiviwps",
+    "rehearsal": true,
+    "setupScheduleSpace": true,
+    "readLists": true,
+    "readAgenda": true,
+    "editRehearsalList": true,
+    "scheduleFirstMeeting": true,
+    "mcpRead": true,
+    "discussionSpace": true,
+    "readDiscussion": true,
+    "writeDiscussion": true,
+    "mcpDiscussion": true,
+    "mcpDiscussionWrite": true,
+    "suggestions": true,
+    "mcpSuggestions": true
+  }
+}

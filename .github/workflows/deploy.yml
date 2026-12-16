@@ -1,0 +1,51 @@
+name: Deploy Collective
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collective-cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Check Cloudflare credentials
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the production CLOUDFLARE_API_TOKEN secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the production CLOUDFLARE_ACCOUNT_ID variable}"
+      # The issuer goes first so the Worker never offers MCP scopes the issuer can't grant.
+      # Wrangler builds the issuer container image with the runner's Docker.
+      - name: Deploy the issuer (container)
+        run: npx wrangler deploy --config wrangler.issuer.jsonc
+      - name: Deploy the website and MCP Worker
+        run: npx wrangler deploy --config wrangler.browser.jsonc --keep-vars
+      - name: Smoke check
+        run: |
+          # The issuer container can cold-start for a while after a deploy, so keep
+          # retrying for about five minutes before reporting a failure.
+          for attempt in $(seq 1 30); do
+            if bash scripts/smoke-launch.sh; then
+              exit 0
+            fi
+            printf 'Smoke check failed (attempt %s of 30). Retrying in 10 seconds.\n' "$attempt"
+            sleep 10
+          done
+          bash -x scripts/smoke-launch.sh

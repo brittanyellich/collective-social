@@ -16,7 +16,13 @@ export function oauthStore({ storage, secret, clientId, kind, partition = null, 
 
   async function open(key, row) {
     if (!row) return;
-    const clear = await crypto.subtle.decrypt(parameters(key, row.iv), await encryptionKey, row.ciphertext);
+    let clear;
+    try {
+      clear = await crypto.subtle.decrypt(parameters(key, row.iv), await encryptionKey, row.ciphertext);
+    } catch {
+      // Rows written under a previous storage key read as absent and get overwritten.
+      return;
+    }
     const { value, until } = JSON.parse(decoder.decode(clear));
     if (!lifetime || until > now()) return value;
   }

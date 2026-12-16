@@ -24,7 +24,7 @@ test('encrypted OAuth sessions reopen, rotate, delete and reject cross-account r
   await reopened.set(directoryActor, { refresh: 'other' });
   const [, otherKey] = rows.keys();
   rows.set(otherKey, rows.get(key));
-  await assert.rejects(reopened.get(directoryActor));
+  assert.equal(await reopened.get(directoryActor), undefined);
   assert.equal(await oauthStore({ ...config, clientId: 'other-client' }).get(actor), undefined);
   await reopened.del(actor);
   assert.equal(await reopened.get(actor), undefined);

@@ -8,11 +8,15 @@ import { membershipScope } from '../src/group-directory.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, mcpDirectoryBinding, rehearsalItemScope, suggestionsReadScope, suggestionsWriteScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
+import { issuerConfig } from '../src/issuer-config.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
-if (!configPath && !configJSON) throw new Error('Set the private issuer configuration');
-const config = JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
+const publicConfigPath = process.env.COLLECTIVE_ISSUER_PUBLIC_CONFIG;
+if (!configPath && !configJSON && !publicConfigPath) throw new Error('Set the issuer configuration');
+// Production: a committed public config plus one environment variable per secret.
+const config = publicConfigPath ? issuerConfig(JSON.parse(await readFile(publicConfigPath, 'utf8')), process.env)
+  : JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
 const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, clubAgenda, clubDiscussion, clubSuggestions, club, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');

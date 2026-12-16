@@ -5,3 +5,5 @@
 !src/**
 !scripts/
 !scripts/pilot-issuer.mjs
+!config/
+!config/issuer.json

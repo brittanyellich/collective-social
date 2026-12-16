@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { containerEnv } from './issuer-config.mjs';
 
 const port = 4400;
 const origin = 'https://auth.collectivesocial.app';
@@ -14,10 +15,7 @@ export class CollectiveIssuer extends DurableObject {
     while (Date.now() < deadline) {
       try {
         if (!container.running) {
-          container.start({ enableInternet: true, env: {
-            COLLECTIVE_ISSUER_CONFIG_JSON: this.env.ISSUER_CONFIG_JSON,
-            COLLECTIVE_ISSUER_D1_TOKEN: this.env.ISSUER_D1_TOKEN,
-          } });
+          container.start({ enableInternet: true, env: containerEnv(this.env) });
         }
         const response = await container.getTcpPort(port).fetch(containerOrigin + '/atproto/client.json', {
           signal: AbortSignal.timeout(2500),

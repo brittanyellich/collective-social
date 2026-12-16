@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
+COPY config/issuer.json ./config/issuer.json
 COPY scripts/pilot-issuer.mjs ./scripts/pilot-issuer.mjs
 ENV COLLECTIVE_ISSUER_BIND=0.0.0.0
 USER node

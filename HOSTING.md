@@ -387,14 +387,26 @@ Before enabling member writes, verify that the member PDS can resolve
 Group-owned rehearsal writes exercise a different OAuth flow. They do not
 verify member writes through a personal PDS.
 
+### Production config and deploy
+
+Production reads the committed `config/issuer.json` (no secrets) and one
+Worker secret per secret value: `ISSUER_STORAGE_KEY`, `ISSUER_COOKIE_KEYS`,
+`ISSUER_JWKS`, `ISSUER_PDS_KEYSET`, `ISSUER_BROWSER_PDS_KEYSET`,
+`ISSUER_INTROSPECTION_SECRET`, `GROUPS_SERVICE_KEY` and `ISSUER_D1_TOKEN`.
+The issuer refuses to start if the committed file contains a secret or a
+secret is missing. The local `COLLECTIVE_ISSUER_CONFIG` file path still
+works for development. Deploy with the manual **Deploy Collective** GitHub
+Actions workflow. See `docs/LAUNCH-SETTINGS.md` for the secret list, the
+one-time `scripts/generate-issuer-secrets.mjs` and rollback.
+
 ### Cloudflare-hosted issuer storage
 
 The issuer container can use D1 instead of its local SQLite file. Set
-`d1.account` and `d1.database` in the private issuer JSON and inject
-`COLLECTIVE_ISSUER_D1_TOKEN` as a server-side secret. Use a dedicated database
-and a credential scoped to D1 access for the production account. Keep
-`storageKey`, `cookieKeys`, and the issuer and AT Protocol signing keysets in
-private configuration and reuse them on replacement. Set the issuer origin
+`d1.account` and `d1.database` in `config/issuer.json` and set
+`ISSUER_D1_TOKEN` as a Worker secret. Use a dedicated database
+and a credential scoped to D1 access for the production account. Keep the
+storage key, cookie keys, and the issuer and AT Protocol signing keysets as
+Worker secrets, saved in 1Password, and reuse them on replacement. Set the issuer origin
 to `https://auth.collectivesocial.app` and browser origin to
 `https://collectivesocial.app` for production.
 
