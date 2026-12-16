@@ -163,7 +163,7 @@ ${setup}
 ${lists.length ? lists.map(list => `<a class="panel group-hub-list" href="${base}/lists#list-${path(list.id)}">
 <h3>${h(list.name)}</h3><p>${list.count} ${list.count === 1 ? 'item' : 'items'} · Group Space</p>
 <p>${h(listContribution(list.policy))}</p></a>`).join('') : hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>'}
-${hasSuggestions ? pill('Member suggestions', base + '/suggestions') : ''}
+${hasSuggestions ? pill('Book suggestions', base + '/suggestions') : ''}
 </section><aside class="stack">
 ${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting, eventKey }) => `<div class="group-hub-meetup"><a href="${base}/club#reading-schedule">
 <strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
@@ -174,7 +174,7 @@ ${group.reading.length ? `<p>${h(group.reading[0].member)} is reading ${h(group.
 <a href="${base}/club#member-reading">See member reading</a></section></aside></div></div>`;
 }
 
-export function groupView(group, shelves, { readOnly = false } = {}) {
+export function groupView(group, shelves, { readOnly = false, manage = '', notice = '' } = {}) {
   const club = group.club;
   const book = group.list.find(({ id }) => id === club?.book);
   const chapter = club?.sections.find(({ id }) => id === club.current);
@@ -188,6 +188,7 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
   return `<div class="stack club-overview"><header class="club-heading"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
 ${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}${readLocation(club.meeting) ? " · " + meetupWhere(club.meeting) : ""}</p>` : ''}
 ${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</header>
+${notice ? `<div class="notice">${notice}</div>` : ''}${manage}
 ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
 <form method="post" action="${groupLink(group.id)}/meeting">
 <label>Book<select name="book">${group.list.map(item => `<option value="${h(item.id)}"${item.id === club?.book ? ' selected' : ''}>${h(item.value.title)}</option>`).join('')}</select></label>
@@ -256,7 +257,8 @@ const sourceLabel = item => item.kind === 'link' ? item.title : item.uri;
 
 export function suggestionsView(group, data, { status } = {}) {
   const base = groupLink(group.id);
-  return `<div class="stack"><p><a href="${base}">${h(group.name)}</a></p><h1>Suggestions</h1>
+  return `<div class="stack"><p><a href="${base}">${h(group.name)}</a></p><h1>Book suggestions</h1>
+<p class="lede">Members suggest books for the club's next pick. Stewards can promote a suggestion to the club's list.</p>
 ${status === 'saved' ? '<p role="status">Suggestion saved.</p>' : status === 'withdrawn' ? '<p role="status">Suggestion withdrawn.</p>' : ''}
 <p>Suggestions stay in your own account. Only group members can see them, and they disappear if you leave the group.</p>
 ${data.suggestions.length ? `<ul class="stack">${data.suggestions.map(row => `<li class="panel">

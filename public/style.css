@@ -948,3 +948,9 @@ main.sign-in {
 .meetup-location [hidden] { display: none; }
 .meetup-where { display: block; }
 .club-meetup .meetup-where { display: inline; }
+
+.notice > p { margin: 0; padding: 0.6rem 0.9rem; border-radius: 10px; background: #eef7ee; border-left: 4px solid #3a8a3a; }
+.notice > p[role="alert"] { background: #fdf0ee; border-left-color: #b4412f; }
+.manage-club { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 1rem; }
+.manage-club .club-status { margin: 0; }
+.manage-club form { margin: 0; }

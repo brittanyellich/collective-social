@@ -237,23 +237,35 @@ async function handler(request, env) {
     }
     if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
     if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
-    if (view === 'club-suggestions') return html('Suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }) + signOut, data.viewer, '/groups');
+    if (view === 'club-suggestions') return html('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }) + signOut, data.viewer, '/groups');
     if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }) + signOut, data.viewer, '/groups');
-    const lists = (data.hasClubLists ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/lists">Rehearsal lists</a></p>` : '')
-      + (data.hasSuggestions ? `<p><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Suggestions</a></p>` : '');
+    const lists = data.hasSuggestions ? `<p class="club-link"><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Book suggestions</a> · Members suggest books for the next pick.</p>` : '';
     const status = url.searchParams.get('club-space');
-    const spaceLabel = data.scheduleSpace ? 'Book Club Schedule Space' : data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
-    const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
-${data.clubSpaceVerifiedAt ? `<p role="status">${spaceLabel} verified.</p>` : ''}
-${status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>' : status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>' : status === 'failed' ? '<p role="alert">Space setup could not be completed. Approve this in Grain as a group admin (you may be signed in as another account), then try again.</p>' : ''}
-<form method="post" action="/browser/club-space/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create ${spaceLabel}</button></form>
-${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create rehearsal list</button></form>` : ''}
-${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/discussion/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>Create discussion Space</button></form>` : ''}
-${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">
-<input type="hidden" name="group" value="${h(data.group.id)}"><button>Approve MCP rehearsal item</button></form>` : ''}</section>` : '';
+    const statusNotice = status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>'
+      : status === 'ready' ? '<p role="status">Schedule Space ready.</p>'
+      : status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>'
+      : status === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>'
+      : status === 'failed' ? '<p role="alert">Space setup could not be completed. Approve this in Grain as a group admin (you may be signed in as another account), then try again.</p>' : '';
+    const groupField = `<input type="hidden" name="group" value="${h(data.group.id)}">`;
+    let setup = '';
+    if (data.canSetUpSpace && data.scheduleSpace) {
+      // Production: one compact status line, with a button only for what's missing.
+      const spaces = data.clubSpaces ?? {};
+      const mark = (label, ready) => ready === true ? `${label} ✓` : ready === false ? `${label}: not set up` : `${label}: couldn't check`;
+      const parts = [mark('Schedule', spaces.schedule), ...(data.canSetUpDiscussion ? [mark('Discussion', spaces.discussion)] : [])];
+      const missing = (spaces.schedule !== true ? `<form method="post" action="/browser/club-space/begin">${groupField}<button>Create schedule Space</button></form>` : '')
+        + (data.canSetUpDiscussion && spaces.discussion !== true ? `<form method="post" action="/browser/club-space/discussion/begin">${groupField}<button>Create discussion Space</button></form>` : '');
+      setup = `<section class="panel manage-club" id="club-space" aria-label="Manage club"><p class="club-status"><strong>Manage club</strong> · ${parts.map(h).join(' · ')}</p>
+${statusNotice}${missing}</section>`;
+    } else if (data.canSetUpSpace) {
+      const spaceLabel = data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
+      setup = `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
+${data.clubSpaceVerifiedAt ? `<p role="status">${spaceLabel} verified.</p>` : ''}${statusNotice}
+<form method="post" action="/browser/club-space/begin">${groupField}<button>Create ${spaceLabel}</button></form>
+${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">${groupField}<button>Create rehearsal list</button></form>` : ''}
+${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/discussion/begin">${groupField}<button>Create discussion Space</button></form>` : ''}
+${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">${groupField}<button>Approve MCP rehearsal item</button></form>` : ''}</section>`;
+    }
     if (view === 'group-hub') return html(data.group.name,
       note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions }) + signOut,
       data.viewer, '/groups');
@@ -295,7 +307,8 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>`}
 <button>Schedule meetup</button></form></details>` : '';
-    const page = html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + planForm + firstMeeting + groupView(data.group, undefined, { readOnly: true })
+    const page = html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>`
+      + groupView(data.group, undefined, { readOnly: true, manage: setup + lists + planForm + firstMeeting, notice: meetingNotice })
       + (planForm || firstMeeting ? '<script src="/club-setup.js" defer></script>' : '') + signOut, data.viewer, '/groups');
     if (planForm || firstMeeting) {
       page.headers.set('content-security-policy', headers['content-security-policy'] + "; script-src 'self'");

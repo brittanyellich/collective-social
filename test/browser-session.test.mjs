@@ -18,7 +18,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
   let revoked = 0;
   const group = 'did:plc:club';
   const receipts = new Map();
-  const club = { group, isSteward: async did => did === actor, rehearsal: true,
+  const club = { group, isSteward: async did => did === actor, rehearsal: true, discussionExists: async did => did === actor,
     setupReceipts: { set: (key, value) => receipts.set(key, value), get: key => receipts.get(key) },
     begin: async (did, target) => {
       assert.equal(did, actor);
@@ -144,7 +144,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.equal((await join({ origin, cookie: browserCookie })).headers.get('location'), '/groups/did%3Aplc%3Apublic');
     const read = await second.handle(new Request(origin + '/browser/read?view=group&group=' + group,
       { headers: { cookie: browserCookie } }));
-    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, hasSuggestions: true, canSetUpSpace: true, canSetUpDiscussion: true, rehearsalSpace: true, canSeedRehearsal: true });
+    assert.deepEqual(await read.json(), { group: { id: group }, hasClubLists: true, hasSuggestions: true, clubSpaces: { schedule: false, discussion: true }, canSetUpSpace: true, canSetUpDiscussion: true, rehearsalSpace: true, canSeedRehearsal: true });
     const begin = () => new Request(origin + '/browser/club-space/begin', {
       method: 'POST', headers: { origin, cookie: browserCookie }, body: new URLSearchParams({ group }),
     });

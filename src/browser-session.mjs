@@ -293,6 +293,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
+        if (canSetUpSpace && ['group', 'group-hub'].includes(view)) {
+          // Club records can only exist once the schedule Space does.
+          result.clubSpaces = { schedule: !!setupReceipt?.verifiedAt || !!result.group?.club,
+            ...(club.discussion && { discussion: await club.discussionExists?.(saved.actor) }) };
+        }
         return Response.json({ ...result, ...(canSetUpSpace && { canSetUpSpace, ...(club.schedule && { scheduleSpace: true }), ...(club.discussion && { canSetUpDiscussion: true }), ...(club.rehearsal && { rehearsalSpace: true, ...(club.write && !club.schedule && { canSeedRehearsal: true }), ...(club.item && { canApproveItem: true }) }) }) }, { headers: defaults });
       } catch (error) {
         return new Response(null, { status: [403, 404].includes(error.status) ? error.status : 502, headers: defaults });
