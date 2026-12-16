@@ -277,7 +277,7 @@ test('a steward schedules the next meeting and members see the exact book and se
   const { request, fetch } = harness();
   const group = 'overcommitted';
   const meeting = { book: 'quantum', name: 'First live rehearsal', startsAt: '2026-12-11T18:00:00-08:00',
-    sectionName: 'Read the opening', startPage: '2', endPage: '15' };
+    sectionName: 'Read the opening', startPage: '2', endPage: '15', locationKind: 'in-person', place: 'Central Library' };
   const post = id => request(`/groups/${group}/meeting`, { method: 'POST',
     headers: browser(id, { origin }), body: new URLSearchParams(meeting) });
   assert.equal((await post('theo')).status, 403);

@@ -13,7 +13,7 @@ for (const key of ['book-club', 'book-club-schedule']) {
     const book = 'at://did:plc:catalog/buzz.bookhive.book/edition';
     const cid = 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq';
     const proposalInput = { input: { book, name: 'First meetup', startsAt: '2026-12-11T18:00:00-08:00',
-      sectionName: 'Opening', startPage: 3, endPage: 21 },
+      sectionName: 'Opening', startPage: 3, endPage: 21, location: { kind: 'in-person', place: 'Central Library' } },
       meetingKey: '3n3ungtvsp2s3', now: '2026-12-07T01:00:00Z',
       readBook: async uri => ({ uri, cid, value: { $type: 'buzz.bookhive.book' } }),
     };
@@ -49,7 +49,7 @@ for (const key of ['book-club', 'book-club-schedule']) {
     await assert.rejects(createFirstMeeting({ ...input, proposal: { agenda, meeting: { ...meeting, name: 'Changed' } } }), { status: 409 });
     const next = await firstMeetingProposal({ ...proposalInput, meetingKey: '3n3ungtvsp2s4',
       input: { ...proposalInput.input, name: 'Second meetup', startsAt: '2026-12-18T18:00:00-08:00',
-        sectionName: 'Second chunk', startPage: 22, endPage: 35 } });
+        sectionName: 'Second chunk', startPage: 22, endPage: 35, location: { kind: 'online', url: 'https://meet.test/2' } } });
     saved.club.meetings = [{ eventKey: agenda.meetingKey, meeting,
       section: { ...agenda.section, range: 'Pages 3–21' } }];
     const appendSession = { ...session, async fetchHandler(path, init) {

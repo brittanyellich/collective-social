@@ -1,5 +1,8 @@
 import { meetupCalendar } from './meetup-calendar.mjs';
-import { meetingInput } from './club-meeting.mjs';
+import { formLocation, meetingInput } from './club-meeting.mjs';
+
+// Every zone the runtime knows, so the browser's own zone can be preselected.
+const timeZones = Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles', 'America/New_York', 'Europe/London', 'UTC'];
 import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
@@ -7,7 +10,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -122,6 +125,8 @@ async function handler(request, env) {
           endPage: z.string().max(6) })).max(30).optional(),
         startsAt: z.string().max(40).optional(), sectionName: z.string().max(100).optional(), section: z.string().max(128).optional(),
         startPage: z.string().max(6).optional(), endPage: z.string().max(6).optional(),
+        locationKind: z.enum(['online', 'in-person']).optional(), meetingUrl: z.string().max(500).optional(),
+        place: z.string().max(300).optional(),
       }), fields => {
         const names = fields.getAll('sectionTitle');
         const starts = fields.getAll('sectionFirst');
@@ -256,6 +261,7 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
     const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'
       : meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
       : meetingStatus === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>'
+      : meetingStatus === 'location' ? '<p role="alert">Choose where the meetup is: Online with an https meeting link, or In person with an address or place name.</p>'
       : meetingStatus === 'failed' ? '<p role="alert">This could not be saved. Check the book and date, and approve it in Grain as a group admin (you may be signed in as another account).</p>' : '';
     const readingPlan = data.group.readingPlan;
     const sectionRow = `<fieldset class="club-section-fields"><legend>Reading section</legend>
@@ -281,16 +287,14 @@ ${data.bookChoices?.length ? `<label>Book from your BookHive shelves <select nam
 ${data.group.club ? '' : '<label>BookHive book AT URI <input name="book" required maxlength="768"></label>'}
 <label>Meeting name <input name="name" required maxlength="100"></label>
 <label>Meetup date and time <input name="localStart" type="datetime-local" required></label>
-<label>Time zone <input name="timeZone" list="club-time-zones" required maxlength="80" placeholder="America/Los_Angeles"></label>
-<datalist id="club-time-zones">${['America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York',
-  'America/Toronto', 'Europe/London', 'Europe/Paris', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney', 'UTC']
-  .map(zone => `<option value="${zone}"></option>`).join('')}</datalist>
+<label>Time zone <select name="timeZone" required data-time-zone>${timeZones.map(zone => `<option${zone === 'America/Los_Angeles' ? ' selected' : ''}>${zone}</option>`).join('')}</select></label>
+${locationFields()}
 ${readingPlan ? `<label>Reading section <select name="section" required>
 ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(section.name)}</option>`).join('')}</select></label>`
   : `<label>Reading section <input name="sectionName" required maxlength="100"></label>
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>`}
-<button>Approve meetup</button></form></details>` : '';
+<button>Schedule meetup</button></form></details>` : '';
     const page = html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>` + setup + lists + meetingNotice + planForm + firstMeeting + groupView(data.group, undefined, { readOnly: true })
       + (planForm || firstMeeting ? '<script src="/club-setup.js" defer></script>' : '') + signOut, data.viewer, '/groups');
     if (planForm || firstMeeting) {
@@ -386,10 +390,10 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     }
     if (demo && method === 'POST' && three === 'meeting' && four === undefined) {
       const page = z.preprocess(value => value === '' ? undefined : Number(value), z.number().int().optional());
-      const input = await form(request, z.object({ book: key, name: z.string(), startsAt: z.string(),
-        sectionName: z.string(), startPage: page, endPage: page }));
-      const meeting = meetingInput.safeParse(input);
-      if (!meeting.success) throw new RequestError(400, 'Enter a meeting, a start time with a time zone, and a valid reading section');
+      const { locationKind, meetingUrl, place, ...input } = await form(request, z.object({ book: key, name: z.string(), startsAt: z.string(),
+        sectionName: z.string(), startPage: page, endPage: page, locationKind: z.string().optional(), meetingUrl: z.string().optional(), place: z.string().optional() }));
+      const meeting = meetingInput.safeParse({ ...input, location: formLocation({ locationKind, meetingUrl, place }) });
+      if (!meeting.success) throw new RequestError(400, 'Enter a meeting, a start time with a time zone, a location (an https link or a place), and a valid reading section');
       await service.scheduleMeeting(two, meeting.data);
       return redirect(`/groups/${encodeURIComponent(two)}`);
     }

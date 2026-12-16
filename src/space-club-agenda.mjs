@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { bookReference, bookType } from './bookhive.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
-import { calendarEvent } from './club-meeting.mjs';
+import { calendarEvent, readLocation } from './club-meeting.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
@@ -33,6 +33,9 @@ export const clubEventRecord = z.object({
   name: z.string().trim().min(1),
   createdAt: z.iso.datetime({ offset: true }),
   startsAt: z.iso.datetime({ offset: true }),
+  // Older meetups have no location.
+  mode: z.string().max(100).optional(),
+  locations: z.array(z.looseObject({ $type: z.string().max(100) })).max(5).optional(),
 });
 
 export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now }) {
@@ -73,7 +76,7 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
         continue;
       }
       const { startPage, endPage, name } = plan.section;
-      meetings.push({ eventKey: plan.meetingKey, meeting: event.data,
+      meetings.push({ eventKey: plan.meetingKey, meeting: event.data, location: readLocation(event.data),
         section: { ...plan.section, range: startPage === undefined ? name : `Pages ${startPage}–${endPage}` } });
     }
     meetings.sort((a, b) => Date.parse(a.meeting.startsAt) - Date.parse(b.meeting.startsAt)

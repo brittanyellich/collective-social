@@ -69,7 +69,7 @@ export async function mcp(request, service) {
       ({ group: id, ref }) => service.withdrawSuggestion(id, ref));
   }
   if (service.scheduleMeeting) {
-    tool('collective_schedule_meeting', 'Set the current club book, section and date. Group admin required.',
+    tool('collective_schedule_meeting', 'Set the current club book, section, date and location (online with an https link, or in person with an address or place). Group admin required.',
       group.merge(meetingInput), true, ({ group: id, ...input }) => service.scheduleMeeting(id, input));
   }
   if (service.groupLists) {

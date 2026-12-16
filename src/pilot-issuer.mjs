@@ -1,5 +1,6 @@
 import { clubSectionProgress } from './club-section-progress.mjs';
 import { scopeList } from './scope-list.mjs';
+import { formLocation, meetingLocation } from './club-meeting.mjs';
 import { meetingStart } from './club-setup-fields.mjs';
 import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
@@ -385,7 +386,10 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
             if (schedule && !current.club) throw new RequestError(409, 'Choose the club book before scheduling');
             const section = current.readingPlan?.sections.find(item => item.id === fields.section);
             if (current.readingPlan && !section) throw new RequestError(400, 'Choose a section from the reading plan');
-            const { startPage, endPage, ...input } = fields;
+            const { startPage, endPage, locationKind, meetingUrl, place, ...input } = fields;
+            const location = meetingLocation.safeParse(formLocation({ locationKind, meetingUrl, place }));
+            if (!location.success) throw Object.assign(new RequestError(400, 'Choose a meetup location'), { reason: 'location' });
+            input.location = location.data;
             const proposal = await firstMeetingProposal({ readBook, input: { ...input,
               startsAt: input.localStart ? meetingStart(input.localStart, input.timeZone) : input.startsAt,
               book: current.club?.bookUri ?? input.book, sectionName: section?.name ?? input.sectionName,
