@@ -37,6 +37,7 @@ export class CollectiveIssuer extends DurableObject {
     headers.set('x-forwarded-proto', 'https');
     headers.delete('forwarded');
     try {
+      if (!container.running) this.ready = undefined;
       this.ready ??= this.start();
       await this.ready;
       const { pathname, search } = new URL(request.url);
@@ -55,5 +56,11 @@ export default {
     const url = new URL(request.url);
     if (url.origin !== origin || !issuerPath.test(url.pathname)) return new Response('Not found', { status: 404 });
     return env.ISSUER.getByName('production').fetch(request);
+  },
+  // The container stops within about three minutes of idle, and the next page then
+  // waits ~4.6 s for it to boot. A one-minute ping keeps it running.
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(env.ISSUER.getByName('production').fetch(origin + '/atproto/client.json')
+      .then(response => response.body?.cancel()).catch(() => {}));
   },
 };
