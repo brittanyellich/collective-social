@@ -24,6 +24,28 @@ test('avatars are served from the profile record as images only', async () => {
   assert.equal(avatarUrl('did:web:x'), undefined);
 });
 
+test('avatars only reach public https servers, never follow redirects and stream-limit bodies', async () => {
+  const good = { $type: 'blob', ref: { $link: cid }, mimeType: 'image/jpeg', size: 2 };
+  const request = () => new Request(`https://app.test/avatars/${did}`);
+  for (const endpoint of ['https://127.0.0.1', 'https://[::1]', 'https://169.254.169.254', 'https://localhost', 'https://pds.internal', 'https://pds.test:8443']) {
+    const calls = [];
+    const fetch = async (url, init) => { calls.push(String(url)); return fixture(good, endpoint)(url, init); };
+    assert.equal((await avatar(request(), { fetch })).headers.get('content-type'), 'image/gif', endpoint);
+    assert.deepEqual(calls, [`https://plc.directory/${did}`], endpoint);
+  }
+  const redirects = [];
+  const redirecting = async (url, init) => {
+    redirects.push(init?.redirect);
+    return String(url).includes('getBlob') ? new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/' } }) : fixture(good)(url);
+  };
+  assert.equal((await avatar(request(), { fetch: redirecting })).headers.get('content-type'), 'image/gif');
+  assert.deepEqual(redirects, ['manual', 'manual', 'manual']);
+  const huge = async url => String(url).includes('getBlob') ? new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(65536)); } })) : fixture(good)(url);
+  assert.equal((await avatar(request(), { fetch: huge })).headers.get('content-type'), 'image/gif');
+  const bigJson = async url => String(url).includes('getRecord') ? new Response('{"value":{"pad":"' + 'x'.repeat(100_000) + '"}}') : fixture(good)(url);
+  assert.equal((await avatar(request(), { fetch: bigJson })).headers.get('content-type'), 'image/gif');
+});
+
 test('the profile button shows the signed-in reader’s avatar over their initial', () => {
   const page = layout('Home', '', { id: did, name: 'brittany' }, '/');
   assert.match(page, new RegExp(`aria-label="Your profile">b<img src="/avatars/${did}" alt=""`));
