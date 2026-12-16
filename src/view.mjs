@@ -62,7 +62,7 @@ export function signInView({ failed = false, reason } = {}) {
   return `<section class="sign-in-brand" aria-label="About Collective">
 ${wordmark()}
 <div class="sign-in-books" aria-hidden="true"><span></span><span></span>
-<img src="/sign-in-book.webp" width="398" height="599" alt=""><span></span><span></span></div>
+<img src="/sign-in-hitchhikers.webp" width="312" height="500" alt=""><span></span><span></span></div>
 <div class="sign-in-intro"><p class="sign-in-tagline">Read together, at your own pace.</p>
 <p>See what your club is reading this week, when it’s due, and what everyone else has on their nightstand.</p></div>
 </section>
