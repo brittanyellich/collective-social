@@ -1,4 +1,5 @@
 import { groupDid } from './group-directory.mjs';
+import { scopeList } from './scope-list.mjs';
 import { RequestError } from './state.mjs';
 
 const join = 'org.atgrp.requestJoin';
@@ -65,7 +66,7 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
       : await oauthClient.restore(actor);
     if (!session || session.did !== actor) throw new RequestError(403, 'Connect your AT Protocol account first');
     const info = await session.getTokenInfo();
-    if (info.sub !== actor || !hasGroupPermission(info.scope?.split(' '), audience, method)) {
+    if (info.sub !== actor || !hasGroupPermission(scopeList(info.scope), audience, method)) {
       throw new RequestError(403, 'Group Host permission missing');
     }
 

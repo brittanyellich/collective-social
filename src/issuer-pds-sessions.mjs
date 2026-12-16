@@ -1,4 +1,5 @@
 import { hasGroupPermission } from './pds-service-auth.mjs';
+import { scopeList } from './scope-list.mjs';
 
 const prefix = 'rpc:org.atgrp.';
 const join = prefix + 'requestJoin?';
@@ -25,7 +26,7 @@ export function scopedPdsSessions({ clientFor, jwks }) {
         const session = await clientFor(partition).restore(actor);
         if (session?.did !== actor) continue;
         const info = await session.getTokenInfo();
-        if (info.sub === actor) yield { session, permissions: info.scope.split(' ') };
+        if (info.sub === actor) yield { session, permissions: scopeList(info.scope) };
       } catch {
         // Another scoped login can still supply the requested permission.
       }

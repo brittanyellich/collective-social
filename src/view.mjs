@@ -48,7 +48,17 @@ export function welcome(demo) {
     : '<p>Group sign-in will be available when the Atmosphere Groups service is connected.</p>'}</section></div>`;
 }
 
-export function signInView({ failed = false } = {}) {
+const signInErrors = {
+  account: 'We could not find that account, or your server signed in a different one. Check the handle and try again.',
+  expired: 'This sign-in timed out or was opened in a different browser. Start again from this page, in the same browser.',
+  denied: 'Sign-in was cancelled on your server. Start again and approve to continue.',
+  permissions: 'Your server did not grant all the permissions Collective needs. Start again and approve every permission.',
+  start: 'We could not reach your account server. Try again in a minute.',
+  callback: 'Your server approved the sign-in, but Collective could not finish it. Try again; if it keeps happening, tell the steward.',
+  request: 'That sign-in request was not valid. Try again.',
+};
+
+export function signInView({ failed = false, reason } = {}) {
   return `<section class="sign-in-brand" aria-label="About Collective">
 ${wordmark()}
 <div class="sign-in-books" aria-hidden="true"><span></span><span></span>
@@ -59,7 +69,7 @@ ${wordmark()}
 <section class="sign-in-content" aria-labelledby="sign-in-title"><div class="sign-in-card">
 <h1 id="sign-in-title">Sign in to Collective</h1>
 <p>Use your Atmosphere handle. It’s the same one you use on Bluesky and other atproto apps.</p>
-${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed. Please try again.</p>' : ''}
+${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed. ' + (Object.hasOwn(signInErrors, reason) ? signInErrors[reason] : 'Please try again.') + '</p>' : ''}
 <form method="post" action="/browser/login">
 <label for="account">Atmosphere handle</label>
 <div class="sign-in-input"><span aria-hidden="true">@</span><input id="account" name="account" required autocapitalize="none" spellcheck="false" aria-describedby="account-hint"></div>

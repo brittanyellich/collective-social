@@ -1,4 +1,5 @@
 import { rehearsalListEdit } from './rehearsal-list-editor.mjs';
+import { scopeList } from './scope-list.mjs';
 import { rehearsalList } from './club-space-rehearsal.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -28,7 +29,10 @@ function redirect(location, ...cookies) {
 
 export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory }) {
   const callback = new URL('/browser/callback', origin);
-  const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
+  const failure = (reason = 'unknown', error) => {
+    console.error('browser sign-in failed', reason, error?.message ?? '');
+    return redirect('/?signin=failed&reason=' + reason, setCookie(attemptName, '', 0));
+  };
   const setupKey = () => JSON.stringify([club.group, ...(club.schedule ? ['schedule'] : [!!club.rehearsal])]);
   const denied = () => new Response(null, { status: 401, headers: defaults });
 
@@ -59,39 +63,41 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
     if (request.method === 'POST' && url.pathname === '/browser/login') {
       const value = await request.text();
       if (value.length > 4096 || request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
-        return failure();
+        return failure('request');
       }
       try {
         const actor = await resolveAccountId(new URLSearchParams(value).get('account'));
-        if (!actor) return failure();
+        if (!actor) return failure('account');
         const attempt = newId();
         const authorization = await clientFor({ actor, attempt }).authorize(actor, {
           scope, state: attempt, redirect_uri: callback.href,
         });
         await attempts.set(hash(attempt), { actor });
         return redirect(authorization.href, setCookie(attemptName, attempt, 600));
-      } catch {
-        return failure();
+      } catch (error) {
+        return failure('start', error);
       }
     }
     if (request.method === 'GET' && url.pathname === callback.pathname) {
       const attempt = cookie(request, attemptName);
-      if (!attempt || !url.searchParams.has('state')) return failure();
+      if (!attempt || !url.searchParams.has('state')) return failure('expired');
       const saved = await attempts.take(hash(attempt));
-      if (!saved) return failure();
+      if (!saved) return failure('expired');
       try {
         const { session, state } = await clientFor({ actor: saved.actor, attempt })
           .callback(url.searchParams, { redirect_uri: callback.href });
         const token = await session.getTokenInfo();
-        if (state !== attempt || session.did !== saved.actor || token.sub !== saved.actor
-          || (scope !== 'atproto' && !scope.split(' ').every(value => token.scope?.split(' ').includes(value)))) return failure();
+        if (state !== attempt || session.did !== saved.actor || token.sub !== saved.actor) return failure('account');
+        const granted = scopeList(token.scope);
+        const missing = scope.split(' ').filter(value => !granted.includes(value));
+        if (scope !== 'atproto' && missing.length) return failure('permissions', { message: 'missing ' + missing.join(' ') });
         const previous = cookie(request, sessionName);
         if (previous) await sessions.del(hash(previous));
         const id = newId();
         await sessions.set(hash(id), saved);
         return redirect('/', setCookie(sessionName, id, cookieAge), setCookie(attemptName, '', 0));
-      } catch {
-        return failure();
+      } catch (error) {
+        return failure(url.searchParams.has('error') ? 'denied' : 'callback', error);
       }
     }
     if (request.method === 'GET' && url.pathname === '/browser/session') {

@@ -1,4 +1,5 @@
 import { groupDid } from './group-directory.mjs';
+import { scopeList } from './scope-list.mjs';
 import { RequestError } from './state.mjs';
 
 const spaceType = 'app.collectivesocial.group.space';
@@ -45,7 +46,7 @@ export async function provisionClubSpace({ group, session, rehearsal = false, sc
   const token = await session.getTokenInfo();
   const [name, query] = scope.split('?');
   const expected = new URLSearchParams(query);
-  const approved = token.scope?.split(' ').some(value => {
+  const approved = scopeList(token.scope).some(value => {
     const [resource, parameters] = value.split('?');
     const fields = new URLSearchParams(parameters);
     return resource === name && fields.size === expected.size

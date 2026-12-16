@@ -1,4 +1,5 @@
 import { clubSectionProgress } from './club-section-progress.mjs';
+import { scopeList } from './scope-list.mjs';
 import { meetingStart } from './club-setup-fields.mjs';
 import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
@@ -252,7 +253,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
               const session = await browserClient.restore(actor);
               const info = await session.getTokenInfo();
               return session.did === actor && info.sub === actor
-                && joinPermissions.every(value => info.scope?.split(' ').includes(value));
+                && joinPermissions.every(value => scopeList(info.scope).includes(value));
             } catch { return false; }
           },
           join: (actor, group, policy) => browserDirectory.joinGroup({ actor, subjectType: 'person', scopes: [joinScope] }, group, true, policy),
@@ -412,7 +413,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
               const session = await browserClient.restore(actor);
               const token = await session.getTokenInfo();
               return session.did === actor && token.sub === actor
-                && discussionScopes.every(scope => token.scope?.split(' ').includes(scope))
+                && discussionScopes.every(scope => scopeList(token.scope).includes(scope))
                 && await discussionReader.canWriteSpace({ actor, group, space: clubSpaceTarget(group, { discussion: discussionSpace }).space,
                   collection: clubResponseCollection });
             };

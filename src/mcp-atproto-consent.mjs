@@ -1,4 +1,5 @@
 import { groupDid } from './group-directory.mjs';
+import { scopeList } from './scope-list.mjs';
 import { groupPdsScopes } from './pds-service-auth.mjs';
 
 const cookie = '__Host-collective-pds';
@@ -52,7 +53,7 @@ export function mcpAtprotoConsent({ callbackUrl, audiences, pending, clientFor, 
         if (state !== attempt || session.did !== record.actor) return failed();
         const info = await session.getTokenInfo();
         if (info.sub !== record.actor) return failed();
-        const granted = new Set(info.scope?.split(' '));
+        const granted = new Set(scopeList(info.scope));
         if (!record.scope.split(' ').every((permission) => granted.has(permission))) return failed();
         const resume = new URL(await finish({ interaction: record.interaction, actor: record.actor }), callback);
         if (resume.origin !== callback.origin || resume.username || resume.password) return failed();

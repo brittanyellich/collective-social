@@ -1,4 +1,5 @@
 import { bookReference, bookType } from './bookhive.mjs';
+import { scopeList } from './scope-list.mjs';
 import { calendarEvent, meetingDetails, meetingPlan } from './club-meeting.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
@@ -54,7 +55,7 @@ export async function createFirstMeeting({ group, actor, approver, origin, sessi
     throw new RequestError(403, 'Meeting setup requires group steward approval');
   }
   const info = await session.getTokenInfo();
-  const scopes = info.scope?.split(' ') ?? [];
+  const scopes = scopeList(info.scope) ?? [];
   const member = await membership({ actor, group });
   if (info.sub !== group || info.iss !== origin || URL.parse(info.aud)?.href !== origin + '/'
     || !firstMeetingScope(group, { schedule }).every(scope => scopes.includes(scope))
