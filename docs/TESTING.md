@@ -18,7 +18,7 @@ Production today serves #74 and the three group tools only. These PRs close the 
 | No MCP club read | #80 (`clubSpace.mcpRead`, Worker `MCP_CLUB_READ=true`) | Section 2 readback via `collective_group` |
 | MCP list item write switched off | Config only, proven by #81 (`rehearsal`, `readLists`, `writeItems`, Worker `MCP_REHEARSAL=true`) | Section 1 |
 | Members can't post or reply | #82–#86: discussion Space, steward setup button, website and MCP discussion (`discussionSpace`, `readDiscussion`, `writeDiscussion`, `mcpDiscussion`, `mcpDiscussionWrite`, Worker `MCP_DISCUSSION=true`) | Section 3, after you create the discussion Space |
-| Members can't add to a group list | Needs a member-contribution design (not built yet) | Section 4 |
+| Members can't add to a group list | #88–#90: member suggestions (`suggestions`, `mcpSuggestions`, Worker `MCP_SUGGESTIONS=true`) | Section 4 |
 
 The coordinator tells you which rows are live before you start. Sections marked **BLOCKED** can't run yet: you'd only get "tool not found".
 
@@ -99,14 +99,17 @@ Discussion lives in a new private Space, `book-club-discussion`, where members w
 7. Scope: ask for the discussion of a group you're not in. Expected: denied.
 8. Outsider: someone who isn't a member connects and asks to read or post in that section. Expected: refused, nothing written.
 
-## 4. Suggestions group list — **BLOCKED (member contributions not built)**
+## 4. Suggestions (needs the Suggestions PRs and the discussion Space live)
 
-Group lists are owned by the group, and today only a steward's group approval can write to them. Letting members add needs a new design: either member-owned suggestion records, or a contributor permission in a new Space.
+Option A from `docs/design/suggestions.md`: each member's suggestions live in their own account, inside the private `book-club-discussion` Space. The group view merges them, and the steward promotes picks into the group-owned list.
 
-1. Website (admin): Lists page → create a list named "Suggestions". Contributors: choose any member, or selected roles, or specific people (try "specific people: member B").
-2. Approve in Grain if asked. Expected: list created, policy shown.
-3. B adds an exact BookHive link (`https://bookhive.buzz/books/...`) on the website or via *"Add this BookHive book to the Suggestions list in overcommitted.dev: <link>, retryId `suggestB0001`."* Expected: one item, attributed to B, linking to BookHive.
-4. Change contributors to exclude B, then have B try again. Expected: denied.
+Config: `clubSpace.discussionSpace`, `clubSpace.suggestions`, and for MCP `clubSpace.mcpSuggestions` (needs `mcpRead`) plus Worker `MCP_SUGGESTIONS=true`. Members sign in again once to approve the new suggestion permission.
+
+1. Member B, website: group hub → **Member suggestions** → suggest a BookHive book URI with a note. Expected: listed as "Suggested by you".
+2. Member C via MCP: *"Suggest this HTTPS link to overcommitted.dev with requestId `suggestC0001`: <link>"*, then repeat. Expected: one record.
+3. Steward: the Suggestions page shows both; **Add to group list** on B's book → approve in Grain. Expected: the book appears in the group list. (Links can't be promoted yet.)
+4. B withdraws their suggestion. Expected: gone for everyone. C cannot withdraw B's.
+5. Remove C from the group. Expected: C's suggestion no longer shows, and C's reads and writes are refused.
 
 ## 5. Rehearsal: phone, sign-in, revocation, rollback
 

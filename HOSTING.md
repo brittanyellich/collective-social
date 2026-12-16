@@ -483,3 +483,11 @@ reads and writes discussion there. For MCP, set `clubSpace.mcpDiscussion`
 (needs `mcpRead`) and optionally `mcpDiscussionWrite`, plus
 `MCP_DISCUSSION=true` on the Worker. The member's PDS grant then also allows
 creating response and progress records in that Space only.
+
+`clubSpace.suggestions: true` (needs `discussionSpace` and club reads) adds a
+member Suggestions page. Members create and delete suggestion records
+(`app.collectivesocial.group.suggestion`) in their own repo in the discussion
+Space; the page shows suggestions from current members only, and the steward
+can add book suggestions to the group list through the usual list-edit
+approval. For MCP, set `clubSpace.mcpSuggestions` (needs `mcpRead`) and
+`MCP_SUGGESTIONS=true` on the Worker.

@@ -9,9 +9,11 @@ import { RequestError } from './state.mjs';
 export const discussionReadScope = 'collective:club:discussion:read';
 export const discussionWriteScope = 'collective:club:discussion:write';
 export const clubAgendaScope = 'collective:club:read';
+export const suggestionsReadScope = 'collective:club:suggestions:read';
+export const suggestionsWriteScope = 'collective:club:suggestions:write';
 export const rehearsalItemScope = 'collective:rehearsal:item';
 
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion, oauth, authenticate = mcpIntrospection(oauth) }) {
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions, oauth, authenticate = mcpIntrospection(oauth) }) {
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -52,6 +54,15 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
           if (!service || typeof service[operation] !== 'function') return new Response(null, { status: 403 });
           return Response.json(await service[operation](...args));
         }
+        const allowedSuggestions = clubSuggestions && grant.scopes.includes(suggestionsReadScope);
+        const allowedSuggestionWrite = allowedSuggestions && grant.scopes.includes(suggestionsWriteScope);
+        if (['suggestions', 'suggest', 'withdrawSuggestion'].includes(operation)) {
+          if (!allowedSuggestions || (operation !== 'suggestions' && !allowedSuggestionWrite)) return new Response(null, { status: 403 });
+          if (!Array.isArray(args) || args.length !== (operation === 'suggestions' ? 1 : 2)) return new Response(null, { status: 400 });
+          const service = await clubSuggestions(grant);
+          const method = { suggestions: 'list', suggest: 'suggest', withdrawSuggestion: 'withdraw' }[operation];
+          return Response.json(await service[method](...args));
+        }
         switch (operation) {
           case 'viewer': {
             const service = allowedLists ? await rehearsalLists(grant) : undefined;
@@ -65,6 +76,8 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
                 ...(discussion?.thread ? ['collective_discussion'] : []),
                 ...(allowedDiscussionWrite && discussion?.post ? ['collective_post'] : []),
                 ...(allowedDiscussionWrite && discussion?.finishSection ? ['collective_finish_section'] : []),
+                ...(allowedSuggestions ? ['collective_suggestions'] : []),
+                ...(allowedSuggestionWrite ? ['collective_suggest', 'collective_withdraw_suggestion'] : []),
                 ...(service ? ['collective_group_lists', 'collective_group_list'] : []),
                 ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] });
           }

@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { groupDid, membershipScope } from './group-directory.mjs';
-import { clubAgendaScope, discussionReadScope, discussionWriteScope } from './mcp-directory-binding.mjs';
+import { clubAgendaScope, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
@@ -60,6 +60,14 @@ export async function mcp(request, service) {
     (args) => service.thread(args.group, args.section));
   tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
     section.merge(viewer.discussionSpoilers ? post.extend({ spoiler: z.boolean().optional() }) : post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
+  if (service.suggestions) {
+    tool('collective_suggestions', "Read members' suggestions for a club, newest first.", group, false, ({ group: id }) => service.suggestions(id));
+    tool('collective_suggest', 'Suggest a book, episode, or HTTPS link to your club as yourself. Reuse requestId when retrying.',
+      group.extend({ source: listSource, note: z.string().trim().max(500).optional(), requestId: retryId }), true,
+      ({ group: id, ...input }) => service.suggest(id, input));
+    tool('collective_withdraw_suggestion', 'Withdraw one of your own suggestions by its ref.', group.extend({ ref: z.string().max(1200) }), true,
+      ({ group: id, ref }) => service.withdrawSuggestion(id, ref));
+  }
   if (service.scheduleMeeting) {
     tool('collective_schedule_meeting', 'Set the current club book, section and date. Group admin required.',
       group.merge(meetingInput), true, ({ group: id, ...input }) => service.scheduleMeeting(id, input));
@@ -109,6 +117,7 @@ export function mcpResource(env) {
       scopes_supported: ['collective:mcp', 'collective:groups:join', membershipScope,
         ...(env.MCP_CLUB_READ === 'true' ? [clubAgendaScope] : []),
         ...(env.MCP_DISCUSSION === 'true' ? [discussionReadScope, discussionWriteScope] : []),
+        ...(env.MCP_SUGGESTIONS === 'true' ? [suggestionsReadScope, suggestionsWriteScope] : []),
         ...(env.MCP_REHEARSAL === 'true' ? ['collective:rehearsal:item'] : [])],
     },
   };
