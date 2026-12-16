@@ -73,6 +73,8 @@ summary {
   flex: none;
 }
 .group-icon {
+  position: relative;
+  overflow: hidden;
   background: var(--navy);
   color: var(--yellow);
   border-radius: 12px;
@@ -81,6 +83,15 @@ summary {
   width: 38px;
   height: 38px;
   flex: none;
+}
+.group-icon > img,
+.account > img,
+.avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .bar nav {
   display: flex;
@@ -100,6 +111,8 @@ summary {
 }
 .account,
 .avatar {
+  position: relative;
+  overflow: hidden;
   display: grid;
   place-items: center;
   background: var(--green);

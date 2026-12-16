@@ -1,5 +1,9 @@
 import { bookHiveUrl } from './bookhive.mjs';
 import { coverUrl } from './book-cover.mjs';
+import { avatarUrl } from './avatar.mjs';
+
+// An avatar image over the initials; if it's missing, the initials show through.
+const face = did => avatarUrl(did) ? `<img src="${h(avatarUrl(did))}" alt="" loading="lazy">` : '';
 import { readLocation } from './club-meeting.mjs';
 
 export const h = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -50,7 +54,7 @@ export function layout(title, body, viewer, current, { standalone = false } = {}
   const nav = [['/', 'Home'], ['/groups', 'Groups'], ['/shelves', 'Shelves']].map(([href, text]) =>
     `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
   const header = `<header class="site"><div class="bar">${wordmark()}
-${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}</a>` : ''}</div></header>`;
+${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</a>` : ''}</div></header>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
@@ -110,7 +114,7 @@ ${first && chapter ? `<section class="hero"><span class="mini-book" aria-hidden=
 ${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="row" href="${h(bookTarget(book))}">
 <span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong> is reading <b>${h(book.value.title)}</b>
 <p>${h(first.name)}</p></div></a>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div>
-<aside class="stack"><section class="panel"><h2>Your groups</h2>${groups.map((group) => `<a class="group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span><div><strong>${h(group.name)}</strong><p>${h(group.description)}</p></div></a>`).join('')}
+<aside class="stack"><section class="panel"><h2>Your groups</h2>${groups.map((group) => `<a class="group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}${face(group.id)}</span><div><strong>${h(group.name)}</strong><p>${h(group.description)}</p></div></a>`).join('')}
 <a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
 }
 
@@ -134,7 +138,7 @@ ${directory.canJoin ? `<form method="post" action="/browser/group-join">${field(
 </article>`).join('')}</div>` : directory.incomplete ? '' : '<p>No public clubs found.</p>'}</section>` : '';
   return `<div class="stack groups-index"><div><h1>Groups</h1><p>Book clubs and reading groups on Atmosphere Groups. Your memberships live in your account.</p></div>
 ${setup}<section><h2>My groups</h2>${groups.length ? `<div class="stack">${groups.map((group) =>
-    `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}</span>
+    `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}${face(group.id)}</span>
 <div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>` : '<p>You haven’t joined a group yet.</p>'}</section>${discover}</div>`;
 }
 
@@ -151,7 +155,7 @@ export function groupHubView(group, { origin, setup = '', hasLists = false, list
     .filter(({ meeting }) => Date.parse(meeting.startsAt) >= Date.now())
     .slice(0, 3);
   return `<div class="stack group-hub"><header class="group-hub-banner">
-<span class="group-icon" aria-hidden="true">${h(group.initials)}</span>
+<span class="group-icon" aria-hidden="true">${h(group.initials)}${face(group.id)}</span>
 <div><h1>${h(group.name)}</h1><p>${Number.isSafeInteger(group.memberCount) ? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'} · ` : ''}You're a member</p>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
 <details class="group-hub-share"><summary>Share</summary>
 <label>Group link <input readonly value="${h(origin + base)}"></label>
@@ -218,7 +222,7 @@ ${current ? '<span class="club-current">Current section</span>' : ''}<h3>${h(ite
 <div class="${readOnly ? '' : 'columns'}">${readOnly ? '' : `<section><h2>Group reading list</h2>${group.list.map(card).join('')}
 ${shelves.statuses.length ? `<form class="panel compact" method="post" action="${groupLink(group.id)}/list">
 <label for="choice">Add from your shelf</label><select id="choice" name="book">${shelves.statuses.map((item) => `<option value="${h(item.id)}">${h(item.value.title)}</option>`).join('')}</select><button>Add to list</button></form>` : ''}</section>`}
-<section id="member-reading"><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, book: item, finishedSection }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}</span><strong>${h(member)}</strong>${finishedSection ? '<span aria-label="Finished current section">✓</span>' : ''}</div>
+<section id="member-reading"><h2>What members are reading</h2>${group.reading.length ? `<div class="club-reading">${group.reading.map(({ member, memberDid, book: item, finishedSection }) => `<article class="panel club-reader"><div class="club-reader-member"><span class="avatar">${h(member[0])}${face(memberDid)}</span><strong>${h(member)}</strong>${finishedSection ? '<span aria-label="Finished current section">✓</span>' : ''}</div>
 <a class="club-reader-book" href="${h(bookTarget(item))}"><span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Reading on BookHive</p><h3>${h(item.value.title)}</h3><p>${h(item.value.authors)}</p></div></a></article>`).join('')}</div>` : '<p>No reading activity to show yet.</p>'}</section></div>
 ${chapter && canOpenDiscussion ? `<section class="club-discussion"><div><h2>Discussion</h2><p>${h(chapter.name)}</p></div>${pill('Open discussion', threadLink(group.id, chapter.id))}</section>` : ''}</div>`;
 }
