@@ -18,7 +18,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
   let revoked = 0;
   const group = 'did:plc:club';
   const receipts = new Map();
-  const club = { group, steward: actor, rehearsal: true,
+  const club = { group, isSteward: async did => did === actor, rehearsal: true,
     setupReceipts: { set: (key, value) => receipts.set(key, value), get: key => receipts.get(key) },
     begin: async (did, target) => {
       assert.equal(did, actor);

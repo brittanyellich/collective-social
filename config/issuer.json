@@ -33,7 +33,6 @@
   "introspection": { "client_id": "collective-mcp-verifier" },
   "clubSpace": {
     "group": "did:plc:bnq5k43mh4ekjlqsktkzif3c",
-    "steward": "did:plc:4hodhjl2kposuchzvpiviwps",
     "rehearsal": true,
     "setupScheduleSpace": true,
     "readLists": true,

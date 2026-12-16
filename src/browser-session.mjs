@@ -29,7 +29,7 @@ function redirect(location, ...cookies) {
 export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory }) {
   const callback = new URL('/browser/callback', origin);
   const failure = () => redirect('/?signin=failed', setCookie(attemptName, '', 0));
-  const setupKey = () => JSON.stringify([club.group, club.steward, ...(club.schedule ? ['schedule'] : [!!club.rehearsal])]);
+  const setupKey = () => JSON.stringify([club.group, ...(club.schedule ? ['schedule'] : [!!club.rehearsal])]);
   const denied = () => new Response(null, { status: 401, headers: defaults });
 
   async function current(request) {
@@ -214,7 +214,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const result = await read(saved, 'group', group);
           const suggestions = await (await club.suggestions(saved.actor)).list(group);
           // Stewards promote book picks into the group-owned list with the existing list-edit approval.
-          const canPromote = !!club.edit && saved.actor === club.steward;
+          const canPromote = !!club.edit && await club.isSteward(saved.actor);
           return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote }, { headers: defaults });
         }
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
@@ -228,7 +228,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
-          const canEdit = club.edit && saved.actor === club.steward;
+          const canEdit = !!club.edit && await club.isSteward(saved.actor);
           if (canEdit) for (const list of lists.lists) {
             if (list.id !== rehearsalList) continue;
             list.canApproveEdit = true;
@@ -263,11 +263,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
             result.directory = { groups: [], query, incomplete: true };
           }
         }
-        if (view === 'groups' && club && saved.actor === club.steward) {
+        const steward = !!club && (view === 'groups' || group === club.group) && await club.isSteward(saved.actor);
+        if (view === 'groups' && steward) {
           const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
           if (setupGroup) result.setupGroup = setupGroup;
         }
-        const canSetUpSpace = !!club && saved.actor === club.steward && group === club.group;
+        const canSetUpSpace = steward && group === club.group;
         if (view === 'group' && canSetUpSpace && club.meeting) {
           result.canScheduleFirstMeeting = true;
           result.canSetReadingPlan = club.schedule && !result.group?.club;
