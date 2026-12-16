@@ -348,6 +348,10 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
             redirect_uris: [new URL(callbackPath, browserUrl).href],
             scope: 'atproto ' + clubSpaceTarget(group, { discussion: true }).scope };
           const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
+          // A missing Space reads as 404. Other failures leave the status unknown.
+          club.discussionExists = discussionReader && discussionReader !== agendaReader ? actor => discussionReader.records({
+            actor, group, space: clubSpaceTarget(group, { discussion: true }).space, collection: clubResponseCollection,
+          }).then(() => true, error => error?.status === 404 ? false : undefined) : undefined;
           club.discussion = { metadata, ...clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
             scope: metadata.scope, attempts: store('club-consent'), clientFor: makeClubClient(metadata, store),
             canProvision,
