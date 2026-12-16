@@ -260,3 +260,34 @@ test('a group without a club still renders when the agenda returns a plain value
   assert.equal(result.group.id, group);
   assert.equal(result.incomplete, false);
 });
+
+test('group pages reuse the agenda and member shelves briefly, and a save clears them', async () => {
+  const group = 'did:plc:overcommitted';
+  const actor = 'did:plc:reader';
+  let agendas = 0;
+  let shelfReads = 0;
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: async did => ({ did, didDoc: { service: [{
+      id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } }),
+    async fetch(url) {
+      if (url.pathname.endsWith('getActorGroups')) return Response.json({ groups: [{ did: group, displayName: 'Overcommitted' }] });
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [{ actor: { did: actor, handle: 'reader.test' } }] });
+      shelfReads += 1;
+      return Response.json({ records: [] });
+    },
+    agenda: async () => { agendas += 1; return { list: [], club: { current: 's1', sections: [] } }; },
+    sectionProgress: async () => ({ finished: [actor], total: 1 }),
+  });
+  const first = await read({ actor }, 'group', group);
+  await read({ actor }, 'group', group);
+  assert.equal(agendas, 1);
+  const reads = shelfReads;
+  assert.ok(reads > 0);
+  assert.equal(first.group.club.completion.finished, 1);
+  read.forget();
+  await read({ actor }, 'group', group);
+  assert.equal(agendas, 2);
+  assert.ok(shelfReads > reads);
+});

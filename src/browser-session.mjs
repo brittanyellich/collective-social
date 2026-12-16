@@ -130,6 +130,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           const outcome = await flow.complete(saved.actor, url.searchParams);
+          read?.forget?.();
           if (!write && !item && !edit && !meeting && !discussion && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }

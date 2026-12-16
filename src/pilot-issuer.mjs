@@ -1,6 +1,19 @@
 import { clubSectionProgress } from './club-section-progress.mjs';
 import { scopeList } from './scope-list.mjs';
 import { formLocation, meetingLocation } from './club-meeting.mjs';
+import { timedFetch, withTimings } from './server-timing.mjs';
+
+// Page reads report their upstream timings to the browser Worker.
+function timedReads(handle) {
+  return async (request, ...rest) => {
+    if (request.method !== 'GET' || new URL(request.url).pathname !== '/browser/read') return handle(request, ...rest);
+    const { response, header } = await withTimings(() => handle(request, ...rest));
+    if (!response) return response;
+    const timed = new Response(response.body, response);
+    timed.headers.set('server-timing', header);
+    return timed;
+  };
+}
 import { meetingStart } from './club-setup-fields.mjs';
 import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
@@ -230,7 +243,9 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         throw new TypeError('Use separate browser and MCP signing keys');
       }
       const browserStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: id, kind, partition });
-      browserFetch = createSafeFetch({ allowImplicitRedirect: true });
+      const safeFetch = createSafeFetch({ allowImplicitRedirect: true });
+      const grainOrigins = [...Object.values(config.groups?.listings ?? {}), ...(config.groups?.hosts ?? [])].map(host => host.origin);
+      browserFetch = Object.assign(timedFetch(safeFetch, { grainOrigins }), { [Symbol.asyncDispose]: () => safeFetch[Symbol.asyncDispose]?.() });
       const sdkSessions = browserStore('browser-pds-session');
       const browserClientFor = ({ actor, attempt }) => new NodeOAuthClient({
         clientMetadata: browserClientMetadata, keyset: browserKeys, requestLock, fetch: browserFetch,
@@ -261,7 +276,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         }),
       };
       const agendaReader = readClubAgenda && clubSpaceReader({
-        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], schedule, readAgenda: true, readDiscussion: readClubDiscussion,
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], schedule, readAgenda: true, readDiscussion: readClubDiscussion, membershipTtl: 30_000,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
@@ -287,7 +302,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
           throw new TypeError('Expected a pinned Group Host for the club group');
         }
         // Stewards are the group's current admins on its Group Host, read live with the member's own grant.
-        const stewardReader = clubSpaceReader({ host: config.groups.listings[group], group,
+        const stewardReader = clubSpaceReader({ host: config.groups.listings[group], group, membershipTtl: 30_000,
           credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }), fetch: browserFetch });
         const isSteward = stewardCheck ?? (async actor => {
           if (!groupDid.test(actor ?? '')) return false;
@@ -515,9 +530,9 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         }
       }
       browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
-        handle: browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
+        handle: timedReads(browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
-          scope: browserClientMetadata.scope, read, club, directory }) };
+          scope: browserClientMetadata.scope, read, club, directory })) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       clubAgenda, clubDiscussion, clubSuggestions,
