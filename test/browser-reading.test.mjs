@@ -241,3 +241,22 @@ test('a failed DID lookup does not evict the lookup that replaced it', async () 
   try { await read({ actor }, 'shelves'); } finally { Date.now = realNow; }
   assert.equal(attempt, 2);
 });
+
+test('a group without a club still renders when the agenda returns a plain value', async () => {
+  const group = 'did:plc:otherclub';
+  const actor = 'did:plc:reader';
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: async did => ({ did, didDoc: { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } }),
+    async fetch(url) {
+      if (url.pathname.endsWith('getActorGroups')) return Response.json({ groups: [{ did: group, displayName: 'Other' }] });
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [] });
+      return Response.json({ records: [] });
+    },
+    agenda: () => ({ list: [] }),
+  });
+  const result = await read({ actor }, 'group', group);
+  assert.equal(result.group.id, group);
+  assert.equal(result.incomplete, false);
+});

@@ -123,10 +123,11 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     }
 
     // The club agenda doesn't depend on the member reading, so both load at once.
-    const agendaRead = agenda ? agenda({ actor, group: selected.summary.id, readBook: async ({ uri }) => {
+    // agenda may return a plain value (groups without a club), so it's wrapped in a promise.
+    const agendaRead = agenda ? Promise.resolve().then(() => agenda({ actor, group: selected.summary.id, readBook: async ({ uri }) => {
       const { repo } = bookReference(uri);
       return bookLink(await (await library(repo)).book(uri));
-    } }).then(value => ({ value }), () => ({ failed: true })) : Promise.resolve({ value: { list: [] } });
+    } })).then(value => ({ value }), () => ({ failed: true })) : Promise.resolve({ value: { list: [] } });
     let reading = [];
     let roster;
     let memberCount;
