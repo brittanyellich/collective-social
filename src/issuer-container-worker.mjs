@@ -6,8 +6,22 @@ const origin = 'https://auth.collectivesocial.app';
 const containerOrigin = 'http://container';
 const issuerPath = /^\/(?:\.well-known\/(?:openid-configuration|oauth-authorization-server)|reg|auth|token(?:\/(?:introspection|revocation))?|jwks|interaction\/[^/]+|auth\/[^/]+|atproto\/(?:client\.json|jwks\.json|callback)|browser\/(?:atproto\/(?:client\.json|jwks\.json)|login|callback|logout|session|read|discussion|suggestions|group-join|club-space\/(?:client\.json|(?:(?:item|write|edit|meeting|discussion)\/)?(?:begin|callback|client\.json)))|collective)$/;
 
+// Without an inactivity timeout, Cloudflare stops a raw ctx.container seconds after
+// its Durable Object goes idle, so every request (and every keep-warm ping) cold-starts it.
+const inactivityTimeout = 15 * 60 * 1000;
+
 export class CollectiveIssuer extends DurableObject {
   ready;
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    // A restarted Durable Object (for example after a deploy) starts without a timeout.
+    if (ctx.container?.running) {
+      ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(inactivityTimeout).catch(error => {
+        console.error('Issuer inactivity timeout not set', error instanceof Error ? error.message : 'unknown');
+      }));
+    }
+  }
 
   async start() {
     const container = this.ctx.container;
@@ -21,7 +35,12 @@ export class CollectiveIssuer extends DurableObject {
           signal: AbortSignal.timeout(2500),
         });
         await response.body?.cancel();
-        if (response.ok) return;
+        if (response.ok) {
+          await container.setInactivityTimeout(inactivityTimeout).catch(error => {
+            console.error('Issuer inactivity timeout not set', error instanceof Error ? error.message : 'unknown');
+          });
+          return;
+        }
       } catch {
         // Cloudflare can take several seconds to assign and boot an instance.
       }
@@ -57,10 +76,16 @@ export default {
     if (url.origin !== origin || !issuerPath.test(url.pathname)) return new Response('Not found', { status: 404 });
     return env.ISSUER.getByName('production').fetch(request);
   },
-  // The container stops within about three minutes of idle, and the next page then
-  // waits ~4.6 s for it to boot. A one-minute ping keeps it running.
+  // With the 15-minute inactivity timeout, a one-minute ping keeps the container running,
+  // so pages never wait the ~4.6 s boot.
   async scheduled(_controller, env, ctx) {
+    const started = Date.now();
     ctx.waitUntil(env.ISSUER.getByName('production').fetch(origin + '/atproto/client.json')
-      .then(response => response.body?.cancel()).catch(() => {}));
+      .then(async response => {
+        await response.body?.cancel();
+        // Visible in Workers logs: a slow or failed ping means the container wasn't warm.
+        console.log('Issuer keep-warm', response.status, Date.now() - started + 'ms');
+      })
+      .catch(error => console.error('Issuer keep-warm failed', error instanceof Error ? error.message : 'unknown')));
   },
 };
