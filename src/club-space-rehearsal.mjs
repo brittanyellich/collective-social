@@ -61,12 +61,13 @@ export function stewardRehearsal({ group, steward, origin, session, approver, me
 
 // This preview lease is deliberately process-local. The group OAuth SDK
 // session still lives in its encrypted, expiring rehearsal partition.
-export function rehearsalItemLease({ steward, duration = 10 * 60_000, now = Date.now }) {
+// The caller checks that the actor is a current group admin before installing.
+export function rehearsalItemLease({ duration = 10 * 60_000, now = Date.now } = {}) {
   let active;
   let expiry;
   return {
     async install({ actor, approver, session }) {
-      if (actor !== steward || approver !== steward) throw new RequestError(403, 'Rehearsal requires the approved steward');
+      if (!actor || actor !== approver) throw new RequestError(403, 'Rehearsal requires the approved steward');
       const previous = active;
       clearTimeout(expiry);
       const saved = { actor, approver, session, until: now() + duration };

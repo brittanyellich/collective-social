@@ -21,8 +21,10 @@ test('issuer starts with separate, opt-in Space and rehearsal item OAuth clients
   }));
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
-  config.clubSpace = { group, steward: actor, rehearsal: true, readLists: true, writeItems: true };
-  const rehearsal = await createPilotIssuer(config);
+  config.clubSpace = { group, rehearsal: true, readLists: true, writeItems: true };
+  const checked = [];
+  // Stewards are the group's live admins; the fixture admin is `actor`.
+  const rehearsal = await createPilotIssuer(config, { isSteward: async did => { checked.push(did); return did === actor; } });
   try {
     const { metadata, club } = rehearsal.browser;
     assert.match(metadata.scope, /listSpaceRecords/);
@@ -33,6 +35,8 @@ test('issuer starts with separate, opt-in Space and rehearsal item OAuth clients
     assert.equal(new Set([metadata.client_id, club.metadata.client_id, club.write.metadata.client_id, club.item.metadata.client_id]).size, 4);
     assert.equal(await rehearsal.rehearsalLists({ actor: 'did:plc:outsider' }), undefined);
     assert.equal((await rehearsal.rehearsalLists({ actor })).addGroupListItem, undefined);
+    assert.deepEqual(checked, ['did:plc:outsider', actor]);
+    await assert.rejects(club.begin('did:plc:outsider', group), { status: 403 });
   } finally {
     await rehearsal.close();
   }
@@ -60,7 +64,7 @@ test('MCP club reads are opt-in and pinned to the configured club group', async 
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
   config.groups = { listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } };
-  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true };
+  config.clubSpace = { group, setupScheduleSpace: true, readAgenda: true };
 
   const off = await createPilotIssuer(config);
   assert.equal(off.clubAgenda, undefined);
@@ -107,9 +111,9 @@ test('the rehearsal item pilot runs alongside the production schedule Space and 
   }));
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
-  config.clubSpace = { group, steward, setupScheduleSpace: true, readAgenda: true, scheduleFirstMeeting: true,
+  config.clubSpace = { group, setupScheduleSpace: true, readAgenda: true, scheduleFirstMeeting: true,
     mcpRead: true, rehearsal: true, readLists: true, writeItems: true };
-  const issuer = await createPilotIssuer(config);
+  const issuer = await createPilotIssuer(config, { isSteward: async did => did === steward });
   try {
     const { club } = issuer.browser;
     assert.match(club.metadata.scope, /skey=book-club-schedule/);
@@ -138,7 +142,7 @@ test('the discussion Space setup is opt-in and steward-only', async t => {
   }));
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
-  config.clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true, discussionSpace: true };
+  config.clubSpace = { group, setupScheduleSpace: true, readAgenda: true, discussionSpace: true };
   const issuer = await createPilotIssuer(config);
   try {
     const { discussion } = issuer.browser.club;
@@ -187,7 +191,7 @@ test('MCP discussion is opt-in, needs the discussion Space and asks the member P
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
   config.groups = { listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } };
-  const clubSpace = { group, steward: 'did:plc:steward', setupScheduleSpace: true, readAgenda: true, mcpRead: true, mcpDiscussion: true };
+  const clubSpace = { group, setupScheduleSpace: true, readAgenda: true, mcpRead: true, mcpDiscussion: true };
   await assert.rejects(createPilotIssuer({ ...config, clubSpace }), /discussion Space/);
   await assert.rejects(createPilotIssuer({ ...config, clubSpace: { ...clubSpace, mcpRead: false, discussionSpace: true } }));
 

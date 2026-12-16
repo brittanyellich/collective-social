@@ -6,7 +6,7 @@ Collective deploys like Brittany's other apps. Config lives in the repo. Only re
 
 | What | Where |
 | --- | --- |
-| Issuer URLs, Group Host listing and audience, `clubSpace` group, steward and flags, registered clients (without secrets), D1 account and database IDs | `config/issuer.json` (committed, copied into the issuer image) |
+| Issuer URLs, Group Host listing and audience, `clubSpace` group and flags (stewards are the group's live Grain admins), registered clients (without secrets), D1 account and database IDs | `config/issuer.json` (committed, copied into the issuer image) |
 | `MCP_CLUB_READ`, `MCP_DISCUSSION`, `MCP_SUGGESTIONS`, origins | `wrangler.browser.jsonc` `vars` |
 | Issuer secrets (below) | Worker secrets on `collective-social-issuer`, one per value |
 | `GROUPS_SERVICE_KEY` | Worker secret on **both** `collective-social-issuer` and `collective-social-browser` (same value) |

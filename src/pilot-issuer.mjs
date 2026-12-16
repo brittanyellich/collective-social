@@ -34,7 +34,7 @@ import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-
 export const mcpScope = 'collective:mcp';
 export const joinScope = 'collective:groups:join';
 
-export async function createPilotIssuer(config) {
+export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}) {
   const issuer = new URL(config.issuer);
   const resource = new URL(config.resource);
   if (issuer.protocol !== 'https:' || issuer.href !== issuer.origin + '/'
@@ -278,12 +278,21 @@ export async function createPilotIssuer(config) {
           ? spaceClubAgenda({ actor, readBook, ...agendaReader, schedule })(group) : { list: [] } : undefined });
       let club;
       if (config.clubSpace) {
-        const { group, steward, rehearsal = false, setupScheduleSpace = false } = config.clubSpace;
+        const { group, rehearsal = false, setupScheduleSpace = false } = config.clubSpace;
         const hostOrigin = config.groups?.listings?.[group]?.origin;
         const host = URL.parse(hostOrigin);
-        if (typeof rehearsal !== 'boolean' || typeof setupScheduleSpace !== 'boolean' || !groupDid.test(steward ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
-          throw new TypeError('Expected a pinned Group Host and approved Space steward');
+        if (typeof rehearsal !== 'boolean' || typeof setupScheduleSpace !== 'boolean' || !groupDid.test(group ?? '') || host?.protocol !== 'https:' || host.origin !== hostOrigin) {
+          throw new TypeError('Expected a pinned Group Host for the club group');
         }
+        // Stewards are the group's current admins on its Group Host, read live with the member's own grant.
+        const stewardReader = clubSpaceReader({ host: config.groups.listings[group], group,
+          credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }), fetch: browserFetch });
+        const isSteward = stewardCheck ?? (async actor => {
+          if (!groupDid.test(actor ?? '')) return false;
+          const member = await stewardReader.membership({ actor, group }).catch(() => undefined);
+          return member?.did === actor && member.roles.includes('admin');
+        });
+        const canProvision = actor => isSteward(actor);
         const clubId = new URL('/browser/club-space/client.json', issuer).href;
         const clubMetadata = {
           ...browserClientMetadata, client_id: clubId, client_name: 'Collective Social Space Setup',
@@ -326,9 +335,9 @@ export async function createPilotIssuer(config) {
             },
           };
         };
-        club = { group, steward, rehearsal, schedule, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
+        club = { group, isSteward, rehearsal, schedule, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
           origin: browserUrl.origin, hostOrigin, group, rehearsal, schedule, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
-          canProvision: actor => actor === steward,
+          canProvision,
         }) };
         if (config.clubSpace.discussionSpace === true) {
           const callbackPath = '/browser/club-space/discussion/callback';
@@ -339,7 +348,7 @@ export async function createPilotIssuer(config) {
           const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
           club.discussion = { metadata, ...clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
             scope: metadata.scope, attempts: store('club-consent'), clientFor: makeClubClient(metadata, store),
-            canProvision: actor => actor === steward,
+            canProvision,
             afterApproval: ({ session }) => provisionClubSpace({ group, session, discussion: true }) }) };
         }
         if (readClubAgenda && config.clubSpace.scheduleFirstMeeting === true) {
@@ -358,7 +367,7 @@ export async function createPilotIssuer(config) {
           const readAgenda = actor => spaceClubAgenda({ actor, ...agendaReader, schedule, readBook: ({ uri }) => readBook(uri) });
           const consent = clubSpaceConsent({ origin: browserUrl.origin, hostOrigin, group, callbackPath,
             scope: intent => intent.plan ? ['atproto', firstMeetingScope(group, { schedule })[0]].join(' ') : scope,
-            attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+            attempts: store('club-consent'), clientFor: makeClubClient(metadata, store), canProvision,
             afterApproval: ({ intent, ...approval }) => {
               const services = { ...approval, group, membership: agendaReader.membership, readAgenda: readAgenda(approval.actor) };
               return intent.plan ? createReadingPlan({ ...services, plan: intent.plan })
@@ -366,7 +375,7 @@ export async function createPilotIssuer(config) {
             },
           });
           club.meeting = { metadata, complete: consent.complete, async begin(actor, target, fields) {
-            if (actor !== steward || target !== group) throw new RequestError(403, 'Meeting setup requires the approved steward');
+            if (target !== group || !await isSteward(actor)) throw new RequestError(403, 'Meeting setup requires a group admin');
             const current = await readAgenda(actor)(group);
             if (fields.action === 'plan') {
               if (!schedule || current.club) throw new RequestError(409, 'The club already has a book');
@@ -438,14 +447,14 @@ export async function createPilotIssuer(config) {
             club.edit = { metadata, canRename, ...clubSpaceConsent({
               origin: browserUrl.origin, hostOrigin, group, callbackPath, attempts: store('club-consent'),
               scope: intent => 'atproto ' + (intent.action === 'rename' && canRename ? renameScope : addScope),
-              clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+              clientFor: makeClubClient(metadata, store), canProvision,
               afterApproval: ({ intent, ...approval }) => editRehearsalList({
-                group, steward, origin: hostOrigin, ...approval, ...reader, resolveSource,
+                group, steward: approval.actor, origin: hostOrigin, ...approval, ...reader, resolveSource,
               }, intent),
             }) };
           }
           if (itemPilot) {
-            itemLease = rehearsalItemLease({ steward });
+            itemLease = rehearsalItemLease();
             const clientId = new URL('/browser/club-space/item/client.json', issuer).href;
             const callbackPath = '/browser/club-space/item/callback';
             const scope = 'atproto ' + rehearsalWriteScopes(group)[1];
@@ -454,15 +463,15 @@ export async function createPilotIssuer(config) {
             const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
             club.item = { metadata, ...clubSpaceConsent({
               origin: browserUrl.origin, hostOrigin, group, callbackPath, scope, attempts: store('club-consent'),
-              clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward, retainSession: true,
+              clientFor: makeClubClient(metadata, store), canProvision, retainSession: true,
               afterApproval: grant => itemLease.install(grant),
             }) };
             rehearsalLists = async ({ actor }) => {
-              if (actor !== steward) return;
+              if (!await isSteward(actor)) return;
               const grant = itemLease.get(actor);
               const createEntry = grant && (entry => {
                 if (itemLease.get(actor) !== grant) throw new RequestError(403, 'Rehearsal item grant expired');
-                return stewardRehearsal({ group, steward, origin: hostOrigin, ...grant,
+                return stewardRehearsal({ group, steward: actor, origin: hostOrigin, ...grant,
                   membership: reader.membership }).createEntry(entry);
               });
               const service = spaceGroupLists({ actor, rehearsal: true, ...reader, createEntry });
@@ -489,9 +498,9 @@ export async function createPilotIssuer(config) {
             fetch: browserFetch });
           club.write = { metadata, ...clubSpaceConsent({
             origin: browserUrl.origin, hostOrigin, group, callbackPath, scope, attempts: store('club-consent'),
-            clientFor: makeClubClient(metadata, store), canProvision: actor => actor === steward,
+            clientFor: makeClubClient(metadata, store), canProvision,
             afterApproval: ({ session, approver, actor }) => stewardRehearsal({
-              group, steward, origin: hostOrigin, session, approver, membership,
+              group, steward: actor, origin: hostOrigin, session, approver, membership,
             }).seedList(actor),
           }) };
         }

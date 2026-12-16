@@ -62,7 +62,7 @@ test('the temporary MCP writer lease only serves the approving steward and can b
   const steward = 'did:plc:admin';
   let now = 0;
   let revocations = 0;
-  const lease = rehearsalItemLease({ steward, now: () => now });
+  const lease = rehearsalItemLease({ now: () => now });
   const session = { signOut: async () => { revocations += 1; } };
   await assert.rejects(lease.install({ actor: steward, approver: 'did:plc:other', session }), { status: 403 });
   await lease.install({ actor: steward, approver: steward, session });
