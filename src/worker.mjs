@@ -254,7 +254,7 @@ async function handler(request, env) {
     if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') }) + signOut, data.viewer, '/groups');
     if (view === 'profile') {
       const page = html('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
-        incomplete: data.incomplete, shelf: url.searchParams.get('shelf') }) + signOut, data.viewer, '/profile');
+        incomplete: data.incomplete, shelf: url.searchParams.get('shelf'), mcpUrl: url.origin + '/mcp' }) + signOut, data.viewer, '/profile');
       page.headers.set('content-security-policy', headers['content-security-policy'].replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
       return page;
     }
@@ -368,7 +368,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
   }
   if (method === 'GET' && one === 'profile' && two === undefined) {
     const switchReader = demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : '';
-    return html('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }) + switchReader, viewer, '/profile');
+    return html('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf'), mcpUrl: url.origin + '/mcp' }) + switchReader, viewer, '/profile');
   }
   if (method === 'GET' && one === 'shelves' && two === undefined) {
     return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
