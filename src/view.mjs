@@ -303,7 +303,7 @@ ${policyFields(list.policy)}<button>Save contributors</button></form></section>`
 
 const shelfStatuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
 
-export function profileView(viewer, data, { profile, groups = [], shelf, incomplete } = {}) {
+export function profileView(viewer, data, { profile, groups = [], shelf, incomplete, mcpUrl } = {}) {
   const name = profile?.displayName || viewer.name;
   const handle = viewer.name !== viewer.id ? viewer.name : '';
   const selected = shelfStatuses.includes(shelf) ? shelf : 'reading';
@@ -326,8 +326,16 @@ ${books.length ? books.map(card).join('') : '<p>No books on this shelf yet.</p>'
 ${bookListCards(data, true)}</section></div>
 <aside class="panel"><h2>Clubs</h2>${incomplete ? '<p role="status">Some groups are temporarily unavailable.</p>' : ''}
 ${groups.length ? groups.map(group => `<a class="row" href="${h(groupLink(group.id))}">${h(group.name)}</a>`).join('') :
-  incomplete ? '' : '<p>No groups to show yet.</p>'}</aside></div>`;
+  incomplete ? '' : '<p>No groups to show yet.</p>'}</aside></div>${mcpUrl ? connectAgent(mcpUrl) : ''}`;
 }
+
+// Readonly inputs so the URL and command are easy to select and copy without page scripts.
+const connectAgent = mcpUrl => `<section class="panel connect-agent" id="connect-agent" aria-labelledby="connect-agent-title">
+<h2 id="connect-agent-title">Connect your agent</h2>
+<p>Let an AI agent read your groups and shelves and help with club tasks. It signs in with your account, and you approve what it can do.</p>
+<label>MCP server URL <input readonly value="${h(mcpUrl)}"></label>
+<label>Claude Code <input readonly value="${h(`claude mcp add --transport http collective ${mcpUrl}`)}"></label>
+<p>Other agents: add a remote MCP server with this URL, using Streamable HTTP.</p></section>`;
 
 function bookListCards(data, showEmpty) {
   const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);

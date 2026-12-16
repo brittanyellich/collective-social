@@ -976,3 +976,5 @@ main.sign-in {
 .manage-club { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.6rem 1rem; }
 .manage-club .club-status { margin: 0; }
 .manage-club form { margin: 0; }
+.connect-agent label { display: grid; gap: .35rem; margin-top: .75rem; }
+.connect-agent input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; }
