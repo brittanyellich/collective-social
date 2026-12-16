@@ -215,3 +215,29 @@ test('a group page resolves each DID once and loads the agenda alongside member 
   await read({ actor }, 'group', group);
   assert.equal(resolves, 1);
 });
+
+test('a failed DID lookup does not evict the lookup that replaced it', async () => {
+  const group = 'did:plc:overcommitted';
+  const actor = 'did:plc:reader';
+  let attempt = 0;
+  let rejectFirst;
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: did => {
+      attempt += 1;
+      if (attempt === 1) return new Promise((_, reject) => { rejectFirst = reject; });
+      return Promise.resolve({ did, didDoc: { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } });
+    },
+    async fetch() { return Response.json({ records: [] }); },
+  });
+  const pending = read({ actor }, 'shelves').catch(() => 'failed');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 700_000;
+  try { await read({ actor }, 'shelves'); } finally { Date.now = realNow; }
+  rejectFirst(new Error('timeout'));
+  assert.equal(await pending, 'failed');
+  Date.now = () => realNow() + 700_001;
+  try { await read({ actor }, 'shelves'); } finally { Date.now = realNow; }
+  assert.equal(attempt, 2);
+});

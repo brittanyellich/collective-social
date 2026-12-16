@@ -50,6 +50,17 @@ export function browserPdsScopes(audiences, { readClubSpace = false, joinAccess 
   ])].join(' ');
 }
 
+const reuseMargin = 15_000;
+
+function tokenExpiry(token) {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    return Number.isSafeInteger(exp) ? exp : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMembers = false, readClubSpace = false }) {
   const allowed = new Set(audiences);
   groupPdsScopes(allowed);
@@ -77,7 +88,8 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
     const cached = tokens.get(cacheKey);
     if (cached && cached.until > Date.now()) return cached.token;
 
-    const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(Math.floor(Date.now() / 1000) + 60) });
+    const requestedExp = Math.floor(Date.now() / 1000) + 60;
+    const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(requestedExp) });
     const response = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${params}`, {
       method: 'GET', redirect: 'error',
     });
@@ -88,7 +100,10 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
       throw new RequestError(502, 'PDS returned an invalid service credential');
     }
     if (tokens.size > 1000) tokens.clear();
-    tokens.set(cacheKey, { token, until: Date.now() + 45_000 });
+    // Reuse ends 15 s before the earlier of the requested and the token's own expiry,
+    // measured on the absolute clock, so a slow PDS response can't stretch it.
+    const until = Math.min(requestedExp, tokenExpiry(token) ?? requestedExp) * 1000 - reuseMargin;
+    if (until > Date.now()) tokens.set(cacheKey, { token, until });
     return token;
   };
 }

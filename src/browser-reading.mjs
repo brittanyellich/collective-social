@@ -34,7 +34,8 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     const value = resolveUncached(did);
     if (identities.size > 5000) identities.clear();
     identities.set(did, { value, until: Date.now() + 600_000 });
-    value.catch(() => identities.delete(did));
+    // Only drop this attempt, not a newer one that replaced it.
+    value.catch(() => { if (identities.get(did)?.value === value) identities.delete(did); });
     return value;
   };
   const library = did => browserBookHive(did, { resolveIdentity, fetch });
