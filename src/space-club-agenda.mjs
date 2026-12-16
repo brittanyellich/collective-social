@@ -38,9 +38,9 @@ export const clubEventRecord = z.object({
   locations: z.array(z.looseObject({ $type: z.string().max(100) })).max(5).optional(),
 });
 
-// cache (optional): a Map shared across members. Every call still makes the caller's own
-// live membership check and authorized Space-records read of the agenda collection; the
-// cache only reuses the events and book read for unchanged agenda records, for cacheTtl ms.
+// cache (optional): a Map shared across members holding only the public BookHive edition
+// lookup, for cacheTtl ms. Every call makes the caller's own live membership check and
+// their own authorized Space-record reads of both the agenda and calendar collections.
 export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now, cache, cacheTtl = 30_000 }) {
   return async group => {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
@@ -53,16 +53,20 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
         .map(row => [row.uri.slice(prefix.length), row.value]));
     }
     const plans = await own(agendaCollection);
-    if (!cache) return readAgenda(plans, own);
-    const key = `${group} ${JSON.stringify([...plans])}`;
+    return readAgenda(plans, own);
+  };
+
+  function bookFor(reference) {
+    if (!cache) return readBook(reference);
+    const key = `${reference.uri} ${reference.cid}`;
     const cached = cache.get(key);
     if (cached && cached.until > Date.now()) return cached.value;
-    const value = readAgenda(plans, own);
+    const value = Promise.resolve().then(() => readBook(reference));
     if (cache.size > 100) cache.clear();
     cache.set(key, { value, until: Date.now() + cacheTtl });
     value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
     return value;
-  };
+  }
 
   async function readAgenda(plans, own) {
     const parsedPlan = plans.has(readingPlanKey) ? readingPlanRecord.safeParse(plans.get(readingPlanKey)) : undefined;
@@ -73,7 +77,7 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
     if (!plan && !first) return { list: [] };
     const reference = plan?.book ?? first.data.book;
     try { bookReference(reference.uri); } catch { throw new RequestError(502, 'Club book reference is invalid'); }
-    const [book, events] = await Promise.all([readBook(reference), own(calendarEvent)]);
+    const [book, events] = await Promise.all([bookFor(reference), own(calendarEvent)]);
     if (book?.uri !== reference.uri || book.cid !== reference.cid || book.value?.$type !== bookType
       || typeof book.value.title !== 'string' || typeof book.value.authors !== 'string') {
       throw new RequestError(502, 'Assigned BookHive edition is unavailable');
