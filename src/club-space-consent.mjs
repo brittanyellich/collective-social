@@ -42,7 +42,10 @@ export function clubSpaceConsent({ origin, hostOrigin, group, attempts, clientFo
       let installed = false;
       try {
         const token = await session.getTokenInfo();
-        if (callbackState !== saved.applicationState || approver !== actor || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
+        if (approver !== actor) {
+          throw Object.assign(new RequestError(403, 'Group approval came from another Grain account'), { reason: 'account' });
+        }
+        if (callbackState !== saved.applicationState || token.iss !== hostOrigin || typeof token.aud !== 'string' || URL.parse(token.aud)?.href !== new URL(hostOrigin).href) {
           throw new RequestError(403, 'Group Space approval did not match this browser and host');
         }
         const approved = await afterApproval({ session, approver, actor, intent: saved.intent });

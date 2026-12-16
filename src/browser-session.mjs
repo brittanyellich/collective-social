@@ -137,10 +137,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=saved');
           return redirect('/groups/' + encodeURIComponent(club.group) + (discussion ? '?club-space=discussion-ready' : item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
-      } catch {
-        if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=failed');
-        if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=failed');
-        return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=failed');
+      } catch (error) {
+        const failed = error?.reason === 'account' ? 'other-account' : 'failed';
+        if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=' + failed);
+        if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=' + failed);
+        return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=' + failed);
       }
     }
     if (club?.writeThread && request.method === 'POST' && url.pathname === '/browser/discussion') {
