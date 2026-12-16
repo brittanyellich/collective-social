@@ -211,7 +211,7 @@ async function handler(request, env) {
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
-      const page = html('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed' }),
+      const page = html('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason') }),
         undefined, undefined, 200, { standalone: true });
       page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
       return page;

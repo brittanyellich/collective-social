@@ -1,4 +1,5 @@
 import { bookReference, bookType } from './bookhive.mjs';
+import { scopeList } from './scope-list.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { agendaCollection, readingPlanKey, readingPlanRecord } from './space-club-agenda.mjs';
 import { firstMeetingScope } from './space-club-schedule.mjs';
@@ -34,7 +35,7 @@ export async function createReadingPlan({ group, actor, session, plan, membershi
   const [scope] = firstMeetingScope(group, { schedule: true });
   const token = await session.getTokenInfo();
   const member = await membership({ actor, group });
-  if (session.did !== group || token.sub !== group || !token.scope?.split(' ').includes(scope)
+  if (session.did !== group || token.sub !== group || !scopeList(token.scope).includes(scope)
     || member?.did !== actor || !member.roles.includes('admin')) {
     throw new RequestError(403, 'Reading plan requires steward approval');
   }

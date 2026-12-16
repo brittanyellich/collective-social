@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scopeList } from './scope-list.mjs';
 import { clubSpaceTarget, rehearsalWriteScopes } from './club-space.mjs';
 import { rehearsalList } from './club-space-rehearsal.mjs';
 import { groupListCollection, groupListItemCollection } from './group-list-records.mjs';
@@ -32,7 +33,7 @@ export async function editRehearsalList({ group, steward, actor, approver, origi
     const token = await session.getTokenInfo();
     const member = await membership({ actor, group });
     if (token.sub !== group || token.iss !== origin || URL.parse(token.aud)?.href !== origin + '/'
-      || !token.scope?.split(' ').includes(requiredScope) || member?.did !== actor || !member.roles?.includes('admin')) {
+      || !scopeList(token.scope).includes(requiredScope) || member?.did !== actor || !member.roles?.includes('admin')) {
       throw new RequestError(403, 'List editing approval is no longer valid');
     }
     const response = await session.fetchHandler('/xrpc/com.atproto.space.' + method, {

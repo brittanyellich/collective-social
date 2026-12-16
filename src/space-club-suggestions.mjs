@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scopeList } from './scope-list.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { listName, listSource, retryId } from './group-list.mjs';
@@ -36,7 +37,7 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
     await member(target);
     if (!session || session.did !== actor) throw denied();
     const token = await session.getTokenInfo();
-    if (token.sub !== actor || !token.scope?.split(' ').includes(suggestionScope(group, action))
+    if (token.sub !== actor || !scopeList(token.scope).includes(suggestionScope(group, action))
       || !await canWriteSpace({ actor, group, space, collection: clubSuggestionCollection })) throw denied();
   }
 

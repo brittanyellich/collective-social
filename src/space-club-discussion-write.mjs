@@ -1,4 +1,5 @@
 import { clubSpaceTarget } from './club-space.mjs';
+import { scopeList } from './scope-list.mjs';
 import { clubProgressCollection, clubResponseCollection } from './space-club-discussion.mjs';
 import { z } from 'zod';
 import { retryId } from './group-list.mjs';
@@ -22,7 +23,7 @@ export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readT
     if (!groupDid.test(actor ?? '') || session.did !== actor) throw new RequestError(403, 'Member Space approval is required');
     const token = await session.getTokenInfo();
     const required = createDiscussionScope(group, collection, { discussion });
-    if (token.sub !== actor || !token.scope?.split(' ').includes(required)
+    if (token.sub !== actor || !scopeList(token.scope).includes(required)
       || !await canWriteSpace({ actor, group, space, collection })) {
       throw new RequestError(403, 'Member Space approval is required');
     }
