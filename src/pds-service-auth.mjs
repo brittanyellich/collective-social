@@ -54,6 +54,9 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
   const allowed = new Set(audiences);
   groupPdsScopes(allowed);
   const methods = readMembers ? [membershipsMethod, members, ...(readClubSpace ? [spaceRecords] : [])] : [profile, join, membershipsMethod];
+  // Service tokens are minted for 60 s and reused for 45 s, so one page doesn't
+  // ask the PDS for a new token before every Group Host call.
+  const tokens = new Map();
   return async function credential({ actor, audience, method }) {
     if (!groupDid.test(actor) || !allowed.has(audience)
       || !methods.includes(method)
@@ -69,8 +72,12 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
     if (info.sub !== actor || !hasGroupPermission(scopeList(info.scope), audience, method)) {
       throw new RequestError(403, 'Group Host permission missing');
     }
+    // Reuse only after the live session and scope checks above have passed.
+    const cacheKey = `${actor} ${audience} ${method}`;
+    const cached = tokens.get(cacheKey);
+    if (cached && cached.until > Date.now()) return cached.token;
 
-    const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(Math.floor(Date.now() / 1000) + 30) });
+    const params = new URLSearchParams({ aud: audience, lxm: method, exp: String(Math.floor(Date.now() / 1000) + 60) });
     const response = await session.fetchHandler(`/xrpc/com.atproto.server.getServiceAuth?${params}`, {
       method: 'GET', redirect: 'error',
     });
@@ -80,6 +87,8 @@ export function pdsServiceAuth({ oauthClient, directoryActor, audiences, readMem
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
       throw new RequestError(502, 'PDS returned an invalid service credential');
     }
+    if (tokens.size > 1000) tokens.clear();
+    tokens.set(cacheKey, { token, until: Date.now() + 45_000 });
     return token;
   };
 }

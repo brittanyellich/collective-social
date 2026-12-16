@@ -25,7 +25,18 @@ export async function browserBookHive(did, { resolveIdentity, fetch }) {
   return bookHivePds({ repo: did, pds: await activePds(did, resolveIdentity), fetch });
 }
 
-export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity, fetch, agenda, sectionProgress }) {
+export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity: resolveUncached, fetch, agenda, sectionProgress }) {
+  // DID documents rarely change; keep them for ten minutes instead of asking PLC on every page.
+  const identities = new Map();
+  const resolveIdentity = did => {
+    const cached = identities.get(did);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = resolveUncached(did);
+    if (identities.size > 5000) identities.clear();
+    identities.set(did, { value, until: Date.now() + 600_000 });
+    value.catch(() => identities.delete(did));
+    return value;
+  };
   const library = did => browserBookHive(did, { resolveIdentity, fetch });
 
   async function publicProfile(actor, pds) {
@@ -110,6 +121,11 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       return { viewer, groups: summaries, incomplete };
     }
 
+    // The club agenda doesn't depend on the member reading, so both load at once.
+    const agendaRead = agenda ? agenda({ actor, group: selected.summary.id, readBook: async ({ uri }) => {
+      const { repo } = bookReference(uri);
+      return bookLink(await (await library(repo)).book(uri));
+    } }).then(value => ({ value }), () => ({ failed: true })) : Promise.resolve({ value: { list: [] } });
     let reading = [];
     let roster;
     let memberCount;
@@ -123,15 +139,9 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       if (error.status === 404 && view === 'group') throw error;
       incomplete = true;
     }
-    let club = { list: [] };
-    if (agenda) {
-      try {
-        club = await agenda({ actor, group: selected.summary.id, readBook: async ({ uri }) => {
-          const { repo } = bookReference(uri);
-          return bookLink(await (await library(repo)).book(uri));
-        } });
-      } catch { incomplete = true; }
-    }
+    const agendaResult = await agendaRead;
+    if (agendaResult.failed) incomplete = true;
+    const club = agendaResult.value ?? { list: [] };
     if (view === 'group' && sectionProgress && roster && club.club) {
       try {
         const progress = await sectionProgress({ actor, group: selected.summary.id, section: club.club.current, roster });

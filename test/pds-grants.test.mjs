@@ -60,7 +60,7 @@ test('PDS credentials are limited to the signed-in person, exact host and method
       assert.equal(url.pathname, '/xrpc/com.atproto.server.getServiceAuth');
       assert.equal(url.searchParams.get('aud'), audience);
       assert.equal(url.searchParams.get('lxm'), method);
-      assert.ok(Number(url.searchParams.get('exp')) <= Math.floor(Date.now() / 1000) + 30);
+      assert.ok(Number(url.searchParams.get('exp')) <= Math.floor(Date.now() / 1000) + 60);
       assert.equal(init.redirect, 'error');
       return status === 200 ? Response.json({ token: 'header.payload.signature' }) : new Response(null, { status });
     },
@@ -78,8 +78,11 @@ test('PDS credentials are limited to the signed-in person, exact host and method
   await assert.rejects(credential(input), { status: 403 });
   assert.equal(fetches, 1);
   scope = groupPdsScopes([audience]);
+  // A still-valid token is reused instead of asking the PDS again.
+  assert.equal(await credential(input), 'header.payload.signature');
+  assert.equal(fetches, 1);
   status = 401;
-  await assert.rejects(credential(input), { status: 403 });
+  await assert.rejects(pdsServiceAuth({ oauthClient, directoryActor, audiences: [audience] })(input), { status: 403 });
 });
 
 test('separate MCP consents keep join and membership PDS grants usable', async () => {

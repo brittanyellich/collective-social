@@ -22,8 +22,12 @@ export function atmosphereReader({ actor, query, library }) {
     return { values, truncated: true };
   }
 
-  async function memberships() {
-    return pages('getActorGroups', { actor }, 'groups');
+  // One reader serves one page, so the membership list is fetched once.
+  let membershipList;
+  function memberships() {
+    membershipList ??= pages('getActorGroups', { actor }, 'groups');
+    membershipList.catch(() => { membershipList = undefined; });
+    return membershipList;
   }
 
   async function requireMember(group) {
