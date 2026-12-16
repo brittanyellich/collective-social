@@ -213,6 +213,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       try {
         const group = url.searchParams.get('group');
         const view = url.searchParams.get('view');
+        // The steward check is a Group Host round trip; start it alongside the page read.
+        let stewardRead;
+        const isSteward = () => (stewardRead ??= club.isSteward(saved.actor).catch(() => false));
+        if (club && (view === 'groups' || group === club.group)) isSteward();
         if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
@@ -221,7 +225,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const result = await read(saved, 'group', group);
           const suggestions = await (await club.suggestions(saved.actor)).list(group);
           // Stewards promote book picks into the group-owned list with the existing list-edit approval.
-          const canPromote = !!club.edit && await club.isSteward(saved.actor);
+          const canPromote = !!club.edit && await isSteward();
           return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote }, { headers: defaults });
         }
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
@@ -235,7 +239,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
-          const canEdit = !!club.edit && await club.isSteward(saved.actor);
+          const canEdit = !!club.edit && await isSteward();
           if (canEdit) for (const list of lists.lists) {
             if (list.id !== rehearsalList) continue;
             list.canApproveEdit = true;
@@ -270,7 +274,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
             result.directory = { groups: [], query, incomplete: true };
           }
         }
-        const steward = !!club && (view === 'groups' || group === club.group) && await club.isSteward(saved.actor);
+        const steward = !!club && (view === 'groups' || group === club.group) && await isSteward();
         if (view === 'groups' && steward) {
           const setupGroup = result.groups?.find(candidate => candidate.id === club.group);
           if (setupGroup) result.setupGroup = setupGroup;

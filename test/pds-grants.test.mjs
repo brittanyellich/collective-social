@@ -60,7 +60,7 @@ test('PDS credentials are limited to the signed-in person, exact host and method
       assert.equal(url.pathname, '/xrpc/com.atproto.server.getServiceAuth');
       assert.equal(url.searchParams.get('aud'), audience);
       assert.equal(url.searchParams.get('lxm'), method);
-      assert.ok(Number(url.searchParams.get('exp')) <= Math.floor(Date.now() / 1000) + 30);
+      assert.ok(Number(url.searchParams.get('exp')) <= Math.floor(Date.now() / 1000) + 60);
       assert.equal(init.redirect, 'error');
       return status === 200 ? Response.json({ token: 'header.payload.signature' }) : new Response(null, { status });
     },
@@ -78,8 +78,11 @@ test('PDS credentials are limited to the signed-in person, exact host and method
   await assert.rejects(credential(input), { status: 403 });
   assert.equal(fetches, 1);
   scope = groupPdsScopes([audience]);
+  // A still-valid token is reused instead of asking the PDS again.
+  assert.equal(await credential(input), 'header.payload.signature');
+  assert.equal(fetches, 1);
   status = 401;
-  await assert.rejects(credential(input), { status: 403 });
+  await assert.rejects(pdsServiceAuth({ oauthClient, directoryActor, audiences: [audience] })(input), { status: 403 });
 });
 
 test('separate MCP consents keep join and membership PDS grants usable', async () => {
@@ -128,4 +131,40 @@ test('discussion write scopes are only requested alongside a club read grant', (
   assert.ok(groupPdsScopes([audience], { club: [audience], spaceWrites: [write] }).split(' ').includes(write));
   assert.doesNotMatch(groupPdsScopes([audience], { spaceWrites: [write] }), /space:/);
   assert.doesNotMatch(groupPdsScopes([audience], { club: [audience], spaceWrites: ['space:x?action=delete'] }), /space:/);
+});
+
+test('service tokens are reused only until shortly before their absolute expiry', async (t) => {
+  const method = 'org.atgrp.internal.getActorGroups';
+  const jwt = exp => `e30.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.sig`;
+  let mints = 0;
+  let issued = () => jwt(Math.floor(Date.now() / 1000) + 60);
+  let delay = 0;
+  const oauthClient = { restore: async () => ({ did: actor,
+    getTokenInfo: async () => ({ sub: actor, scope: groupPdsScopes([audience], { memberships: true }) }),
+    async fetchHandler() { mints += 1; t.mock.timers.tick(delay); return Response.json({ token: issued() }); } }) };
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const credential = pdsServiceAuth({ oauthClient, audiences: [audience], readMembers: true });
+  const input = { actor, audience, method };
+  await credential(input);
+  t.mock.timers.tick(44_000);
+  await credential(input);
+  assert.equal(mints, 1);
+  t.mock.timers.tick(2_000);
+  await credential(input);
+  assert.equal(mints, 2);
+  // A PDS that shortens the token's lifetime bounds reuse too.
+  t.mock.timers.tick(60_000);
+  issued = () => jwt(Math.floor(Date.now() / 1000) + 20);
+  await credential(input);
+  t.mock.timers.tick(6_000);
+  await credential(input);
+  assert.equal(mints, 4);
+  // A response slower than the reuse window is used once and not kept.
+  t.mock.timers.tick(60_000);
+  issued = () => jwt(Math.floor(Date.now() / 1000) + 60);
+  delay = 50_000;
+  await credential(input);
+  delay = 0;
+  await credential(input);
+  assert.equal(mints, 6);
 });

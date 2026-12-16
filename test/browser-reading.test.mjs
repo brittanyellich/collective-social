@@ -189,3 +189,74 @@ test('hosted profile renders only the signed-in reader’s identity, shelves and
   assert.equal(signedOut.headers.get('location'), '/');
   assert.equal((await worker.fetch(new Request(origin + '/profile/another-account'), env)).status, 404);
 });
+
+test('a group page resolves each DID once and loads the agenda alongside member reading', async () => {
+  const group = 'did:plc:overcommitted';
+  const actor = 'did:plc:reader';
+  let resolves = 0;
+  let readingDone = false;
+  let agendaStartedBeforeReading = false;
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: async did => { resolves += 1; return { did, didDoc: { service: [{
+      id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } }; },
+    async fetch(url) {
+      if (url.pathname.endsWith('getActorGroups')) return Response.json({ groups: [{ did: group, displayName: 'Overcommitted' }] });
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [{ actor: { did: actor, handle: 'reader.test' } }] });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      readingDone = true;
+      return Response.json({ records: [] });
+    },
+    agenda: async () => { agendaStartedBeforeReading = !readingDone; return { list: [] }; },
+  });
+  await read({ actor }, 'group', group);
+  assert.ok(agendaStartedBeforeReading);
+  await read({ actor }, 'group', group);
+  assert.equal(resolves, 1);
+});
+
+test('a failed DID lookup does not evict the lookup that replaced it', async () => {
+  const group = 'did:plc:overcommitted';
+  const actor = 'did:plc:reader';
+  let attempt = 0;
+  let rejectFirst;
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: did => {
+      attempt += 1;
+      if (attempt === 1) return new Promise((_, reject) => { rejectFirst = reject; });
+      return Promise.resolve({ did, didDoc: { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } });
+    },
+    async fetch() { return Response.json({ records: [] }); },
+  });
+  const pending = read({ actor }, 'shelves').catch(() => 'failed');
+  const realNow = Date.now;
+  Date.now = () => realNow() + 700_000;
+  try { await read({ actor }, 'shelves'); } finally { Date.now = realNow; }
+  rejectFirst(new Error('timeout'));
+  assert.equal(await pending, 'failed');
+  Date.now = () => realNow() + 700_001;
+  try { await read({ actor }, 'shelves'); } finally { Date.now = realNow; }
+  assert.equal(attempt, 2);
+});
+
+test('a group without a club still renders when the agenda returns a plain value', async () => {
+  const group = 'did:plc:otherclub';
+  const actor = 'did:plc:reader';
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: async did => ({ did, didDoc: { service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } }),
+    async fetch(url) {
+      if (url.pathname.endsWith('getActorGroups')) return Response.json({ groups: [{ did: group, displayName: 'Other' }] });
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [] });
+      return Response.json({ records: [] });
+    },
+    agenda: () => ({ list: [] }),
+  });
+  const result = await read({ actor }, 'group', group);
+  assert.equal(result.group.id, group);
+  assert.equal(result.incomplete, false);
+});
