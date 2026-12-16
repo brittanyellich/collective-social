@@ -64,6 +64,18 @@ function demoActor(request, channel) {
   if (channel === 'mcp') return member(/^Bearer collective-demo-([a-z]+)$/.exec(request.headers.get('authorization') ?? '')?.[1]);
   return member(/(?:^|;\s*)collective_demo=([a-z]+)(?:;|$)/.exec(request.headers.get('cookie') ?? '')?.[1]);
 }
+// Server-Timing for signed-in pages: the issuer round trip plus the issuer's own
+// upstream breakdown (category names and durations only).
+const pageTimings = new WeakMap();
+const timingNames = new Set(['grain', 'svcauth', 'pds', 'plc', 'oauth', 'other', 'read']);
+// Only known category names with whole-number durations and call counts pass through.
+function allowedTimings(header) {
+  return (header ?? '').split(',').map(entry => entry.trim()).filter(entry => {
+    const match = /^([a-z]+);dur=\d{1,7}(?:;desc="\d{1,4} calls?")?$/.exec(entry);
+    return match && timingNames.has(match[1]);
+  }).slice(0, timingNames.size);
+}
+
 function browserGateway(env, url) {
   const issuer = env.GROUPS_ORIGIN && URL.parse(env.GROUPS_ORIGIN);
   if (env.BROWSER_ORIGIN !== url.origin || !env.GROUPS_SERVICE_KEY
@@ -75,7 +87,14 @@ function browserGateway(env, url) {
       const value = request.headers.get(header);
       if (value) forwarded.set(header, value);
     }
-    return fetch(target, { method: request.method, headers: forwarded, body, redirect: 'manual' });
+    const started = performance.now();
+    const response = await fetch(target, { method: request.method, headers: forwarded, body, redirect: 'manual' });
+    const timings = pageTimings.get(request);
+    if (timings) {
+      timings.push(`issuer;dur=${Math.round(performance.now() - started)}`);
+      timings.push(...allowedTimings(response.headers.get('server-timing')));
+    }
+    return response;
   };
 }
 
@@ -444,8 +463,14 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
 
 export default {
   async fetch(request, env) {
+    const timings = [];
+    pageTimings.set(request, timings);
     try {
-      return await handler(request, env);
+      const response = await handler(request, env);
+      if (!timings.length) return response;
+      const timed = new Response(response.body, response);
+      timed.headers.set('server-timing', timings.join(', '));
+      return timed;
     } catch (error) {
       if (error instanceof RequestError) return html('Request unavailable', `<h1>${h(error.message)}</h1><a href="/">Return home</a>`, undefined, undefined, error.status);
       if (error instanceof URIError) return text('Invalid path', 400);

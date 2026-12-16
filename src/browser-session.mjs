@@ -130,6 +130,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         }
         if (request.method === 'GET' && url.pathname.endsWith('/callback')) {
           const outcome = await flow.complete(saved.actor, url.searchParams);
+          read?.forget?.();
           if (!write && !item && !edit && !meeting && !discussion && club.setupReceipts) {
             await club.setupReceipts.set(setupKey(), { verifiedAt: new Date().toISOString() });
           }
@@ -213,9 +214,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       try {
         const group = url.searchParams.get('group');
         const view = url.searchParams.get('view');
-        // The steward check is a Group Host round trip; start it alongside the page read.
+        // Which steward controls to show. It's a Group Host round trip, so it starts alongside
+        // the page read and may be briefly cached; approvals recheck the role live.
         let stewardRead;
-        const isSteward = () => (stewardRead ??= club.isSteward(saved.actor).catch(() => false));
+        const isSteward = () => (stewardRead ??= (club.showStewardTools ?? club.isSteward)(saved.actor).catch(() => false));
         if (club && (view === 'groups' || group === club.group)) isSteward();
         if (view === 'club-lists' && (!club?.readLists || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });

@@ -85,3 +85,80 @@ test('MCP only advertises and reads the private agenda under explicit consent', 
   assert.deepEqual(await (await call('group', [group])).json(), { club: { current: 'opening' } });
   assert.equal(reads, 1);
 });
+
+test('a warm agenda cache still requires each caller’s live membership and Space-record read', async () => {
+  const group = 'did:plc:club';
+  const { space } = clubSpaceTarget(group);
+  const book = { uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq',
+    value: { $type: 'buzz.bookhive.book', title: 'Test edition', authors: 'Test author' } };
+  const plan = { $type: agendaCollection, book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3',
+    section: { id: 'opening', name: 'Opening', startPage: 1, endPage: 9 } };
+  const event = { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' };
+  const members = new Set(['did:plc:a', 'did:plc:b', 'did:plc:norecords', 'did:plc:nocalendar', 'did:plc:filtered']);
+  const reads = { [agendaCollection]: [], [calendarEvent]: [] };
+  let bookReads = 0;
+  let revoked = false;
+  const cache = new Map();
+  const reader = actor => spaceClubAgenda({ actor, cache,
+    membership: async ({ actor: who }) => {
+      if (revoked) throw Object.assign(new Error('grant revoked'), { status: 403 });
+      return members.has(who) ? { did: who } : undefined;
+    },
+    records: async ({ actor: who, collection }) => {
+      // This member holds listMembers but not the listSpaceRecords permission.
+      if (who === 'did:plc:norecords') throw Object.assign(new Error('Group Host permission missing'), { status: 403 });
+      // Agenda allowed, calendar denied or filtered out.
+      if (who === 'did:plc:nocalendar' && collection === calendarEvent) throw Object.assign(new Error('denied'), { status: 403 });
+      if (who === 'did:plc:filtered' && collection === calendarEvent) { reads[collection].push(who); return []; }
+      reads[collection].push(who);
+      return collection === agendaCollection ? [{ repo: group, uri: `${space}/${group}/${collection}/self`, value: plan }]
+        : [{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`, value: event }];
+    },
+    readBook: async () => { bookReads += 1; return book; },
+  });
+  assert.equal((await reader('did:plc:a')(group)).club.bookUri, book.uri);
+  assert.equal((await reader('did:plc:b')(group)).club.bookUri, book.uri);
+  // Warm cache: b made its own agenda and calendar reads; only the public book was reused.
+  assert.deepEqual(reads[agendaCollection], ['did:plc:a', 'did:plc:b']);
+  assert.deepEqual(reads[calendarEvent], ['did:plc:a', 'did:plc:b']);
+  assert.equal(bookReads, 1);
+  // A current member without the Space-record permission is refused despite the warm cache.
+  await assert.rejects(reader('did:plc:norecords')(group), { status: 403 });
+  // Agenda allowed but calendar denied or filtered: never served the cached meeting.
+  await assert.rejects(reader('did:plc:nocalendar')(group), { status: 403 });
+  await assert.rejects(reader('did:plc:filtered')(group), { status: 502 });
+  members.delete('did:plc:b');
+  await assert.rejects(reader('did:plc:b')(group), { status: 404 });
+  await assert.rejects(reader('did:plc:outsider')(group), { status: 404 });
+  revoked = true;
+  await assert.rejects(reader('did:plc:a')(group), { status: 403 });
+  assert.deepEqual(reads[agendaCollection], ['did:plc:a', 'did:plc:b', 'did:plc:nocalendar', 'did:plc:filtered']);
+});
+
+test('a failed book lookup does not evict the lookup that replaced it', async () => {
+  const group = 'did:plc:club';
+  const { space } = clubSpaceTarget(group);
+  const book = { uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq',
+    value: { $type: 'buzz.bookhive.book', title: 'Test edition', authors: 'Test author' } };
+  const plan = { $type: agendaCollection, book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3',
+    section: { id: 'opening', name: 'Opening', startPage: 1, endPage: 9 } };
+  const event = { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' };
+  const cache = new Map();
+  let fail;
+  let bookReads = 0;
+  const reader = spaceClubAgenda({ actor: 'did:plc:a', cache, cacheTtl: 1,
+    membership: async () => ({ did: 'did:plc:a' }),
+    records: async ({ collection }) => collection === agendaCollection
+      ? [{ repo: group, uri: `${space}/${group}/${collection}/self`, value: plan }]
+      : [{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`, value: event }],
+    readBook: () => { bookReads += 1; return bookReads === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve(book); },
+  });
+  const first = reader(group).catch(() => 'failed');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await reader(group);
+  const [key] = cache.keys();
+  const second = cache.get(key);
+  fail(new Error('timeout'));
+  assert.equal(await first, 'failed');
+  assert.equal(cache.get(key), second);
+});

@@ -9,7 +9,11 @@ import { RequestError } from './state.mjs';
 
 const policyCollection = 'com.atproto.space.policy';
 
-export function clubSpaceReader({ host, group, credential, fetch, rehearsal = false, schedule = false, discussion = false, readAgenda = false, readDiscussion = false }) {
+// Confirmed memberships, shared by readers that opt in with membershipTtl, so a page
+// view and the steward check don't each ask the Group Host. Failures aren't kept.
+const memberships = new Map();
+
+export function clubSpaceReader({ host, group, credential, fetch, membershipTtl = 0, rehearsal = false, schedule = false, discussion = false, readAgenda = false, readDiscussion = false }) {
   const origin = URL.parse(host.origin);
   if (origin?.protocol !== 'https:' || origin.origin !== host.origin) throw new TypeError('Expected a pinned HTTPS Group Host');
   const { space } = clubSpaceTarget(group, { rehearsal, schedule, discussion });
@@ -28,15 +32,26 @@ export function clubSpaceReader({ host, group, credential, fetch, rehearsal = fa
     return response.json();
   }
 
+  async function readMembership(actor) {
+    const result = await query(actor, 'listMembers', { group, q: actor, limit: 100 });
+    const member = result.members?.find(row => row.actor?.did === actor);
+    if (!member || !Array.isArray(member.roles)) return;
+    return { did: actor, roles: member.roles.map(({ role }) => role).filter(role => typeof role === 'string') };
+  }
+
   const collections = discussion ? [clubProgressCollection, clubResponseCollection, clubSuggestionCollection, policyCollection] : [groupListCollection, groupListItemCollection, ...(readAgenda && !rehearsal ? [agendaCollection, calendarEvent] : []),
     ...(readDiscussion && !rehearsal ? [clubProgressCollection, clubResponseCollection, policyCollection] : [])];
   const reader = {
     async membership({ actor, group: target }) {
       if (target !== group || !groupDid.test(actor ?? '')) return;
-      const result = await query(actor, 'listMembers', { group, q: actor, limit: 100 });
-      const member = result.members?.find(row => row.actor?.did === actor);
-      if (!member || !Array.isArray(member.roles)) return;
-      return { did: actor, roles: member.roles.map(({ role }) => role).filter(role => typeof role === 'string') };
+      if (!membershipTtl) return readMembership(actor);
+      const key = `${host.origin} ${group} ${actor}`;
+      const cached = memberships.get(key);
+      if (cached && cached.until > Date.now()) return cached.value;
+      const value = await readMembership(actor);
+      if (memberships.size > 5000) memberships.clear();
+      if (value) memberships.set(key, { value, until: Date.now() + membershipTtl });
+      return value;
     },
     // Current member DIDs, so merged views drop records from people who left.
     async members({ actor, group: target }) {

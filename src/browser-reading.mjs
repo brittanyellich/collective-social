@@ -38,7 +38,22 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     value.catch(() => { if (identities.get(did)?.value === value) identities.delete(did); });
     return value;
   };
-  const library = did => browserBookHive(did, { resolveIdentity, fetch });
+  // Member shelves are public and read on every group page, so they're kept briefly.
+  // A steward's save clears them (forget).
+  const shelves = new Map();
+  const remember = (cache, key, ttl, load) => {
+    const cached = cache.get(key);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = load();
+    if (cache.size > 5000) cache.clear();
+    cache.set(key, { value, until: Date.now() + ttl });
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
+    return value;
+  };
+  const library = async did => {
+    const hive = await browserBookHive(did, { resolveIdentity, fetch });
+    return { ...hive, books: () => remember(shelves, did, 45_000, () => hive.books()) };
+  };
 
   async function publicProfile(actor, pds) {
     const endpoint = new URL('/xrpc/com.atproto.repo.getRecord', pds);
@@ -98,7 +113,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     return { groups, summaries, incomplete };
   }
 
-  return async function read({ actor, name }, view, id) {
+  async function read({ actor, name }, view, id) {
     const viewer = { id: actor, name: name || actor };
     if (view === 'shelves' || view === 'profile') {
       const pds = await activePds(actor, resolveIdentity);
@@ -143,7 +158,8 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     }
     const agendaResult = await agendaRead;
     if (agendaResult.failed) incomplete = true;
-    const club = agendaResult.value ?? { list: [] };
+    // A copy, because completion is added below and the agenda may be cached.
+    const club = structuredClone(agendaResult.value ?? { list: [] });
     if (view === 'group' && sectionProgress && roster && club.club) {
       try {
         const progress = await sectionProgress({ actor, group: selected.summary.id, section: club.club.current, roster });
@@ -155,5 +171,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       } catch { incomplete = true; }
     }
     return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount, ...club }, incomplete };
-  };
+  }
+  read.forget = () => shelves.clear();
+  return read;
 }
