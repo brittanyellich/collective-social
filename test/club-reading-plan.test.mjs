@@ -52,7 +52,7 @@ test('a steward saves a club book and sections before scheduling a meetup', asyn
   assert.deepEqual(before.club.meetings, []);
   assert.equal(before.club.sections.length, 2);
   const proposal = await firstMeetingProposal({ readBook: async () => edition, meetingKey: '3n3ungtvsp2s3',
-    input: { book, name: 'First meetup', sectionName: 'Opening', startsAt: '2026-12-18T09:00:00-08:00' } });
+    input: { book, name: 'First meetup', sectionName: 'Opening', location: { kind: 'online', url: 'https://meet.test/club' }, startsAt: '2026-12-18T09:00:00-08:00' } });
   await assert.rejects(createFirstMeeting({ ...services, origin, approver: actor, schedule: true, proposal }), { status: 409 });
   proposal.agenda.section = plan.sections[0];
   const saved = await createFirstMeeting({ ...services, origin, approver: actor, schedule: true, proposal });

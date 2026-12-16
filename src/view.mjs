@@ -1,4 +1,5 @@
 import { bookHiveUrl } from './bookhive.mjs';
+import { readLocation } from './club-meeting.mjs';
 
 export const h = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -9,6 +10,23 @@ const bookLink = (id) => `/books/${path(id)}`;
 const bookTarget = (book) => bookHiveUrl(book.value.hiveId) ?? book.href ?? bookLink(book.id);
 const threadLink = (group, section) => `${groupLink(group)}/sections/${path(section)}`;
 const label = (status) => ({ reading: 'Reading', wantToRead: 'Want to read', finished: 'Finished', abandoned: 'Abandoned' })[status?.split('#').at(-1)] ?? 'On shelf';
+// Where a meetup happens, as HTML. Older meetups have no location.
+export function meetupWhere(meeting) {
+  const location = readLocation(meeting);
+  if (!location) return '';
+  return location.kind === 'online'
+    ? `<span class="meetup-where">Online · <a href="${h(location.url)}" rel="noopener noreferrer" target="_blank">Join link</a></span>`
+    : `<span class="meetup-where">In person · ${h(location.place)}</span>`;
+}
+
+export function locationFields() {
+  return `<fieldset class="meetup-location"><legend>Where</legend>
+<label><input type="radio" name="locationKind" value="online" required> Online</label>
+<label><input type="radio" name="locationKind" value="in-person" required> In person</label>
+<label>Meeting link (https) <input name="meetingUrl" type="url" maxlength="500" pattern="https://.*" placeholder="https://"></label>
+<label>Address or place name <input name="place" maxlength="300"></label></fieldset>`;
+}
+
 const date = (value) => value && new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' }).format(new Date(value)) + ' Pacific';
 const short = (title) => title.startsWith('An Introduction to Quantum') ? 'Quantum Computing' : title;
 
@@ -149,6 +167,7 @@ ${hasSuggestions ? pill('Member suggestions', base + '/suggestions') : ''}
 </section><aside class="stack">
 ${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting, eventKey }) => `<div class="group-hub-meetup"><a href="${base}/club#reading-schedule">
 <strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
+${meetupWhere(meeting)}
 ${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</div>`).join('')}</section>` : ''}
 <section class="panel green"><h2>What members are reading</h2>
 ${group.reading.length ? `<p>${h(group.reading[0].member)} is reading ${h(group.reading[0].book.value.title)}.</p>` : ''}
@@ -167,13 +186,14 @@ export function groupView(group, shelves, { readOnly = false } = {}) {
     })
     : club?.meetings ?? club?.sections.map(section => ({ section })) ?? [];
   return `<div class="stack club-overview"><header class="club-heading"><div><p class="eyebrow">An Atmosphere group</p><h1>${h(group.name)}</h1>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
-${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}</p>` : ''}
+${club?.meeting ? `<p class="club-meetup">Next meetup · ${h(date(club.meeting.startsAt))}${readLocation(club.meeting) ? " · " + meetupWhere(club.meeting) : ""}</p>` : ''}
 ${readOnly ? '' : pill('Group lists', groupLink(group.id) + '/lists')}</header>
 ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the next meetup</summary>
 <form method="post" action="${groupLink(group.id)}/meeting">
 <label>Book<select name="book">${group.list.map(item => `<option value="${h(item.id)}"${item.id === club?.book ? ' selected' : ''}>${h(item.value.title)}</option>`).join('')}</select></label>
 <label>Meeting name<input name="name" required maxlength="100"></label>
 <label>Start time with time zone<input name="startsAt" required placeholder="2026-12-11T18:00:00-08:00"></label>
+${locationFields()}
 <label>Reading section<input name="sectionName" required maxlength="100"></label>
 <label>First page<input name="startPage" type="number" min="1"></label>
 <label>Last page<input name="endPage" type="number" min="1"></label>
@@ -181,7 +201,7 @@ ${group.canSchedule && !readOnly ? `<details class="panel"><summary>Schedule the
 ${book ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
 <div class="stack"><div><p class="eyebrow">Club book</p><h2>${h(book.value.title)}</h2><p>${h(book.value.authors)}</p></div>
 ${chapter ? `<p>Current section · ${h(chapter.name)}${chapter.range ? ` · ${h(chapter.range)}` : ''}</p>` : ''}
-${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span></div>` : ''}
+${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span>${meetupWhere(club.meeting)}</div>` : ''}
 ${club.completion ? `<div class="meeting"><span>Club finished this section</span>
 <strong>${h(club.completion.finished)} of ${h(club.completion.total)}</strong>
 <progress aria-label="Club section completion" value="${h(club.completion.finished)}" max="${h(club.completion.total)}"></progress>

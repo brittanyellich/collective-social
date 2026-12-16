@@ -138,7 +138,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           return redirect('/groups/' + encodeURIComponent(club.group) + (discussion ? '?club-space=discussion-ready' : item ? '?club-space=item-approved' : write ? '?club-space=list-ready' : '?club-space=ready'));
         }
       } catch (error) {
-        const failed = error?.reason === 'account' ? 'other-account' : 'failed';
+        const failed = error?.reason === 'account' ? 'other-account' : error?.reason === 'location' ? 'location' : 'failed';
         if (meeting) return redirect('/groups/' + encodeURIComponent(club.group) + '/club?meeting=' + failed);
         if (edit) return redirect('/groups/' + encodeURIComponent(club.group) + '/lists?list-edit=' + failed);
         return redirect('/groups/' + encodeURIComponent(club.group) + '?club-space=' + failed);
