@@ -86,62 +86,81 @@ test('MCP only advertises and reads the private agenda under explicit consent', 
   assert.equal(reads, 1);
 });
 
-test('a cached agenda is returned only after each member passes the live membership check', async () => {
+test('a warm agenda cache still requires each caller’s live membership and Space-record read', async () => {
   const group = 'did:plc:club';
   const { space } = clubSpaceTarget(group);
   const book = { uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq',
     value: { $type: 'buzz.bookhive.book', title: 'Test edition', authors: 'Test author' } };
   const plan = { $type: agendaCollection, book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3',
     section: { id: 'opening', name: 'Opening', startPage: 1, endPage: 9 } };
-  const members = new Set(['did:plc:a', 'did:plc:b']);
-  let reads = 0;
-  let membershipChecks = 0;
-  let credentialRevoked = false;
+  const event = { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' };
+  const members = new Set(['did:plc:a', 'did:plc:b', 'did:plc:norecords']);
+  const reads = { [agendaCollection]: [], [calendarEvent]: [] };
+  let bookReads = 0;
+  let revoked = false;
   const cache = new Map();
   const reader = actor => spaceClubAgenda({ actor, cache,
     membership: async ({ actor: who }) => {
-      membershipChecks += 1;
-      if (credentialRevoked) throw Object.assign(new Error('grant revoked'), { status: 403 });
+      if (revoked) throw Object.assign(new Error('grant revoked'), { status: 403 });
       return members.has(who) ? { did: who } : undefined;
     },
-    records: async ({ collection }) => { reads += 1;
+    records: async ({ actor: who, collection }) => {
+      // This member holds listMembers but not the listSpaceRecords permission.
+      if (who === 'did:plc:norecords') throw Object.assign(new Error('Group Host permission missing'), { status: 403 });
+      reads[collection].push(who);
       return collection === agendaCollection ? [{ repo: group, uri: `${space}/${group}/${collection}/self`, value: plan }]
-        : [{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`,
-          value: { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' } }]; },
-    readBook: async () => book,
+        : [{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`, value: event }];
+    },
+    readBook: async () => { bookReads += 1; return book; },
   });
   assert.equal((await reader('did:plc:a')(group)).club.bookUri, book.uri);
-  const firstReads = reads;
   assert.equal((await reader('did:plc:b')(group)).club.bookUri, book.uri);
-  assert.equal(reads, firstReads);
-  assert.equal(membershipChecks, 2);
-  // Removed from the group: refused, although the agenda is cached.
+  // Warm cache: b still made its own agenda read; only events and the book were reused.
+  assert.deepEqual(reads[agendaCollection], ['did:plc:a', 'did:plc:b']);
+  assert.deepEqual(reads[calendarEvent], ['did:plc:a']);
+  assert.equal(bookReads, 1);
+  // A current member without the Space-record permission is refused despite the warm cache.
+  await assert.rejects(reader('did:plc:norecords')(group), { status: 403 });
   members.delete('did:plc:b');
   await assert.rejects(reader('did:plc:b')(group), { status: 404 });
   await assert.rejects(reader('did:plc:outsider')(group), { status: 404 });
-  // A revoked grant fails the live check before the cache is consulted.
-  credentialRevoked = true;
+  revoked = true;
   await assert.rejects(reader('did:plc:a')(group), { status: 403 });
-  assert.equal(reads, firstReads);
+  assert.deepEqual(reads[agendaCollection], ['did:plc:a', 'did:plc:b']);
+  // Changed agenda records are never answered from the cache.
+  revoked = false;
+  plan.section = { ...plan.section, name: 'Changed' };
+  await reader('did:plc:a')(group);
+  assert.deepEqual(reads[calendarEvent], ['did:plc:a', 'did:plc:a']);
 });
 
 test('a failed agenda load does not evict the load that replaced it', async () => {
   const group = 'did:plc:club';
+  const { space } = clubSpaceTarget(group);
+  const book = { uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq',
+    value: { $type: 'buzz.bookhive.book', title: 'Test edition', authors: 'Test author' } };
+  const plan = { $type: agendaCollection, book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3',
+    section: { id: 'opening', name: 'Opening', startPage: 1, endPage: 9 } };
+  const event = { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' };
   const cache = new Map();
   let fail;
-  let calls = 0;
+  let eventReads = 0;
   const reader = spaceClubAgenda({ actor: 'did:plc:a', cache, cacheTtl: 1,
     membership: async () => ({ did: 'did:plc:a' }),
-    records: () => { calls += 1; return calls === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve([]); },
-    readBook: async () => undefined,
+    records: ({ collection }) => {
+      if (collection === agendaCollection) return Promise.resolve([{ repo: group, uri: `${space}/${group}/${collection}/self`, value: plan }]);
+      eventReads += 1;
+      return eventReads === 1 ? new Promise((_, reject) => { fail = reject; })
+        : Promise.resolve([{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`, value: event }]);
+    },
+    readBook: async () => book,
   });
   const first = reader(group).catch(() => 'failed');
   await new Promise(resolve => setTimeout(resolve, 5));
-  const replacement = cache.get(group);
   await reader(group);
-  const second = cache.get(group);
-  assert.notEqual(second, replacement);
+  const [key] = cache.keys();
+  const second = cache.get(key);
   fail(new Error('timeout'));
   assert.equal(await first, 'failed');
-  assert.equal(cache.get(group), second);
+  assert.equal(cache.get(key), second);
 });

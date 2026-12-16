@@ -38,25 +38,13 @@ export const clubEventRecord = z.object({
   locations: z.array(z.looseObject({ $type: z.string().max(100) })).max(5).optional(),
 });
 
-// cache (optional): a Map shared across members. It's consulted only after this member's
-// live membership check passes, and holds a group's agenda for cacheTtl ms.
+// cache (optional): a Map shared across members. Every call still makes the caller's own
+// live membership check and authorized Space-records read of the agenda collection; the
+// cache only reuses the events and book read for unchanged agenda records, for cacheTtl ms.
 export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now, cache, cacheTtl = 30_000 }) {
-  const load = cache ? async group => {
-    const cached = cache.get(group);
-    if (cached && cached.until > Date.now()) return cached.value;
-    const value = readAgenda(group);
-    if (cache.size > 100) cache.clear();
-    cache.set(group, { value, until: Date.now() + cacheTtl });
-    value.catch(() => { if (cache.get(group)?.value === value) cache.delete(group); });
-    return value;
-  } : group => readAgenda(group);
   return async group => {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
-    return load(group);
-  };
-
-  async function readAgenda(group) {
     const { space } = clubSpaceTarget(group, { schedule });
     async function own(collection) {
       const prefix = `${space}/${group}/${collection}/`;
@@ -65,6 +53,18 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
         .map(row => [row.uri.slice(prefix.length), row.value]));
     }
     const plans = await own(agendaCollection);
+    if (!cache) return readAgenda(plans, own);
+    const key = `${group} ${JSON.stringify([...plans])}`;
+    const cached = cache.get(key);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = readAgenda(plans, own);
+    if (cache.size > 100) cache.clear();
+    cache.set(key, { value, until: Date.now() + cacheTtl });
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
+    return value;
+  };
+
+  async function readAgenda(plans, own) {
     const parsedPlan = plans.has(readingPlanKey) ? readingPlanRecord.safeParse(plans.get(readingPlanKey)) : undefined;
     if (parsedPlan && !parsedPlan.success) throw new RequestError(502, 'Club reading plan is invalid');
     const plan = parsedPlan?.data;
