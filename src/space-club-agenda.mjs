@@ -38,10 +38,25 @@ export const clubEventRecord = z.object({
   locations: z.array(z.looseObject({ $type: z.string().max(100) })).max(5).optional(),
 });
 
-export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now }) {
+// cache (optional): a Map shared across members. It's consulted only after this member's
+// live membership check passes, and holds a group's agenda for cacheTtl ms.
+export function spaceClubAgenda({ actor, membership, records, readBook, schedule = false, now = Date.now, cache, cacheTtl = 30_000 }) {
+  const load = cache ? async group => {
+    const cached = cache.get(group);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const value = readAgenda(group);
+    if (cache.size > 100) cache.clear();
+    cache.set(group, { value, until: Date.now() + cacheTtl });
+    value.catch(() => { if (cache.get(group)?.value === value) cache.delete(group); });
+    return value;
+  } : group => readAgenda(group);
   return async group => {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
+    return load(group);
+  };
+
+  async function readAgenda(group) {
     const { space } = clubSpaceTarget(group, { schedule });
     async function own(collection) {
       const prefix = `${space}/${group}/${collection}/`;
@@ -90,5 +105,5 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
       club: { book: reference.uri, bookUri: reference.uri, current: active?.section.id, eventKey: active?.eventKey,
         meeting: active?.meeting, meetings, sections: plannedSections ?? [...new Map(meetings.map(entry => [entry.section.id, entry.section])).values()] },
     };
-  };
+  }
 }

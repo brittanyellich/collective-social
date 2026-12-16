@@ -27,3 +27,16 @@ test('signed-in pages carry the issuer round trip and its breakdown', async (t) 
   const response = await worker.fetch(new Request(origin + '/groups', { headers: { cookie: 'session=fixture' } }), env);
   assert.match(response.headers.get('server-timing'), /^issuer;dur=\d+, grain;dur=580;desc="1 call", read;dur=600$/);
 });
+
+test('the Worker forwards only known timing categories with numeric values', async (t) => {
+  const origin = 'https://preview.test';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ viewer: { id: 'did:plc:reader', name: 'reader' }, groups: [] },
+    { headers: { 'server-timing': 'grain;dur=580;desc="2 calls", did:plc:abc;dur=1, pds;dur=12;desc="did:plc:abc", plc;dur=x, '
+      + 'other;dur=3;desc="1 call";extra=1, evil;dur=5, read;dur=600' } }));
+  const env = { BROWSER_ORIGIN: origin, GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'fixture' };
+  const header = (await worker.fetch(new Request(origin + '/groups', { headers: { cookie: 'session=fixture' } }), env)).headers.get('server-timing');
+  assert.match(header, /^issuer;dur=\d+, grain;dur=580;desc="2 calls", read;dur=600$/);
+  for (const entry of header.split(', ')) {
+    assert.match(entry, /^(issuer|grain|svcauth|pds|plc|oauth|other|read);dur=\d+(;desc="\d+ calls?")?$/);
+  }
+});

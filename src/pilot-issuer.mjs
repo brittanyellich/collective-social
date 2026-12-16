@@ -276,7 +276,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         }),
       };
       const agendaReader = readClubAgenda && clubSpaceReader({
-        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], schedule, readAgenda: true, readDiscussion: readClubDiscussion, membershipTtl: 30_000,
+        group: config.clubSpace.group, host: config.groups.listings[config.clubSpace.group], schedule, readAgenda: true, readDiscussion: readClubDiscussion,
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       });
@@ -285,6 +285,8 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true, readClubSpace: true }),
         fetch: browserFetch,
       }) : agendaReader;
+      // Agendas are cached per group only after each member's live membership check.
+      const agendaCache = new Map();
       const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did),
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
@@ -292,7 +294,9 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
         sectionProgress: readClubDiscussion ? context => context.group === config.clubSpace.group
           ? clubSectionProgress(context, { ...discussionReader, discussion: discussionSpace }) : undefined : undefined,
         agenda: agendaReader ? ({ actor, group, readBook }) => group === config.clubSpace.group
-          ? spaceClubAgenda({ actor, readBook, ...agendaReader, schedule })(group) : { list: [] } : undefined });
+          ? spaceClubAgenda({ actor, readBook, ...agendaReader, schedule, cache: agendaCache })(group) : { list: [] } : undefined });
+      const forgetShelves = read.forget;
+      read.forget = () => { forgetShelves(); agendaCache.clear(); };
       let club;
       if (config.clubSpace) {
         const { group, rehearsal = false, setupScheduleSpace = false } = config.clubSpace;
@@ -302,8 +306,17 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
           throw new TypeError('Expected a pinned Group Host for the club group');
         }
         // Stewards are the group's current admins on its Group Host, read live with the member's own grant.
-        const stewardReader = clubSpaceReader({ host: config.groups.listings[group], group, membershipTtl: 30_000,
+        const stewardReader = clubSpaceReader({ host: config.groups.listings[group], group,
           credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }), fetch: browserFetch });
+        // Display only (which steward controls to show). Every write, provision and meeting
+        // approval uses the live isSteward check below.
+        const advisoryReader = clubSpaceReader({ host: config.groups.listings[group], group, membershipTtl: 30_000,
+          credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }), fetch: browserFetch });
+        const showStewardTools = stewardCheck ?? (async actor => {
+          if (!groupDid.test(actor ?? '')) return false;
+          const member = await advisoryReader.membership({ actor, group }).catch(() => undefined);
+          return member?.did === actor && member.roles.includes('admin');
+        });
         const isSteward = stewardCheck ?? (async actor => {
           if (!groupDid.test(actor ?? '')) return false;
           const member = await stewardReader.membership({ actor, group }).catch(() => undefined);
@@ -352,7 +365,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
             },
           };
         };
-        club = { group, isSteward, rehearsal, schedule, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
+        club = { group, isSteward, showStewardTools, rehearsal, schedule, setupReceipts: clubStore('club-setup-receipt'), metadata: clubMetadata, ...clubSpaceConsent({
           origin: browserUrl.origin, hostOrigin, group, rehearsal, schedule, attempts: clubStore('club-consent'), clientFor: makeClubClient(clubMetadata, clubStore),
           canProvision,
         }) };

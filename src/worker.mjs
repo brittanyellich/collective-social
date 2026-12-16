@@ -67,6 +67,14 @@ function demoActor(request, channel) {
 // Server-Timing for signed-in pages: the issuer round trip plus the issuer's own
 // upstream breakdown (category names and durations only).
 const pageTimings = new WeakMap();
+const timingNames = new Set(['grain', 'svcauth', 'pds', 'plc', 'oauth', 'other', 'read']);
+// Only known category names with whole-number durations and call counts pass through.
+function allowedTimings(header) {
+  return (header ?? '').split(',').map(entry => entry.trim()).filter(entry => {
+    const match = /^([a-z]+);dur=\d{1,7}(?:;desc="\d{1,4} calls?")?$/.exec(entry);
+    return match && timingNames.has(match[1]);
+  }).slice(0, timingNames.size);
+}
 
 function browserGateway(env, url) {
   const issuer = env.GROUPS_ORIGIN && URL.parse(env.GROUPS_ORIGIN);
@@ -84,8 +92,7 @@ function browserGateway(env, url) {
     const timings = pageTimings.get(request);
     if (timings) {
       timings.push(`issuer;dur=${Math.round(performance.now() - started)}`);
-      const upstream = response.headers.get('server-timing');
-      if (upstream) timings.push(upstream);
+      timings.push(...allowedTimings(response.headers.get('server-timing')));
     }
     return response;
   };

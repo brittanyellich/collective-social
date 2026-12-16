@@ -38,16 +38,16 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     value.catch(() => { if (identities.get(did)?.value === value) identities.delete(did); });
     return value;
   };
-  // Short caches for what every group page reads. A steward's save clears them (forget).
+  // Member shelves are public and read on every group page, so they're kept briefly.
+  // A steward's save clears them (forget).
   const shelves = new Map();
-  const agendas = new Map();
   const remember = (cache, key, ttl, load) => {
     const cached = cache.get(key);
     if (cached && cached.until > Date.now()) return cached.value;
     const value = load();
     if (cache.size > 5000) cache.clear();
     cache.set(key, { value, until: Date.now() + ttl });
-    value.catch(() => cache.delete(key));
+    value.catch(() => { if (cache.get(key)?.value === value) cache.delete(key); });
     return value;
   };
   const library = async did => {
@@ -172,6 +172,6 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     }
     return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount, ...club }, incomplete };
   }
-  read.forget = () => { agendas.clear(); shelves.clear(); };
+  read.forget = () => shelves.clear();
   return read;
 }

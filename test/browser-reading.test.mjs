@@ -261,7 +261,7 @@ test('a group without a club still renders when the agenda returns a plain value
   assert.equal(result.incomplete, false);
 });
 
-test('group pages reuse the agenda and member shelves briefly, and a save clears them', async () => {
+test('group pages reuse member shelves briefly, and a save clears them', async () => {
   const group = 'did:plc:overcommitted';
   const actor = 'did:plc:reader';
   let agendas = 0;
@@ -281,13 +281,13 @@ test('group pages reuse the agenda and member shelves briefly, and a save clears
     sectionProgress: async () => ({ finished: [actor], total: 1 }),
   });
   const first = await read({ actor }, 'group', group);
-  await read({ actor }, 'group', group);
-  assert.equal(agendas, 1);
   const reads = shelfReads;
   assert.ok(reads > 0);
+  await read({ actor }, 'group', group);
+  assert.equal(shelfReads, reads);
+  assert.equal(agendas, 2);
   assert.equal(first.group.club.completion.finished, 1);
   read.forget();
   await read({ actor }, 'group', group);
-  assert.equal(agendas, 2);
   assert.ok(shelfReads > reads);
 });

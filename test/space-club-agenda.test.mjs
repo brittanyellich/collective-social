@@ -85,3 +85,63 @@ test('MCP only advertises and reads the private agenda under explicit consent', 
   assert.deepEqual(await (await call('group', [group])).json(), { club: { current: 'opening' } });
   assert.equal(reads, 1);
 });
+
+test('a cached agenda is returned only after each member passes the live membership check', async () => {
+  const group = 'did:plc:club';
+  const { space } = clubSpaceTarget(group);
+  const book = { uri: 'at://did:plc:catalog/buzz.bookhive.book/edition', cid: 'bafyreihj3atvf43auv436hjr74rdgmg7tijx3x3aw7u72f47hpucngjfhq',
+    value: { $type: 'buzz.bookhive.book', title: 'Test edition', authors: 'Test author' } };
+  const plan = { $type: agendaCollection, book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3',
+    section: { id: 'opening', name: 'Opening', startPage: 1, endPage: 9 } };
+  const members = new Set(['did:plc:a', 'did:plc:b']);
+  let reads = 0;
+  let membershipChecks = 0;
+  let credentialRevoked = false;
+  const cache = new Map();
+  const reader = actor => spaceClubAgenda({ actor, cache,
+    membership: async ({ actor: who }) => {
+      membershipChecks += 1;
+      if (credentialRevoked) throw Object.assign(new Error('grant revoked'), { status: 403 });
+      return members.has(who) ? { did: who } : undefined;
+    },
+    records: async ({ collection }) => { reads += 1;
+      return collection === agendaCollection ? [{ repo: group, uri: `${space}/${group}/${collection}/self`, value: plan }]
+        : [{ repo: group, uri: `${space}/${group}/${collection}/${plan.meetingKey}`,
+          value: { $type: calendarEvent, name: 'Meetup', startsAt: '2026-12-30T18:00:00-08:00', createdAt: '2026-12-01T00:00:00Z' } }]; },
+    readBook: async () => book,
+  });
+  assert.equal((await reader('did:plc:a')(group)).club.bookUri, book.uri);
+  const firstReads = reads;
+  assert.equal((await reader('did:plc:b')(group)).club.bookUri, book.uri);
+  assert.equal(reads, firstReads);
+  assert.equal(membershipChecks, 2);
+  // Removed from the group: refused, although the agenda is cached.
+  members.delete('did:plc:b');
+  await assert.rejects(reader('did:plc:b')(group), { status: 404 });
+  await assert.rejects(reader('did:plc:outsider')(group), { status: 404 });
+  // A revoked grant fails the live check before the cache is consulted.
+  credentialRevoked = true;
+  await assert.rejects(reader('did:plc:a')(group), { status: 403 });
+  assert.equal(reads, firstReads);
+});
+
+test('a failed agenda load does not evict the load that replaced it', async () => {
+  const group = 'did:plc:club';
+  const cache = new Map();
+  let fail;
+  let calls = 0;
+  const reader = spaceClubAgenda({ actor: 'did:plc:a', cache, cacheTtl: 1,
+    membership: async () => ({ did: 'did:plc:a' }),
+    records: () => { calls += 1; return calls === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve([]); },
+    readBook: async () => undefined,
+  });
+  const first = reader(group).catch(() => 'failed');
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const replacement = cache.get(group);
+  await reader(group);
+  const second = cache.get(group);
+  assert.notEqual(second, replacement);
+  fail(new Error('timeout'));
+  assert.equal(await first, 'failed');
+  assert.equal(cache.get(group), second);
+});
