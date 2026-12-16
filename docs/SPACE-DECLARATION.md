@@ -43,42 +43,86 @@ Publish these as well, all under the same label, publisher and collection, with 
   - real suggestion records validate;
   - real `group.place` values validate.
 
-## Paths that do not depend on the declaration
+## Two separate dependencies
 
-These use Grain RPCs or plain repo reads through `rpc:` scopes and service auth, not `space:` scopes. They work whether or not the Space type resolves:
+Space features depend on two separate things. They fail in different ways.
 
-- Directory (`collective_discover_groups`, browser Groups → Discover):
-  - public `org.atgrp.declaration` records via `com.atproto.repo.getRecord`;
-  - the group index;
-  - `org.atgrp.internal.getGroup`.
-- Join (`collective_join_group`, browser join form): `org.atgrp.requestJoin`.
-- Membership and groups list (`collective_groups`, home/groups pages): `org.atgrp.internal.getActorGroups` and `org.atgrp.internal.listMembers`.
-- Group read (`collective_group`, minus Space content): `getGroup` plus public `org.atgrp.about` and `org.atgrp.config`.
-- Shelves and reviews: the member's own BookHive and Popfeed records. No Space is involved.
+1. **Group Host / Space policy availability.** The Space has to exist on the Group Host with an `org.atgrp.policy`, and the host has to serve `org.atgrp.internal.listSpaceRecords`. Reads are Grain RPCs at the user's OAuth layer and need only an `rpc:org.atgrp.internal.listSpaceRecords?aud=…` scope (`src/pds-service-auth.mjs`, `src/club-space-reader.mjs`). They don't resolve the Space lexicon. So this can be exercised now through a separately scoped, read-only MCP grant.
+2. **Declaration-based OAuth.** Any authorization that requests a `space:app.collectivesocial.group.space?…` scope needs the PDS to resolve the Space type through `_lexicon.group.collectivesocial.app`. This covers:
+   - browser sign-in (`browserPdsScopes` plus discussion and suggestion scopes, `src/pilot-issuer.mjs`);
+   - steward provisioning (`clubSpaceTarget(...).scope`);
+   - Space writes (`com.atproto.space.*`).
 
-These depend on the Space type and its `space:app.collectivesocial.group.space?...` scopes:
+## Browser (current code)
 
-- Space provisioning (`com.atproto.space.createSpace`).
-- Reading Space records (`org.atgrp.internal.listSpaceRecords`): agenda, lists, discussion, suggestions and meetups.
-- Writing Space records (`com.atproto.space.*`): posts, progress, suggestions, schedule and list items.
+- `browserSessions` (`src/browser-session.mjs`) sends the full configured metadata scope at authorize. On callback, it rejects the session (`failure('permissions')`) if **any** requested scope is missing. That includes the `space:` scopes whenever club reading, discussion or suggestions are enabled.
+- **So a fresh browser sign-in is not expected to succeed while the declaration is unresolved** and those features are enabled. That includes the RPC-only pages. This runbook does not claim otherwise.
+- Existing browser sessions keep the scopes they were granted. They keep working until their tokens expire or refresh fails. This doesn't test anything about the declaration.
 
-## Browser limitation
+## MCP: flows that work with RPC-only scopes
 
-The browser holds no `space:` scope until a member signs in again with consent. A PDS that can't resolve the Space lexicon may refuse to grant it. Until the declaration resolves, the browser can:
+These are the actual tool names in `src/mcp.mjs`. They use `rpc:` and service-auth scopes, or the member's own repo, with no `space:` scope:
 
-- sign in;
-- list groups;
-- discover and join groups;
-- show shelves.
+- `collective_groups`: `org.atgrp.internal.getActorGroups` and `listMembers`.
+- `collective_discover_groups`: public `org.atgrp.declaration` getRecord, the group index and `org.atgrp.internal.getGroup`.
+- `collective_join_group`: `org.atgrp.requestJoin`.
+- `collective_group`: getGroup plus public `org.atgrp.about` and `org.atgrp.config`. With an `rpc:…listSpaceRecords` grant, it also includes Space reads (agenda and lists), depending on Group Host / Space policy availability.
+- `collective_discussion` and `collective_suggestions`: read-only, through `listSpaceRecords` (RPC). Same Space availability condition.
+- `collective_group_lists` and `collective_group_list`: read-only, through `listSpaceRecords`. Same Space availability condition.
+- `collective_shelves`, `collective_review` and `collective_add_book`: the member's own BookHive and Popfeed records.
+- `collective_search_list_items`: catalog and podcast search. No Space is involved.
 
-Club agenda, discussion, suggestions and lists will show as unavailable. MCP has the same split, for the same reason.
+These need declaration-based `space:` OAuth scopes:
 
-## Expected end-to-end test (after the coordinator publishes)
+- `collective_post`
+- `collective_finish_section`
+- `collective_suggest`
+- `collective_withdraw_suggestion`
+- `collective_schedule_meeting`
+- `collective_create_group_list`
+- `collective_set_list_contributors`
+- `collective_add_list_item`
+- steward Space provisioning
 
-1. `dig +short TXT _lexicon.group.collectivesocial.app` returns `"did=did:plc:gi55y5ct7iha5ni3diqmdssp"`.
-2. `getRecord` for `com.atproto.lexicon.schema/app.collectivesocial.group.space` returns the value from step 0, and it parses with `@atproto/lexicon` `Lexicons.add`.
-3. An independent resolver (for example `goat lex resolve app.collectivesocial.group.space`) returns the same document.
-4. A fresh browser sign-in for a group member is offered and granted the `space:app.collectivesocial.group.space?...` scopes.
-5. `/groups/<group>` shows the agenda. The discussion and suggestions load. Adding a suggestion creates `app.collectivesocial.group.suggestion` in the member's repo inside `book-club-discussion`.
-6. Over MCP, `collective_group`, `collective_suggestions` and `collective_schedule_meeting` (admin, in-person place) succeed. The meetup's `locations[0].$type` is `app.collectivesocial.group.place`.
-7. Regression: discover, join and groups still work for an account that hasn't consented to Space scopes.
+`collective_schedule_meeting` with an in-person location shipped in 4076a71, which is included in deploy 4bb4d68. Steward tools for book and bulk sections are still separate, unmerged work and aren't part of this acceptance test.
+
+## One-time publisher prerequisite
+
+Before publishing, the coordinator or Brittany needs:
+
+- DNS write access to `collectivesocial.app`, to add the TXT record.
+- A **one-time** authenticated session for the publisher account `did:plc:gi55y5ct7iha5ni3diqmdssp` (@collectivesocial.app). Either an app password or OAuth with `repo:com.atproto.lexicon.schema` works. Its only purpose is to create the `com.atproto.lexicon.schema` records. Revoke the app password afterwards.
+
+The app needs no new runtime credential or setting.
+
+## Verification commands (read-only)
+
+```sh
+# 1. Namespace authority
+dig +short TXT _lexicon.group.collectivesocial.app        # expect "did=did:plc:gi55y5ct7iha5ni3diqmdssp"
+dig +short TXT _lexicon.collectivesocial.app              # unchanged, same DID
+# 2. Publisher PDS
+curl -s https://plc.directory/did:plc:gi55y5ct7iha5ni3diqmdssp | jq -r '.service[]|select(.id=="#atproto_pds").serviceEndpoint'
+# 3. Records (PDS from step 2)
+PDS=https://leccinum.us-west.host.bsky.network
+for n in group.space group.agenda group.response group.progress group.list group.listitem group.suggestion group.place; do
+  curl -s "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.$n" | jq -r '.value.id // .error'
+done
+# 4. Published value equals the repo file, and parses with the reference parser
+curl -s "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.group.space" \
+  | jq -S '.value|del(."$type")' | diff - <(jq -S . lexicons/collective/group-space.json) && echo same
+node -e "const {Lexicons}=require('@atproto/lexicon');new Lexicons().add(require('./lexicons/collective/group-space.json'));console.log('parses')"
+# 5. Independent resolver
+goat lex resolve app.collectivesocial.group.space
+```
+
+## Expected end-to-end test (after publication)
+
+1. Verification commands 1–5 pass.
+2. **Space availability, without the declaration:** a read-only MCP grant with only `rpc:` scopes returns agenda and lists from `collective_group`, and posts from `collective_discussion` and `collective_suggestions`, for a member. If this fails, the problem is the Group Host or Space policy, not the declaration.
+3. **Declaration-based OAuth:** a fresh browser sign-in by a group member completes, meaning the callback finds every requested `space:` scope granted.
+4. In the browser, `/groups/<group>` shows the agenda, discussion and suggestions. Adding a suggestion creates `app.collectivesocial.group.suggestion` in the member's repo inside `book-club-discussion`.
+5. Over MCP with `space:` write scopes:
+   - `collective_suggest` succeeds.
+   - `collective_schedule_meeting` (admin, in person) succeeds, and the event's `locations[0].$type` is `app.collectivesocial.group.place`.
+6. Regression: `collective_discover_groups`, `collective_join_group` and `collective_groups` still work with an RPC-only grant.
