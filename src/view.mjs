@@ -216,7 +216,7 @@ ${list.canApproveRename ? `<form method="post" action="/browser/club-space/edit/
 <label>BookHive book AT URI <input name="uri" required maxlength="768"></label>
 <button>Approve adding book</button></form></details>`;
   return `<div class="stack"><a href="${groupLink(group.id)}">← ${h(group.name)}</a><h1>Group lists</h1>
-${editStatus === 'saved' ? '<p role="status">List change saved.</p>' : editStatus === 'failed' ? '<p role="alert">The list change could not be saved. Check group approval and try again.</p>' : ''}
+${editStatus === 'saved' ? '<p role="status">List change saved.</p>' : editStatus === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>' : editStatus === 'failed' ? '<p role="alert">The list change could not be saved. Approve it in Grain as a group admin (you may be signed in as another account), then try again.</p>' : ''}
 ${data.canManage ? `<a href="${groupLink(group.id)}/settings">Group settings</a>` : ''}
 ${data.canSearch && data.lists.some(list => list.canAdd) ? `<form method="get" action="${base}">
 <label>Search books and podcast episodes<input name="q" required maxlength="100" value="${h(data.filters?.query ?? '')}"></label>

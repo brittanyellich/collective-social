@@ -240,7 +240,7 @@ async function handler(request, env) {
     const spaceLabel = data.scheduleSpace ? 'Book Club Schedule Space' : data.rehearsalSpace ? 'Private rehearsal Space' : 'Private club Space';
     const setup = data.canSetUpSpace ? `<section class="panel" id="club-space"><h2>${spaceLabel}</h2>
 ${data.clubSpaceVerifiedAt ? `<p role="status">${spaceLabel} verified.</p>` : ''}
-${status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>' : status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'failed' ? '<p role="status">Space setup could not be completed. Check your group approval and try again.</p>' : ''}
+${status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>' : status === 'item-approved' ? '<p role="status">MCP rehearsal item approved for ten minutes.</p>' : status === 'list-ready' ? '<p role="status">Rehearsal list created.</p>' : status === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>' : status === 'failed' ? '<p role="alert">Space setup could not be completed. Approve this in Grain as a group admin (you may be signed in as another account), then try again.</p>' : ''}
 <form method="post" action="/browser/club-space/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}"><button>Create ${spaceLabel}</button></form>
 ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" action="/browser/club-space/write/begin">
@@ -255,7 +255,8 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
     const meetingStatus = url.searchParams.get('meeting');
     const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'
       : meetingStatus === 'saved' ? '<p role="status">Meetup saved.</p>'
-      : meetingStatus === 'failed' ? '<p role="alert">The meetup could not be saved. Check the book, date and group approval.</p>' : '';
+      : meetingStatus === 'other-account' ? '<p role="alert">Approve this in Grain as a group admin. You may be signed in to Grain as another account: switch accounts in Grain, then try again.</p>'
+      : meetingStatus === 'failed' ? '<p role="alert">This could not be saved. Check the book and date, and approve it in Grain as a group admin (you may be signed in as another account).</p>' : '';
     const readingPlan = data.group.readingPlan;
     const sectionRow = `<fieldset class="club-section-fields"><legend>Reading section</legend>
 <label>Section name <input name="sectionTitle" maxlength="100"></label>
