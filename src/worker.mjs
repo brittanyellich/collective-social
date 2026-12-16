@@ -1,5 +1,6 @@
 import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
+import { avatar } from './avatar.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -109,6 +110,7 @@ async function handler(request, env) {
     return Response.json(resource.metadata, { headers });
   }
   if (url.pathname.startsWith('/covers/')) return await bookCover(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
+  if (url.pathname.startsWith('/avatars/')) return await avatar(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname === '/mcp/v1' && !demo) return text('Not found', 404);
   const isMcp = url.pathname === '/mcp' || url.pathname === '/mcp/v1';
   if (isMcp && !demo && !canonicalResource) return text('MCP unavailable on this origin', 503);
