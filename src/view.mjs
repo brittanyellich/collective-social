@@ -1,4 +1,5 @@
 import { bookHiveUrl } from './bookhive.mjs';
+import { coverUrl } from './book-cover.mjs';
 import { readLocation } from './club-meeting.mjs';
 
 export const h = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -30,8 +31,9 @@ export function locationFields() {
 const date = (value) => value && new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Los_Angeles' }).format(new Date(value)) + ' Pacific';
 const short = (title) => title.startsWith('An Introduction to Quantum') ? 'Quantum Computing' : title;
 
-function cover(title, author) {
-  return `<div class="cover" aria-hidden="true"><span>Collective</span><div class="orbit"></div><strong>${h(short(title))}</strong><small>${h(author)}</small></div>`;
+function cover(title, author, hiveId) {
+  const image = coverUrl(hiveId);
+  return `<div class="cover" aria-hidden="true"><span>Collective</span><div class="orbit"></div><strong>${h(short(title))}</strong><small>${h(author)}</small>${image ? `<img src="${h(image)}" alt="" loading="lazy">` : ''}</div>`;
 }
 function card(book) {
   return `<a class="row" href="${h(bookTarget(book))}"><span class="spine"></span><div><strong>${h(book.value.title)}</strong>
@@ -199,7 +201,7 @@ ${locationFields()}
 <label>First page<input name="startPage" type="number" min="1"></label>
 <label>Last page<input name="endPage" type="number" min="1"></label>
 <button>Save meetup</button></form></details>` : ''}
-${book ? `<section class="panel club">${cover(book.value.title, book.value.authors)}
+${book ? `<section class="panel club">${cover(book.value.title, book.value.authors, book.value.hiveId)}
 <div class="stack"><div><p class="eyebrow">Club book</p><h2>${h(book.value.title)}</h2><p>${h(book.value.authors)}</p></div>
 ${chapter ? `<p>Current section · ${h(chapter.name)}${chapter.range ? ` · ${h(chapter.range)}` : ''}</p>` : ''}
 ${club.meeting ? `<div class="meeting"><span>Next meetup</span><strong>${h(club.meeting.name)}</strong><span>${h(date(club.meeting.startsAt))}</span>${meetupWhere(club.meeting)}</div>` : ''}
@@ -346,7 +348,7 @@ ${shelfSections(data)}`;
 }
 export function bookView(book, own) {
   const { title, authors, review, stars, status } = book.value;
-  return `<section class="panel club">${cover(title, authors)}<div><p class="eyebrow">BookHive</p><h1>${h(title)}</h1>
+  return `<section class="panel club">${cover(title, authors, book.value.hiveId)}<div><p class="eyebrow">BookHive</p><h1>${h(title)}</h1>
 <p>By ${h(authors)}</p><p class="tag">${h(label(status))}</p>
 ${bookHiveUrl(book.value.hiveId) ? `<p><a rel="noreferrer" href="${bookHiveUrl(book.value.hiveId)}">Open in BookHive</a></p>` : ''}
 ${book.uri ? `<p><a rel="noreferrer" href="https://pdsls.dev/${encodeURIComponent(book.uri)}">View AT Protocol record</a></p>` : ''}</div></section>
