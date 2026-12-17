@@ -484,10 +484,15 @@ afterwards. The consent page labels dynamically registered clients
 "Unverified app" next to their self-chosen name and shows the host it returns
 to (or "an app on this device" for loopback).
 
-`POST /reg` is limited per client address (`cf-connecting-ip` when
-`trustProxy` is set) to `registration.perAddress` (default 10) and across the
-issuer to `registration.perHour` (default 200) per hour, returning 429. At
-`registration.maxClients` stored clients (default 5000) it returns 503.
+`POST /reg` is limited per client address to `registration.perAddress`
+(default 10) and across the issuer to `registration.perHour` (default 200) per
+hour, returning 429. With `trustProxy`, the address comes only from
+`x-collective-client-ip`, which the ingress Worker sets from Cloudflare's
+`CF-Connecting-IP` after dropping any client-supplied copy; requests without
+it share one key. At `registration.maxClients` stored clients (default 5000)
+it returns 503. Slots are reserved before oidc-provider stores the client, so
+parallel requests can't overshoot. These counters live in one issuer process;
+a restart resets the rate window, and several instances would each apply them.
 Changing the policy never invalidates existing registrations. Registered
 clients are stored without expiry; pruning never-used clients is a follow-up.
 

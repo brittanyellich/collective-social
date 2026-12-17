@@ -43,7 +43,8 @@ import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, groupDirectory, knownClubCounts, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
-import { defaultRegistrationHosts, registrationLimiter, registrationPolicies } from './issuer-registration.mjs';
+import { clientAddressHeader } from './issuer-config.mjs';
+import { defaultRegistrationHosts, registrationCapacity, registrationLimiter, registrationPolicies } from './issuer-registration.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
 
@@ -599,10 +600,11 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       club: mcpClub && { audience: mcpClub.audience, spaceWrites: mcpDiscussionWrites, suggestionWrites: mcpSuggestionWrites },
       registration: registration && { policy: config.registration.policy ?? 'open',
         httpsHosts: config.registration.httpsHosts ?? defaultRegistrationHosts, reservedHosts: [issuer.hostname],
-        // Cloudflare sets cf-connecting-ip in front of the issuer container.
-        address: req => (config.trustProxy === true && req.headers['cf-connecting-ip']) || req.socket?.remoteAddress,
+        // Behind the ingress Worker every socket is the Worker, so trust only the
+        // header it sets; without one, all requests share the issuer-wide limit.
+        address: req => config.trustProxy === true ? req.headers[clientAddressHeader] : req.socket?.remoteAddress,
         allow: registrationLimiter({ perAddress: config.registration.perAddress ?? 10, total: config.registration.perHour ?? 200 }),
-        count: () => grants.count('Client'), maxClients: config.registration.maxClients ?? 5000,
+        reserve: registrationCapacity({ count: () => grants.count('Client'), max: config.registration.maxClients ?? 5000 }),
         staticClients: new Set(config.clients.map(client => client.client_id)) },
       prune: grants.prune, async close() {
         await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose](); await mcpFetch?.[Symbol.asyncDispose]();

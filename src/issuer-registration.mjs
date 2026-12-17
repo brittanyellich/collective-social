@@ -67,11 +67,36 @@ export function registrationLimiter({ perAddress = 10, total = 200, windowMs = 3
   };
 }
 
+// Caps stored clients. The stored count is read once per refresh window; each
+// reservation is counted synchronously, so parallel registrations in this
+// process can't all pass the same check. Failed registrations still count
+// until the next refresh, which errs towards refusing.
+export function registrationCapacity({ count, max, refreshMs = 600_000, now = Date.now }) {
+  let base, loaded = 0, reserved = 0;
+  return async () => {
+    if (!base || now() - loaded >= refreshMs) {
+      loaded = now();
+      reserved = 0;
+      base = count();
+    }
+    let stored;
+    try {
+      stored = await base;
+    } catch (error) {
+      base = undefined;
+      throw error;
+    }
+    if (stored + reserved >= max) return false;
+    reserved += 1;
+    return true;
+  };
+}
+
 // Reads and checks a Node registration request before oidc-provider sees it.
 // Returns an error body (with an HTTP status), or replaces the request body
-// with the checked metadata. `allow` applies rate limits keyed by `address` and `count` reports
-// stored clients for the `maxClients` cap.
-export async function screenRegistration(req, { allow, address, count, maxClients, ...options } = {}) {
+// with the checked metadata. `allow` applies rate limits keyed by `address`
+// (no address shares one key) and `reserve` claims a stored-client slot.
+export async function screenRegistration(req, { allow, address, reserve, ...options } = {}) {
   if (allow && !allow((address ? address(req) : req.socket?.remoteAddress) || 'unknown')) {
     return { status: 429, error: 'temporarily_unavailable', error_description: 'Too many client registrations, try again later' };
   }
@@ -91,7 +116,7 @@ export async function screenRegistration(req, { allow, address, count, maxClient
     return { status: 400, error: known && error.message.includes('redirect_uri') ? 'invalid_redirect_uri' : 'invalid_client_metadata',
       error_description: known ? error.message : 'Expected JSON client metadata' };
   }
-  if (count && maxClients && await count() >= maxClients) {
+  if (reserve && !await reserve()) {
     return { status: 503, error: 'temporarily_unavailable', error_description: 'Client registration is full, try again later' };
   }
   req.body = metadata;

@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { consentPage, registrationLimiter, registrationMetadata, screenRegistration } from '../src/issuer-registration.mjs';
+import { consentPage, registrationCapacity, registrationLimiter, registrationMetadata, screenRegistration } from '../src/issuer-registration.mjs';
 import { createPilotIssuer, mcpScope } from '../src/pilot-issuer.mjs';
 
 const muse = 'https://agent.meta.ai/api/hatch/oauth/callback';
 const claude = 'https://claude.ai/api/mcp/auth_callback';
 const chatgpt = 'https://chatgpt.com/connector_platform_oauth_redirect';
+// GPT Actions callback (developers.openai.com/api/docs/actions/authentication).
+const chatgptLegacy = 'https://chatgpt.com/aip/g-0123456789abcdef/oauth/callback';
 
 test('registration accepts public PKCE clients with public HTTPS or loopback redirects', () => {
   assert.deepEqual(registrationMetadata({ redirect_uris: [claude], client_name: 'Claude\u0000' }), {
@@ -91,6 +93,18 @@ test('registration limiter caps each address and the whole issuer per window', (
   assert.equal(allow('a'), true);
 });
 
+test('registration capacity counts parallel reservations before storage catches up', async () => {
+  let reads = 0;
+  const reserve = registrationCapacity({ count: async () => { reads += 1; return 1; }, max: 4 });
+  assert.deepEqual(await Promise.all(Array.from({ length: 6 }, reserve)), [true, true, true, false, false, false]);
+  assert.equal(reads, 1);
+  let fail = true;
+  const flaky = registrationCapacity({ count: async () => { if (fail) throw new Error('down'); return 0; }, max: 1 });
+  await assert.rejects(flaky());
+  fail = false;
+  assert.equal(await flaky(), true);
+});
+
 test('consent labels dynamically registered clients as unverified and shows the redirect host', () => {
   const statics = new Set(['static-client']);
   const page = consentPage({ client: { clientId: 'dyn', clientName: '<b>Claude</b>' }, redirectUri: 'https://evil.example/cb',
@@ -105,7 +119,7 @@ test('consent labels dynamically registered clients as unverified and shows the 
     staticClients: statics, action: 'x' }), /Unverified/);
 });
 
-async function startIssuer(t, registration) {
+async function startIssuer(t, registration, overrides = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'collective-registration-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = join(directory, 'input.json');
@@ -118,7 +132,7 @@ async function startIssuer(t, registration) {
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
   const config = JSON.parse(readFileSync(output, 'utf8'));
   if (!registration) return config;
-  const issuer = await createPilotIssuer({ ...config, registration });
+  const issuer = await createPilotIssuer({ ...config, ...overrides, registration });
   const oidc = issuer.provider.callback();
   // Stands in for the signed-in person: the real interaction pages are covered elsewhere.
   const server = createServer(async (req, res) => {
@@ -200,7 +214,8 @@ test('open registration connects Muse, Claude, ChatGPT and loopback clients end 
   assert.deepEqual(metadata.code_challenge_methods_supported, ['S256']);
   assert.equal(metadata.request_uri_parameter_supported, false);
 
-  for (const [name, redirect, authRedirect = redirect] of [['Muse', muse], ['Claude', claude], ['ChatGPT', chatgpt],
+  for (const [name, redirect, authRedirect = redirect] of [['Muse', muse], ['Claude', claude], ['ChatGPT', chatgpt], ['ChatGPT GPT action', chatgptLegacy],
+    ['ChatGPT plugin', 'https://chat.openai.com/aip/plugin-0123/oauth/callback'],
     ['Codex', 'http://127.0.0.1:43210/callback', 'http://127.0.0.1:51234/callback'], ['IPv6 CLI', 'http://[::1]/cb', 'http://[::1]:6000/cb']]) {
     const created = await register({ redirect_uris: [redirect], client_name: name, logo_uri: 'https://evil.test/logo',
       jwks_uri: 'https://evil.test/jwks', sector_identifier_uri: 'https://evil.test/s' });
@@ -295,6 +310,32 @@ test('registration rate and storage caps return retryable errors', async t => {
   const capped = await full.register({ redirect_uris: [claude] });
   assert.equal(capped.status, 503);
   assert.equal((await capped.json()).error, 'temporarily_unavailable');
+});
+
+test('parallel registrations create exactly the capped number of clients', async t => {
+  const capped = await startIssuer(t, { enabled: true, maxClients: 3, perAddress: 100 });
+  const statuses = (await Promise.all(Array.from({ length: 10 }, (_, i) =>
+    capped.register({ redirect_uris: [claude], client_name: 'c' + i })))).map(response => response.status);
+  assert.equal(statuses.filter(status => status === 201).length, 3);
+  assert.equal(statuses.filter(status => status === 201 || status === 503 || status === 429).length, 10);
+  assert.equal((await capped.register({ redirect_uris: [claude] })).status, 503);
+
+  const limited = await startIssuer(t, { enabled: true, perAddress: 2 });
+  const limitedStatuses = (await Promise.all(Array.from({ length: 10 }, () => limited.register({ redirect_uris: [claude] }))))
+    .map(response => response.status);
+  assert.equal(limitedStatuses.filter(status => status === 201).length, 2);
+  assert.equal(limitedStatuses.filter(status => status === 429).length, 8);
+});
+
+test('behind the trusted proxy only the ingress client address header keys the per-address limit', async t => {
+  const proxied = await startIssuer(t, { enabled: true, perAddress: 1 }, { trustProxy: true });
+  const as = (headers) => fetch(proxied.base + '/reg', { method: 'POST',
+    headers: { ...proxied.headers, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ redirect_uris: [claude] }) });
+  assert.equal((await as({ 'x-collective-client-ip': '203.0.113.1' })).status, 201);
+  assert.equal((await as({ 'x-collective-client-ip': '203.0.113.1', 'cf-connecting-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' })).status, 429);
+  assert.equal((await as({ 'x-collective-client-ip': '203.0.113.2' })).status, 201);
+  assert.equal((await as({ 'cf-connecting-ip': '1.1.1.1' })).status, 201);
+  assert.equal((await as({ 'cf-connecting-ip': '3.3.3.3' })).status, 429);
 });
 
 test('allowlist policy rollback stops new arbitrary HTTPS registrations', async t => {
