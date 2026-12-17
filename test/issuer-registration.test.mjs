@@ -111,15 +111,15 @@ test('registration capacity counts parallel reservations before storage catches 
 test('consent labels dynamically registered clients as unverified and shows the redirect host', () => {
   const statics = new Set(['static-client']);
   const page = consentPage({ client: { clientId: 'dyn', clientName: '<b>Claude</b>' }, redirectUri: 'https://evil.example/cb',
-    staticClients: statics, action: 'Allow Collective to list public groups' });
+    staticClients: statics, permissions: [{ text: 'See the list of public groups' }] });
   assert.match(page, /Unverified app/);
   assert.match(page, /&#60;b&#62;Claude&#60;\/b&#62;/);
-  assert.match(page, /<strong>evil\.example<\/strong>/);
+  assert.match(page, /<p class="issuer-host">evil\.example<\/p>/);
   assert.doesNotMatch(page, /<b>Claude/);
-  assert.match(consentPage({ client: { clientId: 'dyn' }, redirectUri: 'http://127.0.0.1:5000/cb', staticClients: statics, action: 'x' }),
-    /an app on this device \(<strong>127\.0\.0\.1:5000<\/strong>\)/);
+  assert.match(consentPage({ client: { clientId: 'dyn' }, redirectUri: 'http://127.0.0.1:5000/cb', staticClients: statics, permissions: [] }),
+    /<p class="issuer-host">127\.0\.0\.1:5000<\/p><p class="issuer-note">An app on this device\.<\/p>/);
   assert.doesNotMatch(consentPage({ client: { clientId: 'static-client', clientName: 'Known' }, redirectUri: claude,
-    staticClients: statics, action: 'x' }), /Unverified/);
+    staticClients: statics, permissions: [] }), /Unverified/);
 });
 
 async function startIssuer(t, registration, overrides = {}) {

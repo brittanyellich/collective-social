@@ -1,0 +1,205 @@
+:root {
+  color-scheme: light;
+  --paper: #fffdf8;
+  --canvas: #f6f1e7;
+  --ink: #2b2520;
+  --muted: #6b6157;
+  --line: #e6ddce;
+  --rust: #b8482a;
+  --rust-dark: #943a23;
+  --navy: #1f3f66;
+  --yellow: #f3d27a;
+  --green: #dce8da;
+  font: 16px/1.5 "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input {
+  font: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.issuer-header {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 32px;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+}
+.issuer-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 25px/1 Fraunces, Georgia, serif;
+}
+.issuer-wordmark img {
+  border-radius: 12px;
+}
+.issuer-main {
+  padding: 40px 20px 64px;
+  display: flex;
+  justify-content: center;
+}
+.issuer-card {
+  width: 100%;
+  max-width: 480px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 32px;
+  box-shadow: 0 10px 30px rgb(43 37 32 / 8%);
+}
+.issuer-card h1 {
+  margin: 0 0 12px;
+  font: 600 1.85rem/1.15 Fraunces, Georgia, serif;
+}
+.issuer-card h2 {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+}
+.issuer-card p {
+  margin: 0 0 12px;
+}
+.issuer-note,
+.issuer-hint {
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.issuer-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 20px;
+}
+.issuer-form label {
+  font-weight: 600;
+}
+.issuer-form input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #b9ac99;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+}
+.issuer-form input[aria-invalid="true"] {
+  border-color: var(--rust);
+}
+.issuer-error {
+  color: #8f2f16;
+  background: #fbe9e2;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-weight: 500;
+}
+.issuer-app {
+  margin: 16px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--canvas);
+}
+.issuer-app-name {
+  font-weight: 700;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.issuer-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--yellow);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.issuer-destination {
+  border-left: 4px solid var(--navy);
+  padding: 4px 0 4px 14px;
+}
+.issuer-host {
+  font: 700 1.3rem/1.25 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+.issuer-permissions {
+  margin: 0 0 16px;
+  padding-left: 22px;
+}
+.issuer-permissions li {
+  margin: 4px 0;
+}
+.issuer-granted {
+  color: var(--muted);
+}
+.issuer-tag {
+  font-size: 0.8rem;
+  background: var(--green);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.issuer-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+.issuer-primary,
+.issuer-secondary {
+  min-height: 46px;
+  padding: 10px 26px;
+  border-radius: 999px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.issuer-primary {
+  border: 0;
+  background: var(--rust);
+  color: #fff;
+  margin-top: 10px;
+}
+.issuer-actions .issuer-primary {
+  margin-top: 0;
+}
+.issuer-primary:hover {
+  background: var(--rust-dark);
+}
+.issuer-secondary {
+  border: 1px solid #b9ac99;
+  background: var(--paper);
+  color: var(--ink);
+}
+.issuer-secondary:hover {
+  background: var(--canvas);
+}
+@media (max-width: 520px) {
+  .issuer-header {
+    padding-inline: 18px;
+  }
+  .issuer-main {
+    padding: 20px 12px 40px;
+  }
+  .issuer-card {
+    padding: 22px 18px;
+  }
+  .issuer-actions {
+    flex-direction: column;
+  }
+  .issuer-actions button {
+    width: 100%;
+  }
+}
