@@ -1143,4 +1143,17 @@ main.sign-in {
 }
 .copy-row button {
   flex: none;
+
+
+.club-reader-book .spine {
+  position: relative;
+  overflow: hidden;
+}
+
+.club-reader-book .spine img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
