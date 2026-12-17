@@ -88,3 +88,16 @@ test('the discussion reader lists current members and serves suggestions', async
   await assert.rejects(reader.members({ actor, group: 'did:plc:other' }), { status: 404 });
   assert.deepEqual(await reader.records({ actor, group, space, collection: clubSuggestionCollection }), ['row']);
 });
+
+test('unfiltered discussion reads past 10 pages x 100 fail instead of truncating', async () => {
+  const { clubResponseCollection } = await import('../src/space-club-discussion.mjs');
+  const group = 'did:plc:club';
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  let pages = 0;
+  const reader = clubSpaceReader({ group, discussion: true, host: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' },
+    credential: async () => 'fixture',
+    async fetch() { pages += 1; return Response.json({ records: Array(100).fill({}), cursor: 'more' }); } });
+  await assert.rejects(reader.records({ actor: 'did:plc:reader', group, space, collection: clubResponseCollection }),
+    { status: 502, message: 'Group Host returned too many pages' });
+  assert.equal(pages, 10);
+});

@@ -72,7 +72,7 @@ test('a plain member sees only Suggest a book, linking to the existing picker', 
 
 test('a steward sees Schedule a reading, New list and Add a book linking to existing forms', async t => {
   const { html } = await page(t, { canScheduleReading: true, canSeedRehearsal: true, clubSpaceVerifiedAt: '2026-12-01', canAddLink: true });
-  assert.match(html, new RegExp(`href="${hub}/club#schedule-reading">Schedule a reading<`));
+  assert.match(html, new RegExp(`href="${hub}/club\\?schedule=1#schedule-reading">Schedule a reading<`));
   assert.match(html, new RegExp(`href="${hub}#club-space">.*New list<`));
   assert.match(html, new RegExp(`href="${hub}/lists#list-${rehearsalList}">Add a book<`));
   assert.doesNotMatch(html, /Suggest a book/);
@@ -104,9 +104,13 @@ test('hub renders the suggestion preview with a link to the full page', async t 
   assert.doesNotMatch((await page(t, {})).html, /group-hub-suggestions/);
 });
 
-test('the club page has the schedule-reading anchor the hub links to', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ viewer: { id: actor, name: 'Me' }, groups: [], canScheduleFirstMeeting: true,
-    group: { id: group, name: 'Overcommitted', initials: 'O', list: [], reading: [] } }));
-  const html = await (await worker.fetch(new Request(origin + hub + '/club', { headers: { cookie: 'session=fixture' } }), env)).text();
-  assert.match(html, /<details class="panel" id="schedule-reading">/);
+test('Schedule a reading arrives on the open steward form; closed without the param; no form for non-stewards', async t => {
+  const club = async (query, steward) => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ viewer: { id: actor, name: 'Me' }, groups: [],
+      ...(steward && { canScheduleFirstMeeting: true }), group: { id: group, name: 'Overcommitted', initials: 'O', list: [], reading: [] } }));
+    return (await worker.fetch(new Request(origin + hub + '/club' + query, { headers: { cookie: 'session=fixture' } }), env)).text();
+  };
+  assert.match(await club('?schedule=1', true), /<details class="panel" id="schedule-reading" open>/);
+  assert.match(await club('', true), /<details class="panel" id="schedule-reading">/);
+  assert.doesNotMatch(await club('?schedule=1', false), /schedule-reading|Schedule the first meetup/);
 });
