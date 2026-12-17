@@ -160,7 +160,8 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
     if (agendaResult.failed) incomplete = true;
     // A copy, because completion is added below and the agenda may be cached.
     const club = structuredClone(agendaResult.value ?? { list: [] });
-    if (view === 'group' && sectionProgress && roster && club.club) {
+    // Home shows the same mark-read state as the club page.
+    if ((view === 'group' || view === 'home') && sectionProgress && roster && club.club) {
       try {
         const progress = await sectionProgress({ actor, group: selected.summary.id, section: club.club.current, roster });
         if (progress) {

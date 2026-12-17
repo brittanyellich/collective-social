@@ -2,6 +2,7 @@ import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
 import { avatar } from './avatar.mjs';
 import { handleTypeahead } from './handle-typeahead.mjs';
+import { homeReading, memberReading, readingShelf, viewerProfile } from './follow-reading.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -259,7 +260,13 @@ async function handler(request, env) {
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
-    if (view === 'home') return render('Home', note + home(data.viewer, data.groups, data.group), data.viewer, '/');
+    if (view === 'home') {
+      const cache = globalThis.caches?.default;
+      const [profile, reading, shelf] = await Promise.all([viewerProfile(data.viewer.id).catch(() => undefined),
+        homeReading(data.viewer.id, data.group, { cache }), readingShelf(data.viewer.id, { cache })]);
+      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf,
+        all: url.searchParams.get('reading') === 'all' }), data.viewer, '/');
+    }
     if (view === 'groups') return render('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') }), data.viewer, '/groups');
     if (view === 'profile') {
       const page = render('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
@@ -370,7 +377,9 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
   if (method === 'GET' && url.pathname === '/') {
     const groups = await service.groups();
     const first = groups.length ? await service.group(groups[0].id) : undefined;
-    return render('Home', home(viewer, groups, first), viewer, '/');
+    const shelf = (await service.shelves()).statuses.filter(book => book.value.status?.endsWith('#reading'));
+    return render('Home', home(viewer, groups, first, { reading: { source: 'members', items: memberReading(viewer.id, first) }, shelf,
+      all: url.searchParams.get('reading') === 'all' }), viewer, '/');
   }
   if (method === 'GET' && one === 'profile' && two === undefined) {
     return render('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }), viewer, '/profile');
