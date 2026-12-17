@@ -1,6 +1,10 @@
 # Collective Social
 
-A fresh Book Club app for Atmosphere Groups. The website, Cloudflare Worker, and Streamable HTTP MCP server live in this repository.
+[Open Collective](https://collectivesocial.app/) and sign in with your Atmosphere handle to see your book clubs.
+
+## Connect your agent
+
+Add `https://collectivesocial.app/mcp` as a Streamable HTTP MCP server and authorize the account that belongs to your club. Allow group listing and ask “Which clubs can I access?” The agent should call `collective_groups`. An empty list means this account has no visible clubs. Check the account and membership before requesting more permissions. The demo credentials below work only on loopback.
 
 ## Run the preview
 
@@ -51,3 +55,7 @@ node scripts/check-bookhive.mjs AT_URI VERIFIED_PDS_ORIGIN
 ```
 
 The last command performs public reads and can validate a real book and public shelf records against the bundled upstream definitions. It prints record and collection metadata.
+
+## License
+
+Original code is available under the [MIT License](LICENSE). Third-party assets, trademarks and dependencies retain their respective terms.
