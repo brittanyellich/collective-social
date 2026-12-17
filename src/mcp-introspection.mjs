@@ -15,12 +15,20 @@ const formEncode = (value) => new URLSearchParams({ value }).toString().slice('v
 // client-credentials grant is never usable because it has no person subject.
 // Inspect every request so a revoked token is rejected on the next call.
 export function mcpIntrospection({
-  issuer, resource, endpoint, clientId, clientSecret, fetch = globalThis.fetch, now = Date.now,
+  issuer, resource, endpoint, clientId, clientSecret, loopback, fetch = globalThis.fetch, now = Date.now,
 }) {
-  httpsUrl(issuer);
+  const issuerUrl = httpsUrl(issuer);
   const resourceUrl = httpsUrl(resource);
   if (resourceUrl.pathname !== '/mcp' || resourceUrl.search) throw new TypeError('Expected the canonical MCP resource');
   const endpointUrl = httpsUrl(endpoint);
+  // The issuer's own process can introspect over loopback instead of leaving the
+  // container and coming back through the public edge. The forwarded host and
+  // protocol keep the provider on its public issuer identity.
+  const loopbackUrl = loopback && URL.parse(endpointUrl.pathname, loopback);
+  if (loopback && (loopbackUrl?.protocol !== 'http:' || loopbackUrl.hostname !== '127.0.0.1'
+    || endpointUrl.origin !== issuerUrl.origin)) throw new TypeError('Expected a 127.0.0.1 loopback for the issuer');
+  const target = loopbackUrl ?? endpointUrl;
+  const forwarded = loopbackUrl ? { 'x-forwarded-host': endpointUrl.host, 'x-forwarded-proto': 'https' } : {};
   if (!clientId || !clientSecret) throw new TypeError('Expected introspection client credentials');
   const basic = btoa(`${formEncode(clientId)}:${formEncode(clientSecret)}`);
 
@@ -30,9 +38,9 @@ export function mcpIntrospection({
 
     let result;
     try {
-      const response = await fetch(endpointUrl, {
+      const response = await fetch(target, {
         method: 'POST',
-        headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-www-form-urlencoded' },
+        headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-www-form-urlencoded', ...forwarded },
         body: new URLSearchParams({ token, token_type_hint: 'access_token' }),
         redirect: 'error',
         signal: AbortSignal.timeout(5000),

@@ -37,6 +37,7 @@ const groupBinding = mcpDirectoryBinding({
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
     clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret, fetch: bindingFetch,
+    ...(config.trustProxy === true && { loopback: `http://127.0.0.1:${config.port ?? 4400}` }),
   },
 });
 
