@@ -291,3 +291,10 @@ test('group pages reuse member shelves briefly, and a save clears them', async (
   await read({ actor }, 'group', group);
   assert.ok(shelfReads > reads);
 });
+
+test('member reading cards show the BookHive cover for the edition hiveId', async () => {
+  const { groupView } = await import('../src/view.mjs');
+  const page = groupView({ id: 'g', name: 'G', list: [], reading: [{ member: 'Brittany', memberDid: 'did:plc:4hodhjl2kposuchzvpiviwps',
+    book: { uri: 'at://did:plc:4hodhjl2kposuchzvpiviwps/buzz.bookhive.book/x', value: { title: 'T', authors: 'A', hiveId: 'bk_hh26d0IUD2h12hUQauQK' } } }] }, { statuses: [] });
+  assert.match(page, /class="spine" aria-hidden="true"><img src="\/covers\/bk_hh26d0IUD2h12hUQauQK" alt=""/);
+});
