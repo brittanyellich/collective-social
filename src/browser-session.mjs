@@ -8,6 +8,8 @@ import { addToShelf, canWriteShelf, shelfIntent } from './book-shelf.mjs';
 const sessionName = '__Host-collective-browser';
 const attemptName = '__Host-collective-browser-attempt';
 const consentName = '__Host-collective-shelf-consent';
+const spaceConsentName = '__Host-collective-space-consent';
+const spaceAttemptName = '__Host-collective-space-attempt';
 const cookieAge = 400 * 86400;
 const opaqueId = /^[a-zA-Z0-9_-]{43}$/;
 const newId = () => randomBytes(32).toString('base64url');
@@ -58,6 +60,56 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
   };
   const setupKey = () => JSON.stringify([club.group, ...(club.schedule ? ['schedule'] : [!!club.rehearsal])]);
   const denied = () => new Response(null, { status: 401, headers: defaults });
+
+  // First club write: the pending write waits server side behind an opaque cookie,
+  // and runs once after the member approves that club's write grant.
+  const spaceWrite = club?.spaceWrite;
+  const spaceNeed = intent => intent.kind === 'discussion' ? (intent.action === 'finish' ? 'progress' : 'response') : intent.action;
+  const spacePage = intent => '/groups/' + encodeURIComponent(intent.group)
+    + (intent.kind === 'discussion' ? '/sections/' + encodeURIComponent(intent.section) : '/suggestions');
+  const spaceDeclined = (intent, reason, error, ...cookies) => {
+    // Only our own reason and the error class; never OAuth or upstream detail.
+    console.error('club write approval failed', reason, error ? error.constructor?.name ?? 'Error' : '');
+    return redirect(spacePage(intent) + '?space=' + reason, setCookie(spaceAttemptName, '', 0), ...cookies);
+  };
+  async function runSpaceWrite(saved, intent) {
+    if (intent.kind === 'discussion') {
+      const result = await read(saved, 'group', intent.group);
+      await club.writeThread({ actor: saved.actor, group: intent.group, section: intent.section, agenda: result.group,
+        input: intent.input, finish: intent.action === 'finish' });
+      return spacePage(intent);
+    }
+    const service = await club.suggestions(saved.actor, intent.action);
+    if (intent.action === 'withdraw') await service.withdraw(intent.group, intent.fields.ref);
+    else await service.suggest(intent.group, intent.fields);
+    return spacePage(intent) + '?suggestion=' + (intent.action === 'withdraw' ? 'withdrawn' : 'saved');
+  }
+  // Returns a redirect when the write has to wait for approval, or undefined to write now.
+  async function gateSpaceWrite(saved, intent) {
+    if (!spaceWrite) return;
+    const need = spaceNeed(intent);
+    if (!await spaceWrite.canAsk(saved.actor, intent.group, need)) return new Response(null, { status: 403, headers: defaults });
+    if (await spaceWrite.has(saved.actor, intent.group, need)) return;
+    const id = newId();
+    await attempts.set(hash('space-consent:' + id), { actor: saved.actor, ...intent });
+    return redirect('/club-writes/approve', setCookie(spaceConsentName, id, 600));
+  }
+
+  // canAskSpaceWrite: a current member the Space policy lets write, so the controls show.
+  // hasSpaceWrite: a granted write session (per-group or older static scope), so writes go straight through.
+  // Derived per control: each write needs its own scope, so a session holding only
+  // some of the older static scopes asks only for what's missing.
+  async function spaceWriteFlags(actor, group, needs) {
+    const entries = await Promise.all(needs.map(async need => {
+      if (!spaceWrite) return [need, { canAsk: false, has: false }];
+      const [canAsk, has] = await Promise.all([spaceWrite.canAsk(actor, group, need).catch(() => false),
+        spaceWrite.has(actor, group, need).catch(() => false)]);
+      return [need, { canAsk, has: canAsk && has }];
+    }));
+    const spaceWrites = Object.fromEntries(entries);
+    return { spaceWrites, canAskSpaceWrite: entries.some(([, flag]) => flag.canAsk),
+      hasSpaceWrite: entries.length > 0 && entries.every(([, flag]) => flag.has) };
+  }
 
   async function current(request) {
     const id = cookie(request, sessionName);
@@ -152,6 +204,73 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return redirect(authorization.href, clear, setCookie(attemptName, attempt, 600));
       } catch {
         return redirect('/shelves?book=failed', clear);
+      }
+    }
+    if (spaceWrite && url.pathname === '/browser/space-consent' && ['GET', 'POST'].includes(request.method)) {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const consent = cookie(request, spaceConsentName);
+      const key = consent && hash('space-consent:' + consent);
+      const pending = key && await (request.method === 'POST' ? attempts.take(key) : attempts.get(key));
+      const clear = setCookie(spaceConsentName, '', 0);
+      if (!pending || pending.actor !== saved.actor) {
+        return request.method === 'GET' ? new Response(null, { status: 404, headers: defaults }) : redirect('/', clear);
+      }
+      if (request.method === 'GET') {
+        const result = await read(saved, 'group', pending.group).catch(() => undefined);
+        return Response.json({ viewer: result?.viewer ?? { id: saved.actor, name: saved.name ?? saved.actor },
+          group: { id: pending.group, name: result?.group?.name }, kind: pending.kind, action: pending.action }, { headers: defaults });
+      }
+      if (url.searchParams.get('action') !== 'continue') return redirect(spacePage(pending) + '?space=cancelled', clear);
+      const need = spaceNeed(pending);
+      if (!await spaceWrite.canAsk(saved.actor, pending.group, need)) return redirect(spacePage(pending) + '?space=unavailable', clear);
+      try {
+        if (await spaceWrite.has(saved.actor, pending.group, need)) return redirect(await runSpaceWrite(saved, pending), clear);
+        const attempt = newId();
+        const authorization = await spaceWrite.clientFor({ actor: saved.actor, attempt }).authorize(saved.actor, {
+          scope: spaceWrite.scope, state: attempt, redirect_uri: spaceWrite.redirectUri,
+        });
+        await attempts.set(hash('space-attempt:' + attempt), pending);
+        return redirect(authorization.href, clear, setCookie(spaceAttemptName, attempt, 600));
+      } catch (error) {
+        return spaceDeclined(pending, 'failed', error, clear);
+      }
+    }
+    if (spaceWrite && request.method === 'GET' && url.pathname === '/browser/space-consent/callback') {
+      const attempt = cookie(request, spaceAttemptName);
+      const intent = attempt && url.searchParams.has('state') ? await attempts.take(hash('space-attempt:' + attempt)) : undefined;
+      if (!intent) return redirect('/?space=expired', setCookie(spaceAttemptName, '', 0));
+      let session;
+      try {
+        ({ session } = await (async () => {
+          const result = await spaceWrite.clientFor({ actor: intent.actor, attempt })
+            .callback(url.searchParams, { redirect_uri: spaceWrite.redirectUri });
+          if (result.state !== attempt) throw Object.assign(new Error('state'), { reason: 'failed', session: result.session });
+          return result;
+        })());
+      } catch (error) {
+        await error?.session?.signOut().catch(() => {});
+        const reason = error?.reason ?? (url.searchParams.has('error') ? 'declined'
+          : error?.message === 'Unexpected OAuth account' ? 'other-account' : 'failed');
+        return spaceDeclined(intent, reason, error);
+      }
+      const drop = async reason => {
+        await session.signOut().catch(() => {});
+        return spaceDeclined(intent, reason);
+      };
+      const token = await session.getTokenInfo().catch(() => undefined);
+      if (!token || session.did !== intent.actor || token.sub !== intent.actor) return drop('other-account');
+      const granted = scopeList(token.scope);
+      if (spaceWrite.scope.split(' ').some(value => !granted.includes(value))) return drop('declined');
+      const saved = await current(request);
+      if (saved?.actor !== intent.actor) return drop('other-account');
+      if (!await spaceWrite.canAsk(saved.actor, intent.group, spaceNeed(intent))) return spaceDeclined(intent, 'unavailable');
+      try {
+        const next = await runSpaceWrite(saved, intent);
+        read?.forget?.();
+        return redirect(next, setCookie(spaceAttemptName, '', 0));
+      } catch (error) {
+        return spaceDeclined(intent, 'failed', error);
       }
     }
     if (request.method === 'GET' && url.pathname === callback.pathname) {
@@ -251,9 +370,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const fields = new URLSearchParams(value);
         const input = { requestId: fields.get('requestId'), text: fields.get('text'),
           parent: fields.get('parent') || undefined, spoiler: fields.get('spoiler') === 'on' };
-        const result = await read(saved, 'group', group);
-        await club.writeThread({ actor: saved.actor, group, section, agenda: result.group, input, finish: action === 'finish' });
-        return redirect('/groups/' + encodeURIComponent(group) + '/sections/' + encodeURIComponent(section));
+        const intent = { kind: 'discussion', group, section, action, input };
+        const gated = await gateSpaceWrite(saved, intent);
+        if (gated) return gated;
+        return redirect(await runSpaceWrite(saved, intent));
       } catch (error) {
         const status = [400, 403, 404, 409].includes(error.status) ? error.status : error.name === 'ZodError' ? 400 : 502;
         return new Response(null, { status, headers: defaults });
@@ -269,16 +389,19 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const value = await request.text();
         if (value.length > 8000) return new Response(null, { status: 400, headers: defaults });
         const fields = new URLSearchParams(value);
-        const service = await club.suggestions(saved.actor);
-        if (action === 'withdraw') await service.withdraw(group, fields.get('ref'));
+        let input;
+        if (action === 'withdraw') input = { ref: fields.get('ref') };
         else {
           const kind = fields.get('kind');
           const hiveId = fields.get('hiveId');
           const source = kind === 'link' ? { kind, url: fields.get('url'), title: fields.get('title') }
             : { kind, uri: hiveId ? catalogBookUri(hiveId) : fields.get('uri') };
-          await service.suggest(group, { source, note: fields.get('note') || undefined, requestId: fields.get('requestId') });
+          input = { source, note: fields.get('note') || undefined, requestId: fields.get('requestId') };
         }
-        return redirect('/groups/' + encodeURIComponent(group) + '/suggestions?suggestion=' + (action === 'withdraw' ? 'withdrawn' : 'saved'));
+        const intent = { kind: 'suggestion', group, action, fields: input };
+        const gated = await gateSpaceWrite(saved, intent);
+        if (gated) return gated;
+        return redirect(await runSpaceWrite(saved, intent));
       } catch (error) {
         const status = [400, 403, 404, 409].includes(error.status) ? error.status : error.name === 'ZodError' ? 400 : 502;
         return new Response(null, { status, headers: defaults });
@@ -328,7 +451,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const suggestions = await (await club.suggestions(saved.actor)).list(group);
           // Stewards promote book picks into the group-owned list with the existing list-edit approval.
           const canPromote = !!club.edit && await isSteward();
-          return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote }, { headers: defaults });
+          return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote,
+            ...await spaceWriteFlags(saved.actor, group, ['suggest', 'withdraw']) }, { headers: defaults });
         }
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
@@ -336,12 +460,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const result = await read(saved, ['club-lists', 'club-thread', 'group-hub'].includes(view) ? 'group' : view, group);
         if (view === 'club-thread') {
           const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
-          const canWrite = club.canWriteThread ? await club.canWriteThread(saved.actor, group).catch(() => false) : false;
-          return Response.json({ viewer: result.viewer, group: result.group, thread, canWrite }, { headers: defaults });
+          return Response.json({ viewer: result.viewer, group: result.group, thread,
+            ...await spaceWriteFlags(saved.actor, group, ['response', 'progress']) }, { headers: defaults });
         }
         // Home offers mark-read on the same condition as the club thread page.
-        if (view === 'home' && club?.canWriteThread && result.group?.id === club.group && result.group.club) {
-          result.canWrite = await club.canWriteThread(saved.actor, club.group).catch(() => false);
+        if (view === 'home' && club?.spaceWrite && result.group?.club && result.group.id === club.group) {
+          Object.assign(result, await spaceWriteFlags(saved.actor, club.group, ['progress']));
         }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
@@ -422,6 +546,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const saved = await sessions.take(hash(id));
         if (saved) {
           try { await client.revoke(saved.actor); } catch {}
+          try { await spaceWrite?.clientFor({ actor: saved.actor, attempt: 'service' }).revoke(saved.actor); } catch {}
         }
       }
       return redirect('/', setCookie(sessionName, '', 0), setCookie(attemptName, '', 0));

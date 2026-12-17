@@ -225,9 +225,9 @@ test('route: no invented meetup, section, due date or cadence; mark-read needs b
     meetings: [{ eventKey: 'k1', section: { id: 's0' }, meeting: { startsAt: soon } }, { eventKey: 'k2', section: { id: 's1' }, meeting: { startsAt: later } }] } };
   assert.equal(sectionDue(planned.club), later);
   assert.equal(sectionDue({ ...planned.club, meetings: planned.club.meetings.slice(0, 1) }), undefined);
-  const writable = await homeRoute(t, { data: { groups: [planned], group: planned, canWrite: true } });
+  const writable = await homeRoute(t, { data: { groups: [planned], group: planned, spaceWrites: { progress: { canAsk: true, has: false } } } });
   assert.match(writable.body, /Mark section read/);
-  const readOnly = await homeRoute(t, { data: { groups: [planned], group: planned, canWrite: false } });
+  const readOnly = await homeRoute(t, { data: { groups: [planned], group: planned, spaceWrites: { progress: { canAsk: false, has: false } } } });
   assert.doesNotMatch(readOnly.body, /Mark section read/);
 });
 
