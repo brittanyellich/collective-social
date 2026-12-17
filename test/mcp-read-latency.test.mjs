@@ -305,3 +305,64 @@ test('concurrent viewer calls keep the continuation map under its cap', async ()
   await call('groups', ids.at(-1));
   assert.equal(seen.introspections, 5101);
 });
+
+test('a tool call by group handle: resolveGroup introspects, only the tool call consumes the continuation', async () => {
+  const { liveService } = await import('../src/service.mjs');
+  const { mcp } = await import('../src/mcp.mjs');
+  const { clubAgendaScope } = await import('../src/mcp-directory-binding.mjs');
+  const groupDidValue = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
+  const seen = { introspections: 0, operations: [] };
+  const binding = mcpDirectoryBinding({
+    directory: { verifiedGroup: async did => ({ id: did, handle: 'club.example.test' }) },
+    resolveGroupHandle: async () => groupDidValue,
+    clubAgenda: async ({ group: target }) => ({ list: [], club: { id: target } }),
+    authenticate: async () => { seen.introspections += 1;
+      return { subjectType: 'person', actor, scopes: ['collective:mcp', clubAgendaScope], expiresAt: Math.floor(Date.now() / 1000) + 3600 }; } });
+  const env = { GROUPS: { async fetch(url, init) {
+    const request = new Request(url, init);
+    const { operation } = await request.clone().json();
+    seen.operations.push([operation, request.headers.has(continuationHeader)]);
+    return binding.fetch(request);
+  } } };
+  const resource = { metadata: { resource: 'https://app.test/mcp', authorization_servers: ['https://issuer.test/'], scopes_supported: ['collective:mcp'] } };
+  const toolCall = group => new Request('https://app.test/mcp', { method: 'POST',
+    headers: { authorization: 'Bearer one', 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'collective_group', arguments: { group } } }) });
+  async function run(group) {
+    const request = toolCall(group);
+    const response = await mcp(request, await liveService(env, request, 'mcp', resource));
+    return (await response.json()).result;
+  }
+
+  const byHandle = await run('club.example.test');
+  assert.equal(byHandle.structuredContent.club.id, groupDidValue);
+  // viewer (introspects) → resolveGroup (introspects, continuation untouched) → group (consumes it).
+  assert.deepEqual(seen.operations, [['viewer', false], ['resolveGroup', true], ['group', true]]);
+  assert.equal(seen.introspections, 2);
+
+  seen.introspections = 0;
+  seen.operations.length = 0;
+  const byDid = await run(groupDidValue);
+  assert.equal(byDid.structuredContent.club.id, groupDidValue);
+  assert.deepEqual(seen.operations, [['viewer', false], ['group', true]]);
+  assert.equal(seen.introspections, 1);
+});
+
+test('after the tool call consumes a continuation, any further operation re-introspects', async () => {
+  const seen = { introspections: 0 };
+  const binding = mcpDirectoryBinding({ directory: { memberships: async () => ({ groups: [] }), verifiedGroup: async did => ({ id: did, handle: 'club.example.test' }) },
+    resolveGroupHandle: async () => 'did:plc:club',
+    authenticate: async () => { seen.introspections += 1;
+      return { subjectType: 'person', actor, scopes: ['collective:mcp', 'collective:groups:read'], expiresAt: Math.floor(Date.now() / 1000) + 3600 }; } });
+  const call = (operation, id, args = []) => binding.fetch(new Request('https://issuer.test/collective', {
+    method: 'POST', headers: { 'x-collective-channel': 'mcp', authorization: 'Bearer one', ...(id && { [continuationHeader]: id }) },
+    body: JSON.stringify({ operation, args }) }));
+  const id = (await call('viewer')).headers.get(continuationHeader);
+  assert.equal((await call('resolveGroup', id, ['club.example.test'])).status, 200);
+  assert.equal(seen.introspections, 2);
+  assert.equal((await call('groups', id)).status, 200);
+  assert.equal(seen.introspections, 2);
+  assert.equal((await call('groups', id)).status, 200);
+  assert.equal((await call('resolveGroup', id, ['club.example.test'])).status, 200);
+  assert.equal(seen.introspections, 4);
+});
