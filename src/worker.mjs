@@ -124,7 +124,7 @@ async function handler(request, env) {
     return redirect('/', cookie(reader, 86_400));
   }
   if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
-  if (request.method === 'GET' && ['/style.css', '/club-setup.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
+  if (request.method === 'GET' && ['/style.css', '/club-setup.js', '/group-search.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
 
   const browser = !demo && !isMcp && browserGateway(env, url);
   if (browser && request.method === 'POST' && url.pathname === '/browser/login') {
@@ -134,6 +134,16 @@ async function handler(request, env) {
   if (browser && request.method === 'POST' && url.pathname === '/browser/group-join') {
     const input = await form(request, z.object({ group: z.string().max(512).regex(groupDid), policy: z.enum(['open', 'approval']) }));
     return browser(request, url.pathname, new URLSearchParams(input).toString());
+  }
+  if (browser && request.method === 'GET' && url.pathname === '/groups/suggest') {
+    const query = (url.searchParams.get('q') ?? '').trim();
+    if (query.length < 2 || query.length > 100) return Response.json({ groups: [] }, { headers: { ...headers, 'cache-control': 'no-store' } });
+    const response = await browser(request, '/browser/group-suggest?' + new URLSearchParams({ q: query }));
+    if (!response.ok) return Response.json({ groups: [] }, { status: response.status === 401 ? 401 : 503, headers: { ...headers, 'cache-control': 'no-store' } });
+    const { groups } = await response.json();
+    return Response.json({ groups: (Array.isArray(groups) ? groups : []).slice(0, 6).map(({ id, name, handle, avatar }) =>
+      ({ id, name, handle, ...(typeof avatar === 'string' && avatar.startsWith('/avatars/') && { avatar }) })) },
+    { headers: { ...headers, 'cache-control': 'no-store' } });
   }
   if (browser && request.method === 'POST' && url.pathname === '/browser/logout') {
     return browser(request, url.pathname);
@@ -235,7 +245,9 @@ async function handler(request, env) {
     const view = group && groupDid.test(group) ? (groupPath[2] ? 'club-lists' : groupPath[5] ? 'club-suggestions' : section ? 'club-thread' : groupPath[4] ? 'group' : 'group-hub') :
       (Object.hasOwn(views, url.pathname) ? views[url.pathname] : undefined);
     if (!view) return text('Not found', 404);
-    const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100) }), ...(group && { group }), ...(section && { section }) });
+    const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100),
+      ...(url.searchParams.get('cursor') && { cursor: url.searchParams.get('cursor').slice(0, 1000) }),
+      ...(url.searchParams.get('clubs') === '1' && { clubs: '1' }) }), ...(group && { group }), ...(section && { section }) });
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
@@ -251,7 +263,12 @@ async function handler(request, env) {
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
     const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
     if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
-    if (view === 'groups') return html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') }) + signOut, data.viewer, '/groups');
+    if (view === 'groups') {
+      const page = html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') })
+        + (data.directory ? '<script src="/group-search.js" defer></script>' : '') + signOut, data.viewer, '/groups');
+      if (data.directory) page.headers.set('content-security-policy', page.headers.get('content-security-policy') + "; script-src 'self'; connect-src 'self'");
+      return page;
+    }
     if (view === 'profile') {
       const page = html('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
         incomplete: data.incomplete, shelf: url.searchParams.get('shelf'), mcpUrl: url.origin + '/mcp' }) + signOut, data.viewer, '/profile');

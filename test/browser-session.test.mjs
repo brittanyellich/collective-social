@@ -89,6 +89,7 @@ test('browser session survives restart, checks upstream access, and clears at lo
         { id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }] };
     },
     canJoin: async did => did === actor && joiningAllowed,
+    suggest: async query => ({ groups: Array.from({ length: 8 }, (_, i) => ({ id: 'did:plc:s' + i, name: query + i })) }),
     join: async (did, target, policy) => {
       assert.equal(did, actor);
       assert.equal(target, 'did:plc:public');
@@ -133,6 +134,10 @@ test('browser session survives restart, checks upstream access, and clears at lo
     assert.deepEqual(groupsData.directory.groups, [{ id: group, name: 'My group', joinPolicy: 'open', joined: true },
       { id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }]);
     assert.equal(groupsData.directory.joinNeedsConsent, true);
+    const suggestRead = q => second.handle(new Request(origin + '/browser/group-suggest?q=' + q, { headers: { cookie: browserCookie } }));
+    assert.equal((await (await suggestRead('sci')).json()).groups.length, 6);
+    assert.deepEqual(await (await suggestRead('s')).json(), { groups: [] });
+    assert.equal((await second.handle(new Request(origin + '/browser/group-suggest?q=sci'))).status, 401);
     const join = (headers) => second.handle(new Request(origin + '/browser/group-join', {
       method: 'POST', headers, body: new URLSearchParams({ group: 'did:plc:public', policy: 'approval' }),
     }));

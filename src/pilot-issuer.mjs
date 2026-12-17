@@ -263,6 +263,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
       const joinPermissions = groupPdsScopes(config.audiences).split(' ');
       const directory = {
         discover: ({ query, cursor, clubs }) => browserDirectory.discoverGroups({ query, cursor, clubs }),
+        suggest: async query => browserDirectory.suggestGroups(query),
         ...(browserJoin && {
           async canJoin(actor) {
             try {

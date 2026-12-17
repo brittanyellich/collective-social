@@ -208,6 +208,13 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return redirect('/groups?join=failed');
       }
     }
+    if (directory?.suggest && request.method === 'GET' && url.pathname === '/browser/group-suggest') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const query = (url.searchParams.get('q') ?? '').trim();
+      const groups = query.length >= 2 && query.length <= 100 ? (await directory.suggest(query)).groups.slice(0, 6) : [];
+      return Response.json({ groups }, { headers: { ...defaults, 'cache-control': 'no-store' } });
+    }
     if (read && request.method === 'GET' && url.pathname === '/browser/read') {
       const saved = await current(request);
       if (!saved) return denied();

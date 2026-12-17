@@ -1,3 +1,4 @@
+import { avatarUrl } from './avatar.mjs';
 import { RequestError } from './state.mjs';
 
 const declaration = 'org.atgrp.declaration';
@@ -195,6 +196,22 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
         }
       }
       return { groups, ...(Object.keys(next).length && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
+    },
+    // Typeahead reads only summaries Discover already verified and cached,
+    // so it never contacts a Group Host and never suggests people.
+    suggestGroups(query = '', limit = 6) {
+      const search = String(query).trim().toLowerCase();
+      if (search.length < 2 || search.length > 100) return { groups: [] };
+      const groups = [];
+      for (const { value, expires } of verified.values()) {
+        const group = value?.summary;
+        if (expires <= now() || !group || !['open', 'approval'].includes(group.joinPolicy)) continue;
+        if (![group.id, group.name, group.handle].some(item => item?.toLowerCase().includes(search))) continue;
+        const avatar = avatarUrl(group.id);
+        groups.push({ id: group.id, name: group.name, handle: group.handle, ...(avatar && { avatar }) });
+        if (groups.length >= limit) break;
+      }
+      return { groups };
     },
     async joinGroup(grant, did, confirmed, expectedPolicy) {
       if (confirmed !== true || grant.subjectType !== 'person' || !groupDid.test(grant.actor)

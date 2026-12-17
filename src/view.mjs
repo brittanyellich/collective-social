@@ -126,7 +126,9 @@ ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : 
     join === 'failed' ? '<p role="alert">The Group Host could not complete the join request.</p>' : '';
   const discover = directory ? `<section class="group-discovery">
 <div class="group-directory-heading"><h2>Discover clubs</h2><form action="/groups" method="get">
-<label for="group-search">Search groups</label><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}"><button>Search</button>
+<label for="group-search">Search groups</label><div class="group-search-input"><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}" aria-describedby="group-search-status">
+<ul id="group-search-suggestions" class="group-suggestions" role="listbox" aria-label="Group suggestions" hidden></ul></div><button>Search</button>
+<p id="group-search-status" class="visually-hidden" role="status" aria-live="polite"></p>
 <label class="group-club-filter"><input type="checkbox" name="clubs" value="1" aria-describedby="group-club-filter-note"${directory.clubs ? ' checked' : ''}> Has book clubs</label>
 <p id="group-club-filter-note">Book club counts and this filter cover clubs set up on Collective.</p></form></div>
 ${notice}
