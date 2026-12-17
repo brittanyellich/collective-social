@@ -46,11 +46,11 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false, resolveAcco
     resumeLogin: async uid => signedIn.delete(uid) ? 'did:plc:alice' : undefined,
     resume: async () => bridgeResume,
   };
-  let issuer, oidc, interaction;
+  let issuer, oidc, interaction, send;
   async function boot() {
     issuer = await createPilotIssuer(config, options);
     oidc = issuer.provider.callback();
-    ({ interaction } = issuerInteraction({ issuer: issuer.issuer, resource: issuer.resource, formActions: "'self'", provider: issuer.provider,
+    ({ interaction, send } = issuerInteraction({ issuer: issuer.issuer, resource: issuer.resource, formActions: "'self'", provider: issuer.provider,
       bridge, resolveAccountId, pdsOAuthClient: { hasPermissions: async () => true }, config,
       registration: issuer.registration }));
   }
@@ -60,7 +60,7 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false, resolveAcco
       const url = new URL(req.url, 'https://issuer.test');
       if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
       const asset = issuerAsset(url.pathname);
-      if (asset) return res.writeHead(200, { 'content-type': asset.type }).end(asset.body);
+      if (asset) return send(res, 200, asset.body, asset.type);
       if (req.url === '/reg' && req.method === 'POST') {
         const rejected = await screenRegistration(req, issuer.registration);
         if (rejected) return res.writeHead(rejected.status).end();
@@ -321,7 +321,7 @@ test('fresh consent through the production handler shows durable copy, adds offl
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.ok(result.body.refresh_token);
   assert.ok(result.body.id_token);
-  assert.equal(env.pages.filter(page => page.includes('stays connected until you disconnect')).length, 1);
+  assert.equal(env.pages.filter(page => page.includes('Expires after 30 days without renewal, or 90 days at most.')).length, 1);
   assert.equal(env.pages.length, 2);
 
   const grant = new env.issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: 'x' });
@@ -330,7 +330,7 @@ test('fresh consent through the production handler shows durable copy, adds offl
   const empty = new env.issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: 'x' });
   applyConsent(empty, { resource: 'https://mcp.test/mcp', scopes: [], requested: new Set(), client: { grantTypeAllowed: () => true } });
   assert.equal(empty.getOIDCScope(), '');
-  assert.doesNotMatch(consentPage({ client: { clientId }, redirectUri: claude, permissions: [] }), /stays connected/);
+  assert.doesNotMatch(consentPage({ client: { clientId }, redirectUri: claude, permissions: [] }), /Expires after/);
 });
 
 test('consent resumed after the PDS bridge issues a durable connection without a second page', async t => {
@@ -412,10 +412,11 @@ function rows(env) {
     return db.prepare("SELECT count(*) AS n FROM issuer_grants WHERE model IN ('Grant', 'AuthorizationCode', 'AccessToken', 'RefreshToken')").get().n;
   } finally { db.close(); }
 }
+const plainCsp = "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const noInline = (page, response) => {
   assert.doesNotMatch(page, /<script|<style|<[^>]*\s(?:style|on[a-z]+)=/i);
   const csp = response.headers.get('content-security-policy');
-  assert.match(csp, /default-src 'none'; style-src 'self'; img-src 'self';/);
+  assert.equal(csp, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
   assert.doesNotMatch(csp, /unsafe-inline|https?:\/\/(?!127)/);
 };
 
@@ -430,7 +431,8 @@ test('the consent page names an unverified DCR client, escapes it, and lists exa
   assert.match(page, /<p class="issuer-host">claude\.ai<\/p>/);
   assert.deepEqual([...page.matchAll(/<li(?: [^>]*)?>(.*?)<\/li>/g)].map(match => match[1]),
     ['See the list of public groups', 'Join open groups or ask to be admitted, as you']);
-  assert.match(page, /unused for 30 days, and for 90 days at most/);
+  assert.match(page, /Expires after 30 days without renewal, or 90 days at most\. It gets no more access than listed here\. The app can end this connection at any time if it supports revoking access\./);
+  assert.doesNotMatch(page, /stays connected|disconnect|unused/);
   assert.match(page, /<button class="issuer-primary" name="decision" value="allow">Allow<\/button><button class="issuer-secondary" name="decision" value="deny">Cancel<\/button>/);
 
   const only = await consentFor(env, { client_id: clientId, redirect_uri: claude, scope: mcpScope });
@@ -492,6 +494,8 @@ test('Cancel is rejected without the issuer Origin, the form content type, or th
   ]) {
     assert.ok(response.status >= 400, String(response.status));
     assert.equal(response.headers.get('location'), null);
+    const csp = response.headers.get('content-security-policy');
+    if (csp) assert.equal(csp, plainCsp);
   }
   assert.equal(rows(env), 0);
   // The genuine interaction still completes afterwards.
@@ -535,6 +539,18 @@ test('the issuer serves its own stylesheet and logo', async t => {
   assert.doesNotMatch(await css.text(), /@import|url\(/);
   const logo = await fetch(env.base + '/issuer-assets/logo.png');
   assert.equal(logo.headers.get('content-type'), 'image/png');
+  for (const response of [css, logo]) assert.equal(response.headers.get('content-security-policy'), plainCsp);
   assert.equal(issuerAsset('/issuer-assets/other.css'), undefined);
   assert.equal(issuerAsset('/issuer-assets/issuer.css/x'), undefined);
+});
+
+test('only the styled sign-in and consent pages get the style and image CSP; plain issuer errors keep the prior policy', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const consent = await consentFor(env, { client_id: clientId, redirect_uri: claude });
+  noInline(consent.page, consent.response);
+  const unknown = await fetch(env.base + '/interaction/nope' + consent.url.pathname.slice('/interaction/'.length), {
+    headers: { ...env.headers, cookie: [...consent.cookies].map(([k, v]) => k + '=' + v).join('; ') } });
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.headers.get('content-security-policy'), plainCsp);
 });

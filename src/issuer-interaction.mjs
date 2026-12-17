@@ -9,13 +9,16 @@ import { loginPage } from './issuer-pages.mjs';
 // The issuer's HTTP helpers and its MCP sign-in and consent interaction.
 export function issuerInteraction({ issuer, resource, formActions, provider, bridge, resolveAccountId, pdsOAuthClient, config,
   registration, rehearsalLists, clubDiscussion, clubSuggestions, club }) {
-  function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
+  function send(res, status, body, contentType = 'text/plain; charset=utf-8', styled = false) {
     res.writeHead(status, { 'content-type': contentType, 'cache-control': 'no-store',
-      'content-security-policy': `default-src 'none'; style-src 'self'; img-src 'self'; form-action ${formActions}; frame-ancestors 'none'; base-uri 'none'`,
+      // Only the styled sign-in and consent pages may load the issuer's own stylesheet and logo.
+      'content-security-policy': `default-src 'none';${styled ? " style-src 'self'; img-src 'self';" : ''} form-action ${formActions}; frame-ancestors 'none'; base-uri 'none'`,
       // Keep the Origin on issuer form posts without sending a referrer to the PDS.
       'referrer-policy': contentType.startsWith('text/html') ? 'same-origin' : 'no-referrer' });
     res.end(body);
   }
+
+  const page = (res, status, html) => send(res, status, html, 'text/html; charset=utf-8', true);
 
   async function forward(res, response) {
     const responseHeaders = Object.fromEntries(response.headers);
@@ -54,18 +57,17 @@ export function issuerInteraction({ issuer, resource, formActions, provider, bri
       if (req.method === 'GET') {
         const actor = await bridge.resumeLogin(details.uid);
         if (actor) return provider.interactionFinished(req, res, { login: { accountId: actor } }, { mergeWithLastSubmission: false });
-        return send(res, 200, loginPage(), 'text/html; charset=utf-8');
+        return page(res, 200, loginPage());
       }
       if (req.method === 'POST') {
         const fields = await form(req);
         const account = String(fields.get('account') ?? fields.get('did') ?? '').trim().slice(0, 256);
-        if (!account) return send(res, 400, loginPage({ error: 'Enter your handle or DID to continue.' }), 'text/html; charset=utf-8');
+        if (!account) return page(res, 400, loginPage({ error: 'Enter your handle or DID to continue.' }));
         let accountId;
         try {
           accountId = await resolveAccountId(account);
         } catch {}
-        if (!accountId) return send(res, 400, loginPage({ account, error: 'We couldn’t find that account. Check the spelling of your handle or DID and try again.' }),
-          'text/html; charset=utf-8');
+        if (!accountId) return page(res, 400, loginPage({ account, error: 'We couldn’t find that account. Check the spelling of your handle or DID and try again.' }));
         return forward(res, await bridge.begin({ uid: details.uid, accountId, join: wantsJoin,
           memberships: wantsMemberships, club: clubAudiences, spaceWrites, directory: accountId === config.groups.directoryActor }));
       }
@@ -96,8 +98,8 @@ export function issuerInteraction({ issuer, resource, formActions, provider, bri
         const pending = new Set([...pendingScopes, ...(details.prompt.details.missingOIDCScope ?? [])]);
         const permissions = [...consentLines, ['openid', true, 'See which AT Protocol account you are (your DID)']]
           .filter(([scope, wanted]) => wanted && scopes.has(scope)).map(([scope, , text]) => ({ text, granted: !pending.has(scope) }));
-        return send(res, 200, consentPage({ client, redirectUri: details.params.redirect_uri, staticClients: registration?.staticClients,
-          permissions, durable: refreshCapable(client) }), 'text/html; charset=utf-8');
+        return page(res, 200, consentPage({ client, redirectUri: details.params.redirect_uri, staticClients: registration?.staticClients,
+          permissions, durable: refreshCapable(client) }));
       }
       if (!resumed && (await form(req)).get('decision') !== 'allow') {
         // Cancel ends only this interaction: the client gets access_denied and no grant is saved.

@@ -54,7 +54,7 @@ export function consentPage({ host, local = false, verified, name, permissions, 
     + (local ? '<p class="issuer-note">An app on this device.</p>' : '')
     + '<p class="issuer-note">Only continue if you started this connection.</p></div>'
     + '<h2>It will be able to</h2><ul class="issuer-permissions">' + lines + '</ul>'
-    + (durable ? '<p class="issuer-note">It stays connected until you disconnect it, or until it goes unused for 30 days, and for 90 days at most. It gets no more access than listed here. To disconnect sooner, remove the Collective connection in that app.</p>' : '')
+    + (durable ? '<p class="issuer-note">Expires after 30 days without renewal, or 90 days at most. It gets no more access than listed here. The app can end this connection at any time if it supports revoking access.</p>' : '')
     + '<form method="post" class="issuer-actions">'
     + '<button class="issuer-primary" name="decision" value="allow">Allow</button>'
     + '<button class="issuer-secondary" name="decision" value="deny">Cancel</button>'

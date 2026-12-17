@@ -166,7 +166,8 @@ others, the issuer won't start with a static client lacking it, and
 authorization and code exchange return `unauthorized_client`. The consent step
 (`src/issuer-interaction.mjs`) adds `offline_access` to the grant next to the
 approved scopes, so clients don't have to request it or send
-`prompt=consent`; the consent page says the app stays connected. A grant from
+`prompt=consent`; the consent page says the connection expires after 30 days without renewal, or
+90 days at most. A grant from
 before this change, without `offline_access`, gets a fresh consent page rather
 than a silent code, and a code exchange without it returns `invalid_grant`.
 Access tokens last at most an hour and never past the family's deadline.
