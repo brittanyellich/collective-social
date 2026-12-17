@@ -96,13 +96,15 @@ ${wordmark()}
 ${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed. ' + (Object.hasOwn(signInErrors, reason) ? signInErrors[reason] : 'Please try again.') + '</p>' : ''}
 <form method="post" action="/browser/login">
 <label for="account">Atmosphere handle</label>
-<div class="sign-in-input"><span aria-hidden="true">@</span><input id="account" name="account" required autocapitalize="none" spellcheck="false" aria-describedby="account-hint"></div>
+<div class="sign-in-input"><span aria-hidden="true">@</span><input id="account" name="account" required autocapitalize="none" spellcheck="false" aria-describedby="account-hint">
+<ul id="account-suggestions" class="sign-in-suggestions" role="listbox" aria-label="Matching accounts" hidden></ul></div>
+<p id="account-status" class="visually-hidden" role="status" aria-live="polite"></p>
 <p class="sign-in-hint" id="account-hint">Like alice.bsky.social or your own domain</p>
 <button>Continue <span aria-hidden="true">→</span></button></form>
 <div class="sign-in-privacy"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
 <p>You’ll approve access on your account’s own sign-in page. Collective never sees your password.</p></div>
 <p class="sign-in-signup">New to the Atmosphere? <a href="https://bsky.app">Create a Bluesky account</a></p>
-</div></section>`;
+</div></section><script src="/sign-in.js" defer></script>`;
 }
 
 export function home(viewer, groups, first) {

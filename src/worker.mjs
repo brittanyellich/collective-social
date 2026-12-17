@@ -1,6 +1,7 @@
 import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
 import { avatar } from './avatar.mjs';
+import { handleTypeahead } from './handle-typeahead.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -109,6 +110,7 @@ async function handler(request, env) {
     if (!canonicalResource) return text('Not found', 404);
     return Response.json(resource.metadata, { headers });
   }
+  if (url.pathname === '/typeahead') return await handleTypeahead(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname.startsWith('/covers/')) return await bookCover(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname.startsWith('/avatars/')) return await avatar(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname === '/mcp/v1' && !demo) return text('Not found', 404);
@@ -241,7 +243,8 @@ async function handler(request, env) {
       if (view !== 'home') return redirect('/');
       const page = html('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason') }),
         undefined, undefined, 200, { standalone: true });
-      page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
+      page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:")
+        + "; script-src 'self'; connect-src 'self'");
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
