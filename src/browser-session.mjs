@@ -1,5 +1,7 @@
 import { rehearsalListEdit } from './rehearsal-list-editor.mjs';
 import { scopeList } from './scope-list.mjs';
+import { diagnosticHeader } from './discussion-diagnostic.mjs';
+import { discussionDiagnostic } from './space-club-discussion.mjs';
 import { rehearsalList } from './club-space-rehearsal.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { catalogBookUri } from './book-cover.mjs';
@@ -462,8 +464,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-thread') {
           const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group,
             { reveal: url.searchParams.get('spoilers') === 'show' });
-          return Response.json({ viewer: result.viewer, group: result.group, thread,
+          const response = Response.json({ viewer: result.viewer, group: result.group, thread,
             ...await spaceWriteFlags(saved.actor, group, ['response', 'progress']) }, { headers: defaults });
+          // Only the issuer ingress reads this header; it validates, logs and strips it.
+          if (thread[discussionDiagnostic]) response.headers.set(diagnosticHeader, JSON.stringify(thread[discussionDiagnostic]));
+          return response;
         }
         // Home offers mark-read on the same condition as the club thread page.
         if (view === 'home' && club?.spaceWrite && result.group?.club && result.group.id === club.group) {

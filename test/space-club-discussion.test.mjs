@@ -94,25 +94,59 @@ test('existing responses appear for their author and members without relying on 
   assert.ok(queries.every(query => query.space === space && !query.field));
 });
 
-test('read diagnostics count only the viewer own rows by rejection reason, without bodies or URIs', async () => {
+
+test('one validator reason drives both the response filter and the diagnostic counts; malformed rows are counted, not thrown', async () => {
+  const { discussionDiagnostic, responseRowReason } = await import('../src/space-club-discussion.mjs');
   const group = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
   const actor = 'did:plc:author';
   const { space } = clubSpaceTarget(group, { discussion: true });
   const value = { $type: clubResponseCollection, section: 'section-1', text: 'Private', createdAt: '2026-12-15T18:00:00.000Z' };
+  const at = (repo, key) => `${space}/${repo}/${clubResponseCollection}/${key}`;
   const rows = [
-    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/ok`, value },
+    { repo: actor, uri: at(actor, 'ok'), value },
+    { repo: 'did:plc:other', uri: at('did:plc:other', 'ok'), value },
     { repo: actor, uri: `ats://${group}/x/${actor}/${clubResponseCollection}/bad`, value },
-    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/sec`, value: { ...value, section: 'section-2' } },
-    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/schema`, value: { ...value, createdAt: 'nope' } },
-    { repo: 'did:plc:other', uri: `${space}/did:plc:other/${clubResponseCollection}/x`, value },
+    { repo: actor, uri: at(actor, 'sec'), value: { ...value, section: 'section-2' } },
+    { repo: actor, uri: at(actor, 'schema'), value: { ...value, createdAt: 'nope' } },
+    { repo: actor, uri: at(actor, 'bad key!'), value },
+    { repo: actor, uri: at(actor, 'a/b'), value },
+    { uri: at(actor, 'norepo'), value },
+    { repo: 'not-a-did', uri: 'x', value },
+    { repo: actor, uri: 42, value },
+    null, 'row',
   ];
-  const events = [];
-  const thread = spaceClubDiscussion({ actor, discussion: true, diagnose: event => events.push(event),
+  const make = (diagnose, list = rows) => spaceClubDiscussion({ actor, discussion: true,
     membership: async () => ({ did: actor }),
     readAgenda: async () => ({ club: { sections: [{ id: 'section-1', name: 'One' }] } }),
-    records: async ({ collection }) => collection === clubResponseCollection ? rows : [] });
-  await thread(group, 'section-1');
-  assert.deepEqual(events, [{ phase: 'discussion-read', rowsTotal: 5, ownRowsTotal: 4, ownAccepted: 1,
-    rejected: { uriPrefix: 1, rkey: 0, segments: 0, schema: 1, section: 1 } }]);
-  assert.doesNotMatch(JSON.stringify(events), /Private|did:plc|at:space/);
+    records: async ({ collection }) => collection === clubResponseCollection ? list : [] })(group, 'section-1', { diagnose });
+  const safe = rows;
+  const thread = await make(true, safe);
+  const expected = safe.filter(row => responseRowReason(row, space, 'section-1') === 'accepted');
+  assert.deepEqual(thread.posts.map(post => post.ref), expected.map(row => row.uri));
+  const diag = thread[discussionDiagnostic];
+  assert.equal(diag.all.accepted, thread.posts.length);
+  assert.deepEqual(diag.own, { accepted: 1, badRow: 0, missingRepo: 0, badRepo: 0, uriPrefix: 2, badRkey: 1, uriShape: 1,
+    schema: 1, sectionMismatch: 1, diagError: 0 });
+  assert.deepEqual([diag.all.missingRepo, diag.all.badRepo, diag.all.badRow, diag.rowsTotal, diag.ownVisible], [1, 1, 2, safe.length, 1]);
+  assert.equal(JSON.stringify(thread).includes('discussion-read'), false);
+  assert.doesNotMatch(JSON.stringify(diag), /Private|did:plc|at:space/);
+  // Off by default: no diagnostic work attached.
+  assert.equal((await make(false, safe))[discussionDiagnostic], undefined);
+});
+
+test('diagnostics are active only for the configured actor, group and section inside a 24 hour window', async () => {
+  const { discussionDiagnosticsActive } = await import('../src/space-club-discussion.mjs');
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const config = { actor: 'did:plc:author', group: 'did:plc:club', section: 'section-1', until: '2026-12-16T18:00:00Z' };
+  const viewer = { actor: 'did:plc:author', group: 'did:plc:club', section: 'section-1' };
+  assert.equal(discussionDiagnosticsActive(config, viewer, now), true);
+  for (const other of [{ actor: 'did:plc:member' }, { section: 'section-2' }, { group: 'did:plc:else' }]) {
+    assert.equal(discussionDiagnosticsActive(config, { ...viewer, ...other }, now), false);
+  }
+  for (const until of ['2026-12-16T11:59:59Z', '2026-12-17T12:00:01Z', 'soon', undefined]) {
+    assert.equal(discussionDiagnosticsActive({ ...config, until }, viewer, now), false, String(until));
+  }
+  for (const value of [undefined, true, null, { ...config, actor: undefined }]) {
+    assert.equal(discussionDiagnosticsActive(value, { ...viewer, actor: undefined }, now), false);
+  }
 });

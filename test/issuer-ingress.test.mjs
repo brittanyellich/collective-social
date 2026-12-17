@@ -84,3 +84,39 @@ test('issuer ingress sets the client address header only from CF-Connecting-IP',
   assert.equal(headers[1].get('x-collective-client-ip'), null);
   assert.equal(headers[0].get('content-type'), 'application/json');
 });
+
+test('the issuer ingress logs only a validated discussion diagnostic and never forwards the header', async t => {
+  const { CollectiveIssuer } = await import('../src/issuer-container-worker.mjs');
+  const { diagnosticHeader } = await import('../src/discussion-diagnostic.mjs');
+  const zero = () => Object.fromEntries(['accepted', 'badRow', 'missingRepo', 'badRepo', 'uriPrefix', 'badRkey', 'uriShape', 'schema',
+    'sectionMismatch', 'diagError'].map(reason => [reason, 0]));
+  const valid = { phase: 'discussion-read', rowsTotal: 2, all: { ...zero(), accepted: 1, uriPrefix: 1 }, own: { ...zero(), uriPrefix: 1 },
+    ownVisible: 0, finished: false };
+  let header;
+  const ctx = { blockConcurrencyWhile: fn => fn(), container: { running: true, setInactivityTimeout: async () => {},
+    getTcpPort: () => ({ fetch: async request => new URL(request.url ?? request).pathname === '/atproto/client.json' ? new Response('{}')
+      : new Response('{"thread":{}}', { headers: { 'content-type': 'application/json', 'set-cookie': 'a=1', ...(header !== undefined && { [diagnosticHeader]: header }) } }) }) } };
+  const issuer = new CollectiveIssuer(ctx, {});
+  const logs = t.mock.method(console, 'log', () => {});
+  const visit = () => issuer.fetch(new Request(origin + '/browser/read?view=club-thread'));
+
+  header = JSON.stringify(valid);
+  let response = await visit();
+  assert.equal(response.headers.get(diagnosticHeader), null);
+  assert.equal(response.headers.get('set-cookie'), 'a=1');
+  assert.equal(await response.text(), '{"thread":{}}');
+  assert.deepEqual(logs.mock.calls.at(-1).arguments, ['club discussion diagnostic', JSON.stringify(valid)]);
+
+  for (const bad of [JSON.stringify({ ...valid, uri: 'at:space/x' }), JSON.stringify({ ...valid, own: { ...zero(), did: 1 } }),
+    JSON.stringify({ ...valid, rowsTotal: 'did:plc:x' }), 'not json']) {
+    header = bad;
+    response = await visit();
+    assert.equal(response.headers.get(diagnosticHeader), null);
+    assert.deepEqual(logs.mock.calls.at(-1).arguments, ['club discussion diagnostic', 'rejected']);
+  }
+  const before = logs.mock.calls.length;
+  header = undefined;
+  response = await visit();
+  assert.equal(response.headers.get(diagnosticHeader), null);
+  assert.equal(logs.mock.calls.length, before);
+});
