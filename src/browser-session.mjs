@@ -496,6 +496,17 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           }
         }
         if (view === 'group-hub' && result.hasSuggestions) Object.assign(result, await spaceWriteFlags(saved.actor, group, ['suggest']));
+        if (view === 'group-hub' && result.hasSuggestions) {
+          // The suggestions page's own member read; any failure just omits the preview.
+          try {
+            const { suggestions } = await (await club.suggestions(saved.actor)).list(group);
+            result.suggestionPreview = suggestions.slice(0, 3).map(row => ({
+              title: row.book?.title ?? (row.item?.kind === 'link' ? row.item.title : 'BookHive book'),
+              ...(row.book?.hiveId && { hiveId: row.book.hiveId }) }));
+          } catch {
+            // The full suggestions page reports its own errors.
+          }
+        }
         if (view === 'groups' && directory) {
           const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
           try {

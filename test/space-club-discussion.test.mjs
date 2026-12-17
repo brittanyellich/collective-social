@@ -63,3 +63,33 @@ test('MCP discussion read and write scopes are separate', async () => {
   assert.deepEqual(await (await call('post', args)).json(), { actor });
   assert.equal(writes, 1);
 });
+
+test('existing responses appear for their author and members without relying on the host field filter', async () => {
+  const group = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
+  const author = 'did:plc:author';
+  const member = 'did:plc:member';
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  // A record in the shape the writer saves: sha-256 rkey, section id, no spoiler.
+  const rkey = 'a'.repeat(64);
+  const saved = { uri: `${space}/${author}/${clubResponseCollection}/${rkey}`, repo: author,
+    value: { $type: clubResponseCollection, section: 'section-1', text: 'x', createdAt: '2026-12-15T18:00:00.000Z' } };
+  const other = { uri: `${space}/${author}/${clubResponseCollection}/${'b'.repeat(64)}`, repo: author,
+    value: { ...saved.value, section: 'section-2' } };
+  const queries = [];
+  const reader = actor => spaceClubDiscussion({ actor, discussion: true,
+    membership: async () => ({ did: actor }),
+    readAgenda: async () => ({ club: { sections: [{ id: 'section-1', name: 'Chapter One' }, { id: 'section-2', name: 'Two' }] } }),
+    // A host whose field index misses member-written records.
+    records: async query => {
+      queries.push(query);
+      if (query.field) return [];
+      return query.collection === clubResponseCollection ? [saved, other] : [];
+    },
+  });
+  for (const actor of [author, member]) {
+    const thread = await reader(actor)(group, 'section-1');
+    assert.deepEqual(thread.posts.map(post => [post.ref, post.actor]), [[saved.uri, author]]);
+    assert.equal(thread.finished, false);
+  }
+  assert.ok(queries.every(query => query.space === space && !query.field));
+});

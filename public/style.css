@@ -1336,18 +1336,26 @@ main.sign-in {
   color: var(--muted);
 }
 
-.group-hub-meetups {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 .group-hub-meetup {
   margin-top: 10px;
 }
 
-.group-hub-meetup > a:first-child {
-  display: block;
+.group-hub-meetup .eyebrow {
+  margin: 0;
+}
+
+.group-hub-suggestions {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group-hub-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .group-hub-meetup time {

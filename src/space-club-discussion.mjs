@@ -19,12 +19,16 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records, di
     const section = club?.sections.find(item => item.id === sectionId);
     if (!section) throw new RequestError(404, 'Section unavailable');
     const { space } = clubSpaceTarget(group, { discussion });
-    const context = { actor, group, space, field: 'section', equals: section.id };
+    const context = { actor, group, space };
     function owns(row, collection) {
       return groupDid.test(row.repo ?? '') && row.uri?.startsWith(`${space}/${row.repo}/${collection}/`)
         && /^[A-Za-z0-9._~-]{1,128}$/.test(row.uri.split('/').at(-1))
         && row.uri.split('/').length === 7;
     }
+    // Responses are matched to the section here, not by the host's field filter:
+    // records the host's field index misses would otherwise never be listed. This
+    // reads every section's responses under the reader's 10 pages x 100 cap;
+    // past it the reader throws (502) and the page shows its error, never a partial list.
     const [rows, progressRows] = await Promise.all([
       records({ ...context, collection: clubResponseCollection }),
       records({ ...context, collection: clubProgressCollection,
