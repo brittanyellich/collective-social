@@ -18,8 +18,10 @@ test('club completion counts only current members with matching private records'
   let reads = 0;
   const adapter = { async records(args) {
     reads += 1;
-    assert.deepEqual(args, { actor, group, space, collection: clubProgressCollection, field: 'section', equals: section });
+    assert.deepEqual(args, { actor, group, space, collection: clubProgressCollection });
     return [
+      { repo: bob, uri: `${space}/${bob}/${clubProgressCollection}/later`, value: { $type: clubProgressCollection, section: 'later', finished: true, updatedAt: '2026-12-10T00:00:00Z' } },
+      { repo: bob, uri: `${space}/${bob}/${clubProgressCollection}/${section}`, value: { $type: clubProgressCollection, section: 'later', finished: true, updatedAt: '2026-12-10T00:00:00Z' } },
       row(actor, true, '2026-12-08T00:00:00Z'),
       row(bob, false, '2026-12-08T00:00:00Z'),
       row(bob, true, '2026-12-07T00:00:00Z'),
@@ -31,4 +33,21 @@ test('club completion counts only current members with matching private records'
   assert.equal(reads, 0);
   assert.deepEqual(await clubSectionProgress({ actor, group, section, roster: [actor, bob, bob] }, adapter),
     { total: 2, finished: [actor] });
+});
+
+test('progress is counted even when the host returns nothing for a field filter, and failures throw', async () => {
+  const group = 'did:plc:club';
+  const actor = 'did:plc:alice';
+  const bob = 'did:plc:bob';
+  const { space } = clubSpaceTarget(group);
+  const value = section => ({ $type: clubProgressCollection, section, finished: true, updatedAt: '2026-12-08T00:00:00Z' });
+  const grain = { async records({ field }) {
+    if (field) return [];
+    return [{ repo: bob, uri: `${space}/${bob}/${clubProgressCollection}/opening`, value: value('opening') },
+      { repo: actor, uri: `${space}/${actor}/${clubProgressCollection}/later`, value: value('later') }];
+  } };
+  assert.deepEqual(await clubSectionProgress({ actor, group, section: 'opening', roster: [actor, bob] }, grain),
+    { total: 2, finished: [bob] });
+  const capped = { async records() { throw new Error('Group Host returned too many pages'); } };
+  await assert.rejects(clubSectionProgress({ actor, group, section: 'opening', roster: [actor, bob] }, capped));
 });

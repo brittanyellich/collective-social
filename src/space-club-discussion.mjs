@@ -12,7 +12,7 @@ export const sectionProgressRecord = z.object({ $type: z.literal(clubProgressCol
   updatedAt: z.iso.datetime({ offset: true }) });
 
 export function spaceClubDiscussion({ actor, membership, readAgenda, records, discussion = false }) {
-  return async function thread(group, sectionId) {
+  return async function thread(group, sectionId, { reveal = false } = {}) {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
     const { club } = await readAgenda(group);
@@ -43,9 +43,11 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records, di
       const { text, createdAt, parent, spoiler } = parsed.data;
       return [{ ref: row.uri, actor: row.repo, name: row.repo, text, createdAt, parent, spoiler }];
     });
-    const visible = row => !row.spoiler || finished || row.actor === actor;
+    // reveal is an explicit member opt-in; membership and the section were both checked above.
+    const visible = row => !row.spoiler || finished || reveal || row.actor === actor;
     const roots = new Set(responses.filter(row => !row.parent && visible(row)).map(row => row.ref));
     const posts = responses.filter(row => visible(row) && (!row.parent || roots.has(row.parent)));
-    return { section, finished, hiddenSpoilers: posts.length < responses.length, posts };
+    return { section, finished, hiddenSpoilers: posts.length < responses.length, hiddenCount: responses.length - posts.length,
+      ...(reveal && { revealed: true }), posts };
   };
 }

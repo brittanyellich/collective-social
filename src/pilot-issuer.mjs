@@ -495,8 +495,8 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
             session: action ? await club.spaceWrite.session(actor, action) : undefined });
         }
         if (readClubDiscussion) {
-          club.readThread = (actor, group, section, agenda) =>
-            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section);
+          club.readThread = (actor, group, section, agenda, options) =>
+            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section, options);
           if (writeClubDiscussion) {
             club.writeThread = async ({ actor, group, section, agenda, input, finish }) => {
               const session = await club.spaceWrite.session(actor, finish ? 'progress' : 'response');

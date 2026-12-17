@@ -583,20 +583,97 @@ export function spaceNotice(reason) {
   return notice ? `<p role="${notice[0]}">${h(notice[1])}</p>` : '';
 }
 
-export function threadView(group, thread, { readOnly = false, spaceWrites = false, canFinish = spaceWrites, demo = false } = {}) {
+const relative = (value, now) => {
+  const seconds = Math.round((Date.parse(value) - now) / 1000);
+  const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+  const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) ?? ['second', 1];
+  return Math.abs(seconds) < 60 ? 'just now' : new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' }).format(Math.round(seconds / size), unit);
+};
+const plural = (count, word, many = word + 's') => `${count} ${count === 1 ? word : many}`;
+const initial = value => h(Array.from(String(value ?? '?'))[0]?.toUpperCase() ?? '?');
+
+export function threadView(group, thread, { readOnly = false, spaceWrites = false, canFinish = spaceWrites, demo = false,
+  viewer, now = Date.now() } = {}) {
   const action = threadLink(group.id, thread.section.id);
-  const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
-${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
-${(spaceWrites || demo) ? '<label><input type="checkbox" name="spoiler"> Contains spoilers for this section</label>' : ''}
-<button>${parent ? 'Post reply' : 'Post response'}</button></form>`;
-  const body = (post) => `<strong>${h(post.name)}</strong><p class="prose">${h(post.text)}</p>`;
-  return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
-<h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
-${thread.hiddenSpoilers ? '<p>Some posts are hidden until you finish this section.</p>' : ''}
-${canFinish && !thread.finished ? `<form method="post" action="${action}/finish"><button>Mark section as read</button></form>` : ''}
-${demo && !thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
-${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
-${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}
-${readOnly ? '' : `<details><summary>Reply</summary>${form(post.ref)}</details>`}</article>`).join('')}
-${readOnly ? '' : `<section class="panel compact">${form()}</section>`}`;
+  const section = thread.section;
+  const club = group.club;
+  const sections = club?.sections ?? [];
+  const index = sections.findIndex(item => item.id === section.id);
+  const book = group.list?.find(({ id }) => id === club?.book);
+  const meetup = club?.meetings?.find(entry => entry.section?.id === section.id)?.meeting;
+  const pages = section.startPage !== undefined && section.endPage !== undefined ? `${section.startPage}–${section.endPage}` : '';
+  const about = pages ? `pages ${pages}` : 'this section';
+  const prompts = (Array.isArray(thread.prompts) ? thread.prompts : []).filter(item => typeof item === 'string' && item.trim()).slice(0, 10);
+  const profiles = new Map((group.memberProfiles ?? []).map(item => [item.did, item]));
+  const person = did => profiles.get(did) ?? { did, name: did };
+  const roots = thread.posts.filter(post => !post.parent);
+  const replies = ref => thread.posts.filter(({ parent }) => parent === ref);
+  const hidden = thread.hiddenCount ?? (thread.hiddenSpoilers ? 1 : 0);
+  const total = thread.posts.length + hidden;
+  const empty = total === 0;
+  const viewerName = viewer?.name ?? viewer?.id;
+  let replyIndex = 0;
+  const composer = (parent = '') => { const id = parent ? `reply-${replyIndex += 1}` : 'thread-response'; return `<form class="${parent ? 'thread-reply-form' : 'thread-composer'}" method="post" action="${action}">${field('requestId', crypto.randomUUID())}
+${parent ? field('parent', parent) : ''}${parent ? '' : `<span class="avatar thread-avatar" aria-hidden="true">${initial(viewerName)}${viewer ? face(viewer.id) : ''}</span>`}
+<div class="thread-composer-body"><label for="${id}" class="visually-hidden">${parent ? 'Reply' : 'Your response'}</label>
+<textarea id="${id}" name="text" required maxlength="2000" rows="${parent ? 2 : 3}" placeholder="${parent ? 'Write a reply' : `Share a thought, a quote or a question about ${h(about)}`}"></textarea>
+<div class="thread-composer-actions">${(spaceWrites || demo) ? '<label class="thread-spoiler-toggle"><input type="checkbox" name="spoiler"> Hide as a spoiler</label>' : '<span></span>'}
+<button>${parent ? 'Post reply' : 'Post'}</button></div></div></form>`; };
+  const byline = post => {
+    const who = person(post.actor);
+    return `<span class="avatar thread-avatar" aria-hidden="true">${initial(who.name)}${face(post.actor)}</span>
+<div class="thread-post-body"><p class="thread-byline"><strong>${h(who.name)}</strong>${who.handle ? ` <span>@${h(who.handle)}</span>` : ''}${post.actor === viewer?.id ? ' <span>(you)</span>' : ''}${Number.isFinite(Date.parse(post.createdAt)) ? ` · <time datetime="${h(post.createdAt)}" title="${h(date(post.createdAt))}">${h(relative(post.createdAt, now))}</time>` : ''}${post.spoiler ? ' · <span class="thread-spoiler-tag">Spoiler</span>' : ''}</p>
+<p class="prose">${h(post.text)}</p>`;
+  };
+  // Replies are validated against the default (unrevealed) thread, so a spoiler root shown only
+  // through "Show anyway" can't take a reply until the viewer has finished the section.
+  const revealedOnly = post => post.spoiler && !thread.finished && post.actor !== viewer?.id;
+  const card = post => {
+    const children = replies(post.ref);
+    const count = children.length ? ` <span>· ${plural(children.length, 'reply', 'replies')}</span>` : '';
+    return `<article class="thread-post">${byline(post)}
+${children.length ? `<div class="thread-replies">${children.map(reply => `<div class="thread-reply">${byline(reply)}</div></div>`).join('')}</div>` : ''}
+${readOnly ? (children.length ? `<p class="thread-post-meta">${plural(children.length, 'reply', 'replies')}</p>` : '')
+    : revealedOnly(post) ? `<p class="thread-post-meta">Mark this section read to reply${children.length ? ` · ${plural(children.length, 'reply', 'replies')}` : ''}</p>`
+      : `<details class="thread-reply-toggle"><summary>Reply${count}</summary>${composer(post.ref)}</details>`}</div></article>`;
+  };
+  const roster = club?.sectionRoster?.section === section.id ? club.sectionRoster : undefined;
+  const finishedSet = new Set(roster?.finished ?? []);
+  const rosterList = roster ? [...roster.members].sort((a, b) => (a === viewer?.id) - (b === viewer?.id) || finishedSet.has(b) - finishedSet.has(a)).slice(0, 30) : [];
+  const nextSection = index >= 0 ? sections[index + 1] : undefined;
+  const crumbs = `<nav aria-label="Breadcrumb" class="breadcrumb"><a href="${groupLink(group.id)}">${h(group.name)}</a><span aria-hidden="true">/</span>
+${club ? `<a href="${groupLink(group.id)}/club">Book club</a><span aria-hidden="true">/</span>` : ''}<span aria-current="page">${index >= 0 ? `Section ${index + 1}` : h(section.name)}</span></nav>`;
+  const chips = [index >= 0 && sections.length ? `Section ${index + 1} of ${sections.length}` : '', pages ? `Pages ${pages}` : section.range ?? '']
+    .filter(Boolean).map(item => `<span class="thread-chip">${h(item)}</span>`).join('')
+    + (meetup ? `<span class="thread-chip thread-chip-meetup">Discuss <time datetime="${h(meetup.startsAt)}">${h(date(meetup.startsAt))}</time></span>` : '');
+  const finish = thread.finished
+    ? '<p class="thread-read" role="status"><span aria-hidden="true">✓</span> You’ve read this section</p>'
+    : canFinish ? `<form method="post" action="${action}/finish"><button class="thread-finish">Mark section as read</button></form><p class="thread-note">Spoilers stay hidden until you do.</p>`
+      : demo ? `<form method="post" action="/section-progress/${path(group.id)}/${path(section.id)}"><button class="thread-finish">Mark section as read</button></form><p class="thread-note">Spoilers stay hidden until you do.</p>` : '';
+  return `<div class="thread-page">${crumbs}
+<section class="thread-hero" aria-labelledby="thread-title">${book ? `<div class="thread-cover">${cover(book.value.title, book.value.authors, book.value.hiveId)}</div>` : ''}
+<div class="thread-hero-text">${book ? `<p class="thread-book">${h(book.value.title)}</p>` : ''}<h1 id="thread-title">${h(section.name)}</h1>${chips ? `<div class="thread-chips">${chips}</div>` : ''}</div>
+${finish ? `<div class="thread-hero-action">${finish}</div>` : ''}</section>
+<div class="thread-layout"><div class="thread-main">
+${prompts.length ? `<section class="thread-prompts" aria-labelledby="thread-prompts-title"><h2 id="thread-prompts-title">Questions to get started</h2><ol>${prompts.map(item => `<li>${h(item)}</li>`).join('')}</ol></section>` : ''}
+<section id="discussion" class="thread-discussion" aria-labelledby="thread-discussion-title"><div class="thread-discussion-head"><h2 id="thread-discussion-title">Discussion</h2><span>${empty ? 'No responses yet' : plural(total, 'response')}</span></div>
+${readOnly ? '' : composer()}
+${empty ? `<div class="thread-empty"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+<p class="thread-empty-title">Nobody has posted yet</p><p>Be the first to share a thought about ${h(about)}.</p>
+${prompts.length && !readOnly ? `<div class="thread-prompt-picker" data-prompt-chips hidden><p>Not sure where to start? Pick a question.</p><div>${prompts.map(item => `<button type="button" data-prompt="${h(item)}">${h(item)}</button>`).join('')}</div></div>` : ''}</div>` : ''}
+${hidden && !thread.finished && !thread.revealed ? `<div class="thread-spoiler-gate"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.4 3"/><path d="M6.6 6.6C4.4 8.1 3 12 3 12s4 6 9 6a9 9 0 0 0 4.4-1.1"/></svg>
+<span>${hidden === 1 ? '1 response is hidden as a spoiler' : `${hidden} responses are hidden as spoilers`} until you finish this section.</span>
+<a class="thread-reveal" href="${action}?spoilers=show#discussion">Show anyway</a></div>` : ''}
+${roots.map(card).join('')}</section></div>
+<aside class="thread-aside">${roster ? `<section class="thread-finished" aria-labelledby="thread-finished-title"><h2 id="thread-finished-title">Who’s finished</h2>
+<p><strong>${h(finishedSet.size)} of ${h(roster.total)}</strong> members have read this section</p>
+<progress aria-label="Members who finished this section" value="${h(finishedSet.size)}" max="${h(roster.total)}"></progress>
+<ul>${rosterList.map(did => { const who = person(did); return `<li><span class="avatar" aria-hidden="true">${initial(who.name)}${face(did)}</span><span>${h(who.handle ?? who.name)}${did === viewer?.id ? ' (you)' : ''}</span>${finishedSet.has(did) ? '<strong>Read</strong>' : ''}</li>`; }).join('')}</ul></section>` : ''}
+${sections.length ? `<section class="thread-schedule" aria-labelledby="thread-schedule-title"><h2 id="thread-schedule-title">Reading schedule</h2><ol>${sections.map((item, number) => {
+    const when = club.meetings?.find(entry => entry.section?.id === item.id)?.meeting;
+    const range = item.startPage !== undefined && item.endPage !== undefined ? `Pages ${item.startPage}–${item.endPage}` : '';
+    const detail = [range, when ? date(when.startsAt) : ''].filter(Boolean).map(h).join(' · ');
+    return `<li${item.id === section.id ? ' aria-current="page"' : ''}><span class="thread-step" aria-hidden="true">${number + 1}</span><a href="${threadLink(group.id, item.id)}"><strong>${h(item.name)}</strong>${detail ? `<span>${detail}</span>` : ''}</a></li>`;
+  }).join('')}</ol>${nextSection ? `<a class="thread-next" href="${threadLink(group.id, nextSection.id)}">Next section</a>` : ''}</section>` : ''}</aside></div></div>
+${prompts.length && !readOnly && empty ? '<script type="module" src="/section-prompts.js"></script>' : ''}`;
 }

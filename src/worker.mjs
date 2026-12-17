@@ -161,7 +161,7 @@ async function handler(request, env) {
     return redirect('/', cookie(reader, 86_400));
   }
   if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
-  if (request.method === 'GET' && ['/style.css', '/club-setup.js', '/account-menu.js', '/group-search.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
+  if (request.method === 'GET' && ['/style.css', '/club-setup.js', '/account-menu.js', '/group-search.js', '/section-prompts.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
 
   if (request.method === 'GET' && url.pathname === '/connect') return render('Connect your agent', connectView(account.mcpUrl));
 
@@ -338,7 +338,8 @@ async function handler(request, env) {
     if (!view) return text('Not found', 404);
     const params = new URLSearchParams({ view, ...(view === 'groups' && { q: (url.searchParams.get('q') ?? '').slice(0, 100),
       ...(url.searchParams.get('cursor') && { cursor: url.searchParams.get('cursor').slice(0, 1000) }),
-      ...(url.searchParams.get('clubs') === '1' && { clubs: '1' }) }), ...(group && { group }), ...(section && { section }) });
+      ...(url.searchParams.get('clubs') === '1' && { clubs: '1' }) }), ...(group && { group }), ...(section && { section }),
+      ...(section && url.searchParams.get('spoilers') === 'show' && { spoilers: 'show' }) });
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
@@ -377,7 +378,7 @@ async function handler(request, env) {
     if (view === 'shelves') return render('Shelves', shelfNotice(url) + shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
     if (view === 'club-thread') return render('Discussion', spaceNotice(url.searchParams.get('space')) + threadView(data.group, data.thread,
       { readOnly: data.spaceWrites?.response?.canAsk !== true, spaceWrites: data.spaceWrites?.response?.canAsk === true,
-        canFinish: data.spaceWrites?.progress?.canAsk === true }), data.viewer, '/groups');
+        canFinish: data.spaceWrites?.progress?.canAsk === true, viewer: data.viewer }), data.viewer, '/groups');
     if (view === 'club-suggestions') return render('Book suggestions', spaceNotice(url.searchParams.get('space')) + suggestionsView(data.group, data, { status: url.searchParams.get('suggestion'),
       search: url.searchParams.has('q') ? await bookSearch(url) : undefined }), data.viewer, '/groups');
     if (view === 'club-lists') return render('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }), data.viewer, '/groups');

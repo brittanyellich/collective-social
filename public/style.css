@@ -2221,3 +2221,94 @@ a.home-shelves-open {
     align-items: flex-start;
   }
 }
+
+/* Section discussion */
+.thread-page { display: flex; flex-direction: column; gap: 24px; }
+.breadcrumb { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.875rem; color: var(--muted); }
+.breadcrumb a { color: var(--muted); font-weight: 600; }
+.thread-hero { background: var(--paper); border: 1px solid var(--line); border-radius: 28px; padding: 28px 32px; display: flex; flex-wrap: wrap; gap: 28px; align-items: center; }
+.thread-cover { width: 96px; flex: none; }
+.thread-cover .cover { min-height: 140px; padding: 10px; border-left-width: 6px; border-radius: 4px 8px 8px 4px; gap: 6px; }
+.thread-cover .cover span, .thread-cover .cover small, .thread-cover .cover .orbit { display: none; }
+.thread-cover .cover strong { font-size: 0.75rem; }
+.thread-hero-text { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.thread-book { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.thread-hero h1 { margin: 0; font: 600 2.375rem/1.1 Fraunces, Georgia, serif; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.thread-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 0.8125rem; font-weight: 600; }
+.thread-chip { padding: 5px 11px; border-radius: 999px; background: #f1ece3; color: #4a433b; }
+.thread-chip-meetup { background: #fbefe6; color: #7a3a1e; }
+.thread-hero-action { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.thread-hero-action form { margin: 0; }
+.thread-finish { background: #a9411f; color: var(--paper); border: 0; font-weight: 700; padding: 14px 24px; border-radius: 999px; cursor: pointer; }
+.thread-note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.thread-read { margin: 0; background: var(--green); color: #1f4d35; font-weight: 700; padding: 14px 24px; border-radius: 999px; }
+.thread-layout { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+.thread-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.thread-aside { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.thread-aside:empty { display: none; }
+.thread-prompts { background: #1f3a2e; color: #f4f0e8; border-radius: 24px; padding: 24px 28px; }
+.thread-prompts h2 { margin: 0 0 12px; font: 600 1.375rem Fraunces, Georgia, serif; }
+.thread-prompts ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; color: #e3ece5; }
+.thread-discussion { display: flex; flex-direction: column; gap: 16px; }
+.thread-discussion-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.thread-discussion-head h2 { margin: 0; font: 600 1.75rem Fraunces, Georgia, serif; }
+.thread-discussion-head span { font-size: 0.875rem; color: var(--muted); }
+.thread-composer, .thread-post { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 18px; display: flex; gap: 14px; }
+.thread-composer-body, .thread-post-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.thread-composer textarea, .thread-reply-form textarea { width: 100%; resize: vertical; border: 1px solid #dcd3c4; border-radius: 14px; background: #f8f4ec; padding: 14px; font-size: 0.9375rem; color: var(--ink); }
+.thread-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.thread-composer-actions button { background: #a9411f; color: var(--paper); border: 0; font-weight: 700; padding: 11px 22px; border-radius: 999px; cursor: pointer; }
+.thread-spoiler-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 600; color: #4a433b; }
+.thread-spoiler-toggle input { accent-color: #a9411f; width: 16px; height: 16px; margin: 0; }
+.avatar.thread-avatar { width: 40px; height: 40px; flex: none; }
+.thread-byline { margin: 0; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+.thread-byline strong { color: var(--ink); }
+.thread-spoiler-tag { color: #7a3a1e; font-weight: 600; }
+.thread-post-body .prose { margin: 0; font-size: 1rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-replies { display: grid; gap: 12px; border-left: 2px solid var(--line); padding-left: 14px; }
+.thread-reply { display: flex; gap: 12px; }
+.thread-reply .avatar.thread-avatar { width: 32px; height: 32px; }
+.thread-reply-toggle summary, .thread-post-meta { font-size: 0.875rem; font-weight: 600; color: var(--muted); margin: 0; }
+.thread-reply-toggle summary span { font-weight: 500; }
+.thread-reply-form { display: grid; gap: 10px; margin-top: 10px; }
+.thread-reply-form .thread-composer-body { gap: 10px; }
+.thread-empty { border: 2px dashed #dcd3c4; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: var(--muted); }
+.thread-empty svg { color: #a9411f; }
+.thread-empty p { margin: 0; }
+.thread-empty-title { color: var(--ink); font: 600 1.25rem Fraunces, Georgia, serif; }
+.thread-prompt-picker { margin-top: 12px; display: grid; gap: 10px; }
+.thread-prompt-picker[hidden] { display: none; }
+.thread-prompt-picker div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.thread-prompt-picker button { border: 1.5px solid #dcd3c4; background: var(--paper); color: #4a433b; border-radius: 999px; padding: 8px 14px; font-size: 0.875rem; cursor: pointer; }
+.thread-prompt-picker button:hover { border-color: #a9411f; color: #9a3b22; }
+.thread-spoiler-gate { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #f1ece3; border-radius: 12px; padding: 14px 16px; color: #4a433b; }
+.thread-spoiler-gate span { flex: 1; }
+.thread-reveal { border: 1.5px solid #a9411f; color: #9a3b22; font-size: 0.875rem; font-weight: 700; padding: 7px 14px; border-radius: 999px; text-decoration: none; }
+.thread-finished { background: var(--green); border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.thread-finished h2, .thread-schedule h2 { margin: 0; font: 600 1.3125rem Fraunces, Georgia, serif; color: #1f3a2e; }
+.thread-finished p { margin: 0; font-size: 0.9375rem; color: #33473c; }
+.thread-finished progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 999px; background: #c3d6c8; overflow: hidden; }
+.thread-finished progress::-webkit-progress-bar { background: #c3d6c8; }
+.thread-finished progress::-webkit-progress-value { background: #1f4d35; border-radius: 999px; }
+.thread-finished progress::-moz-progress-bar { background: #1f4d35; }
+.thread-finished ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.875rem; }
+.thread-finished li { display: flex; align-items: center; gap: 10px; }
+.thread-finished li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.thread-finished li .avatar { width: 28px; height: 28px; font-size: 0.75rem; background: var(--paper); color: #1f4d35; }
+.thread-finished li strong { color: #1f4d35; }
+.thread-schedule { background: var(--paper); border: 1px solid var(--line); border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.thread-schedule ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.thread-schedule li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; }
+.thread-schedule li[aria-current] { background: #fbefe6; }
+.thread-step { width: 26px; height: 26px; flex: none; border-radius: 50%; background: #f1ece3; color: #4a433b; font-size: 0.8125rem; font-weight: 700; display: grid; place-items: center; }
+.thread-schedule li[aria-current] .thread-step { background: #a9411f; color: var(--paper); }
+.thread-schedule li a { flex: 1; min-width: 0; color: var(--ink); text-decoration: none; }
+.thread-schedule li a strong { display: block; font-size: 0.875rem; }
+.thread-schedule li a span { display: block; font-size: 0.8125rem; color: var(--muted); }
+.thread-next { font-size: 0.875rem; font-weight: 600; }
+@media (max-width: 640px) {
+  .thread-hero { padding: 20px; gap: 18px; border-radius: 22px; }
+  .thread-hero h1 { font-size: 1.75rem; }
+  .thread-composer, .thread-post { padding: 14px; gap: 10px; }
+  .avatar.thread-avatar { width: 32px; height: 32px; }
+}
