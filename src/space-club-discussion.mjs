@@ -26,7 +26,9 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records, di
         && row.uri.split('/').length === 7;
     }
     // Responses are matched to the section here, not by the host's field filter:
-    // records the host's field index misses would otherwise never be listed.
+    // records the host's field index misses would otherwise never be listed. This
+    // reads every section's responses under the reader's 10 pages x 100 cap;
+    // past it the reader throws (502) and the page shows its error, never a partial list.
     const [rows, progressRows] = await Promise.all([
       records({ ...context, collection: clubResponseCollection }),
       records({ ...context, collection: clubProgressCollection,

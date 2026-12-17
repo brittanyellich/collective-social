@@ -31,7 +31,7 @@ test('hub CTAs are distinct and point at existing routes and anchors', () => {
   const html = hubHtml([meeting('Sooner', day)], { actions: { schedule: true } });
   const hrefs = Object.fromEntries([...html.matchAll(/href="([^"]+)">(Open discussion|Schedule a reading|Full schedule)</g)].map(m => [m[2], m[1]]));
   assert.deepEqual(hrefs, { 'Open discussion': `${hub}/sections/section-1`,
-    'Schedule a reading': `${hub}/club#schedule-reading`, 'Full schedule': `${hub}/club#reading-schedule` });
+    'Schedule a reading': `${hub}/club?schedule=1#schedule-reading`, 'Full schedule': `${hub}/club#reading-schedule` });
   assert.equal(new Set(Object.values(hrefs)).size, 3);
   assert.doesNotMatch(html, /Club details/);
   assert.doesNotMatch(hubHtml([meeting('Sooner', day)]), /Schedule a reading/);

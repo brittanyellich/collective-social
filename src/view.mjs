@@ -281,7 +281,7 @@ ${club ? next ? `<div class="group-hub-meetup"><p class="eyebrow">Next meetup</p
 ${meetupWhere(next.meeting)}
 ${next.eventKey ? `<a href="${base}/meetups/${path(next.eventKey)}.ics">Add to calendar</a>` : ''}</div>` : '<p class="group-hub-empty">No upcoming meetup yet.</p>' : ''}</div>
 <div class="group-hub-book-actions">${section && group.hasDiscussion ? `<a class="button" href="${threadLink(group.id, section.id)}">Open discussion</a>` : ''}
-${actions.schedule ? `<a class="${section && group.hasDiscussion ? 'group-hub-secondary' : 'button'}" href="${base}/club#schedule-reading">Schedule a reading</a>` : ''}
+${actions.schedule ? `<a class="${section && group.hasDiscussion ? 'group-hub-secondary' : 'button'}" href="${base}/club?schedule=1#schedule-reading">Schedule a reading</a>` : ''}
 ${book ? `<a class="group-hub-secondary" href="${base}/club#reading-schedule">Full schedule</a>` : `<a class="${actions.schedule ? 'group-hub-secondary' : 'button'}" href="${base}/club">Open book club</a>`}</div></div></section>
 <section class="group-hub-lists" aria-labelledby="group-hub-lists-title"><div class="group-hub-section-head"><h2 id="group-hub-lists-title">Lists</h2>
 ${actions.newList ? `<a href="${actions.newList === 'settings' ? base + '/settings' : base + '#club-space'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New list</a>` : ''}</div>
