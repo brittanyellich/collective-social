@@ -14,6 +14,12 @@ if (input && list && status) {
   input.setAttribute('aria-expanded', 'false');
   input.autocomplete = 'off';
 
+  // Dropping pending work means a late answer can't reopen a dismissed or edited list.
+  const cancel = () => {
+    clearTimeout(timer);
+    controller?.abort();
+    controller = undefined;
+  };
   const close = () => {
     list.hidden = true;
     list.replaceChildren();
@@ -37,7 +43,7 @@ if (input && list && status) {
     input.focus();
   };
   const render = actors => {
-    list.replaceChildren();
+    close();
     options = actors.map((actor, i) => {
       const option = document.createElement('li');
       option.id = 'account-option-' + i;
@@ -76,13 +82,10 @@ if (input && list && status) {
   };
 
   input.addEventListener('input', () => {
-    clearTimeout(timer);
-    controller?.abort();
+    cancel();
+    close();
     const query = input.value.trim().replace(/^@/, '');
-    if (query.length < 2 || query.length > 64) {
-      close();
-      return;
-    }
+    if (query.length < 2 || query.length > 64) return;
     timer = setTimeout(async () => {
       const mine = controller = new AbortController();
       try {
@@ -99,6 +102,12 @@ if (input && list && status) {
     }, 250);
   });
   input.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (!list.hidden) event.preventDefault();
+      cancel();
+      close();
+      return;
+    }
     if (list.hidden || !options.length) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -107,10 +116,7 @@ if (input && list && status) {
     } else if (event.key === 'Enter' && active >= 0) {
       event.preventDefault();
       choose(options[active]);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
     }
   });
-  input.addEventListener('blur', () => setTimeout(close, 100));
+  input.addEventListener('blur', () => setTimeout(() => { cancel(); close(); }, 100));
 }

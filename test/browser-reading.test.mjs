@@ -174,6 +174,8 @@ test('hosted profile renders only the signed-in reader’s identity, shelves and
   assert.match(html, /Member club/);
   assert.match(html, /https:\/\/cdn.bsky.app\/img\/avatar\//);
   assert.match(response.headers.get('content-security-policy'), /img-src 'self' https:\/\/cdn.bsky.app/);
+  assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.match(html, /<script src="\/account-menu.js" defer>/);
   const finished = await worker.fetch(new Request(origin + '/profile?shelf=finished',
     { headers: { cookie: 'collective_session=fixture' } }), env);
   assert.match(await finished.text(), /shelf=finished" aria-current="page".*No books on this shelf yet/s);

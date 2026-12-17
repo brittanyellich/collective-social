@@ -264,7 +264,7 @@ async function handler(request, env) {
     if (view === 'profile') {
       const page = render('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
         incomplete: data.incomplete, shelf: url.searchParams.get('shelf') }), data.viewer, '/profile');
-      page.headers.set('content-security-policy', headers['content-security-policy'].replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
+      page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
       return page;
     }
     if (view === 'shelves') return render('Shelves', shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
