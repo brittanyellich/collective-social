@@ -1,4 +1,4 @@
-import { groupDirectory, membershipScope } from './group-directory.mjs';
+import { groupDid, groupDirectory, membershipScope } from './group-directory.mjs';
 import { pdsServiceAuth } from './pds-service-auth.mjs';
 import { mcpIntrospection } from './mcp-introspection.mjs';
 import { RequestError } from './state.mjs';
@@ -12,8 +12,9 @@ export const clubAgendaScope = 'collective:club:read';
 export const suggestionsReadScope = 'collective:club:suggestions:read';
 export const suggestionsWriteScope = 'collective:club:suggestions:write';
 export const rehearsalItemScope = 'collective:rehearsal:item';
+export const groupHandle = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions, oauth, authenticate = mcpIntrospection(oauth) }) {
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolveGroupHandle, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions, oauth, authenticate = mcpIntrospection(oauth) }) {
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -87,6 +88,24 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
             return Response.json(await clubAgenda({ actor: grant.actor, group: args[0] }));
           case 'groups':
             return Response.json(await adapter.memberships(grant));
+          case 'resolveGroup': {
+            if (!Array.isArray(args) || args.length !== 1 || !groupHandle.test(args[0] ?? '') || args[0].length > 253) {
+              return new Response(null, { status: 400 });
+            }
+            if (!resolveGroupHandle || typeof adapter.verifiedGroup !== 'function') return new Response(null, { status: 503 });
+            const [handle] = args;
+            let did;
+            try {
+              did = await resolveGroupHandle(handle);
+            } catch (error) {
+              return new Response(null, { status: error instanceof RequestError && error.status === 409 ? 409 : 503 });
+            }
+            if (!groupDid.test(did ?? '')) return new Response(null, { status: 503 });
+            const group = await adapter.verifiedGroup(did);
+            if (!group) return new Response(null, { status: 404 });
+            if (group.handle?.toLowerCase() !== handle) return new Response(null, { status: 409 });
+            return Response.json({ did });
+          }
           case 'discoverGroups':
             return Response.json(await adapter.discoverGroups(...args));
           case 'joinGroup':

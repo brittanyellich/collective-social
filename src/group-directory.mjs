@@ -152,6 +152,11 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
   }
 
   return {
+    // Targeted check that a DID is a declared, publicly listed group on a
+    // configured Group Host. Uses the listing/index host when known.
+    async verifiedGroup(did) {
+      return (await cachedGroup(did))?.summary;
+    },
     async memberships(grant) {
       if (grant.subjectType !== 'person' || !groupDid.test(grant.actor) || !grant.scopes.includes(membershipScope)) {
         throw new RequestError(403, 'Group membership consent required');

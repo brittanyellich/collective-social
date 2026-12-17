@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { groupDid, maxDiscoveryCursor, membershipScope } from './group-directory.mjs';
-import { clubAgendaScope, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
+import { clubAgendaScope, groupHandle, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
 
@@ -17,49 +17,29 @@ export const post = z.object({
   requestId: z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/),
 });
 
-const handlePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// Bare handles may be up to 253 characters; `@` + 253 is also accepted.
 const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().regex(/^@?[a-zA-Z0-9.-]{1,253}$/))
-  .describe('Group DID (did:plc:…), group handle (overcommitted.example or @overcommitted.example), or demo group key.');
+  .describe('Group DID (did:plc:…), group handle up to 253 characters (overcommitted.example or @overcommitted.example), or demo group key.');
+const resolveErrors = { 400: 'Invalid group handle', 404: 'Group handle not found', 409: 'Group handle does not match the verified group' };
 
-// Handles resolve only through the verified group directory, both ways:
-// handle → DID, then that DID's verified handle must equal the input.
-// Callers receive the canonical DID; nothing downstream sees the handle.
-export async function resolveGroupInput(service, input, { maxPages = 3 } = {}) {
+// Handles resolve through the atproto identity resolver (handle → DID and the
+// DID document lists the handle), then a targeted check that the DID is a
+// declared Grain group whose verified handle matches. Callers receive only
+// the canonical DID.
+export async function resolveGroupInput(service, input) {
   if (groupDid.test(input) || (!input.startsWith('@') && !input.includes('.'))) return input;
   const handle = input.replace(/^@/, '').toLowerCase();
-  if (handle.length > 253 || !handlePattern.test(handle)) throw new RequestError(400, 'Invalid group handle');
-  if (typeof service.discoverGroups !== 'function') throw new RequestError(503, 'Group handle resolver unavailable');
-  async function search(query, match) {
-    const found = new Map();
-    let cursor;
-    let incomplete = false;
-    for (let page = 0; page < maxPages; page += 1) {
-      let result;
-      try {
-        result = await service.discoverGroups({ query, ...(cursor && { cursor }) });
-      } catch {
-        throw new RequestError(503, 'Group handle resolver unavailable');
-      }
-      if (!result || !Array.isArray(result.groups)) throw new RequestError(503, 'Group handle resolver unavailable');
-      for (const group of result.groups) {
-        if (typeof group?.id === 'string' && groupDid.test(group.id) && match(group)) found.set(group.id, group);
-      }
-      incomplete = result.incomplete === true;
-      cursor = result.cursor;
-      if (!cursor) break;
-    }
-    return { found: [...found.values()], incomplete: incomplete || Boolean(cursor) };
+  if (handle.length > 253 || !groupHandle.test(handle)) throw new RequestError(400, 'Invalid group handle');
+  if (typeof service.resolveGroup !== 'function') throw new RequestError(503, 'Group handle resolver unavailable');
+  let result;
+  try {
+    result = await service.resolveGroup(handle);
+  } catch (error) {
+    throw new RequestError(error?.status in resolveErrors ? error.status : 503,
+      resolveErrors[error?.status] ?? 'Group handle resolver unavailable; try again');
   }
-  const forward = await search(handle, group => group.handle?.toLowerCase() === handle);
-  if (forward.found.length > 1) throw new RequestError(409, 'Group handle is ambiguous');
-  if (!forward.found.length) {
-    throw forward.incomplete ? new RequestError(503, 'Group handle resolver unavailable') : new RequestError(404, 'Group handle not found');
-  }
-  const did = forward.found[0].id;
-  const reverse = await search(did, group => group.id === did);
-  if (!reverse.found.length && reverse.incomplete) throw new RequestError(503, 'Group handle resolver unavailable');
-  if (reverse.found[0]?.handle?.toLowerCase() !== handle) throw new RequestError(409, 'Group handle does not match the verified group');
-  return did;
+  if (typeof result?.did !== 'string' || !groupDid.test(result.did)) throw new RequestError(503, 'Group handle resolver unavailable; try again');
+  return result.did;
 }
 
 export async function mcp(request, service) {
