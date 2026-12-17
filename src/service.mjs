@@ -264,6 +264,6 @@ export async function liveService(env, request, channel, resource) {
   const lists = viewer.groupLists === true ? ['groupLists', 'readGroupList', 'addGroupListItem'] : [];
   const discussion = viewer.finishSection === true ? ['finishSection'] : [];
   const suggestions = viewer.mcpTools?.includes('collective_suggestions') ? ['suggestions', 'suggest', 'withdrawSuggestion'] : [];
-  return Object.fromEntries([...lists, ...discussion, ...suggestions, 'viewer', 'groups', 'discoverGroups', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
+  return Object.fromEntries([...lists, ...discussion, ...suggestions, 'viewer', 'groups', 'discoverGroups', 'resolveGroup', 'joinGroup', 'group', 'book', 'shelves', 'review', 'add', 'thread', 'post']
     .map((operation) => [operation, operation === 'viewer' ? () => viewer : (...args) => call(operation, args)]));
 }

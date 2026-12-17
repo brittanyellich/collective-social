@@ -18,7 +18,7 @@ if (!configPath && !configJSON && !publicConfigPath) throw new Error('Set the is
 // Production: a committed public config plus one environment variable per secret.
 const config = publicConfigPath ? issuerConfig(JSON.parse(await readFile(publicConfigPath, 'utf8')), process.env)
   : JSON.parse(configJSON ?? await readFile(configPath, 'utf8'));
-const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, registration, clubAgenda, clubDiscussion, clubSuggestions, club, prune, close } = await createPilotIssuer(config);
+const { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientMetadata, issuer, resource, resolveAccountId, resolveGroupHandle, registration, clubAgenda, clubDiscussion, clubSuggestions, club, prune, close } = await createPilotIssuer(config);
 const oidc = provider.callback();
 const callerKey = Buffer.from(config.groupsServiceKey ?? '');
 if (callerKey.length < 32 || !config.groups?.listings) {
@@ -30,7 +30,7 @@ const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
 const groupBinding = mcpDirectoryBinding({
   groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
-  pdsOAuthClient, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions,
+  pdsOAuthClient, resolveGroupHandle, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
     clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,

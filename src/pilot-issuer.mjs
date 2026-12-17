@@ -185,6 +185,13 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       const { did } = await lookupClients.get(null).identityResolver.resolve(handle, { signal: AbortSignal.timeout(8000) });
       return did;
     }
+    // The identity resolver checks both directions: the handle resolves to
+    // the DID and that DID document lists the handle.
+    async function resolveGroupHandle(handle) {
+      const identity = await lookupClients.get(null).identityResolver.resolve(handle, { signal: AbortSignal.timeout(5000) });
+      if (identity?.handle !== handle || !groupDid.test(identity.did ?? '')) throw new RequestError(409, 'Group handle mismatch');
+      return identity.did;
+    }
     if (mcpClub) {
       const schedule = config.clubSpace.setupScheduleSpace === true;
       const { group } = config.clubSpace;
@@ -601,7 +608,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
           scope: browserClientMetadata.scope, read, club, directory, shelf: { catalogBook } })) };
     }
-    return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
+    return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId, resolveGroupHandle,
       clubAgenda, clubDiscussion, clubSuggestions,
       club: mcpClub && { audience: mcpClub.audience, spaceWrites: mcpDiscussionWrites, suggestionWrites: mcpSuggestionWrites },
       registration: registration && { policy: config.registration.policy ?? 'open',
