@@ -40,7 +40,7 @@ import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
 import { openIssuerD1 } from './issuer-d1.mjs';
 import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
-import { groupDid, groupDirectory, membershipScope } from './group-directory.mjs';
+import { groupDid, groupDirectory, knownClubCounts, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
 import { defaultRegistrationHosts } from './issuer-registration.mjs';
@@ -258,12 +258,13 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       const hosts = [...new Map([...listings.map(([, host]) => host), ...(config.groups?.hosts ?? [])]
         .map(host => [host.audience, host])).values()];
       const browserDirectory = groupDirectory({
-        listings: new Map(listings), hosts, readPublicMeta: publicGroupMeta({ fetch: browserFetch }),
+        listings: new Map(listings), hosts, knownClubs: knownClubCounts([config.clubSpace]), readPublicMeta: publicGroupMeta({ fetch: browserFetch }),
         fetch: browserFetch, credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences }),
       });
       const joinPermissions = groupPdsScopes(config.audiences).split(' ');
       const directory = {
-        discover: ({ query }) => browserDirectory.discoverGroups({ query }),
+        discover: ({ query, cursor, clubs }) => browserDirectory.discoverGroups({ query, cursor, clubs }),
+        suggest: async query => browserDirectory.suggestGroups(query),
         ...(browserJoin && {
           async canJoin(actor) {
             try {

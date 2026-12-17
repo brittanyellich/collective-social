@@ -301,6 +301,13 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return redirect('/groups?join=failed');
       }
     }
+    if (directory?.suggest && request.method === 'GET' && url.pathname === '/browser/group-suggest') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const query = (url.searchParams.get('q') ?? '').trim();
+      const groups = query.length >= 2 && query.length <= 100 ? (await directory.suggest(query)).groups.slice(0, 6) : [];
+      return Response.json({ groups }, { headers: { ...defaults, 'cache-control': 'no-store' } });
+    }
     if (read && request.method === 'GET' && url.pathname === '/browser/read') {
       const saved = await current(request);
       if (!saved) return denied();
@@ -360,13 +367,16 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'groups' && directory) {
           const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
           try {
-            const discovered = await directory.discover({ query });
+            const cursor = (url.searchParams.get('cursor') ?? '').slice(0, 1000) || undefined;
+            const clubs = url.searchParams.get('clubs') === '1';
+            const discovered = await directory.discover({ query, cursor, clubs });
             const joined = new Set(result.groups?.map(group => group.id));
             const canJoin = directory.canJoin ? await directory.canJoin(saved.actor) : false;
-            result.directory = { ...discovered, query, groups: discovered.groups.filter(group => !joined.has(group.id)),
+            result.directory = { ...discovered, query, clubs,
+              groups: discovered.groups.map(group => joined.has(group.id) ? { ...group, joined: true } : group),
               canJoin, joinNeedsConsent: !!directory.canJoin && !canJoin };
           } catch {
-            result.directory = { groups: [], query, incomplete: true };
+            result.directory = { groups: [], query, clubs: url.searchParams.get('clubs') === '1', incomplete: true };
           }
         }
         const steward = !!club && (view === 'groups' || group === club.group) && await isSteward();
