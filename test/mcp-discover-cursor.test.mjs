@@ -12,6 +12,7 @@ const tick = async (times = 20) => { for (let i = 0; i < times; i += 1) await ne
 
 // Group Host fixture: listRepos pages by DID, readPublicMeta can be gated.
 function fixture({ count = 0, gated = [], listFails = false, ...options } = {}) {
+  const control = { listFails };
   const repos = Array.from({ length: count }, (_, i) => ({ did: did(i) }));
   const gates = new Map(gated.map(id => [id, Promise.withResolvers()]));
   let fire = () => {};
@@ -28,7 +29,7 @@ function fixture({ count = 0, gated = [], listFails = false, ...options } = {}) 
     },
     fetch: async url => {
       if (url.pathname.endsWith('listRepos')) {
-        if (listFails) return new Response('', { status: 503 });
+        if (control.listFails) return new Response('', { status: 503 });
         const after = url.searchParams.get('cursor');
         const limit = Number(url.searchParams.get('limit'));
         const start = after ? repos.findIndex(repo => repo.did === after) + 1 : 0;
@@ -39,7 +40,7 @@ function fixture({ count = 0, gated = [], listFails = false, ...options } = {}) 
       return Response.json({ uri: `at://${repo}/org.atgrp.declaration/self`, value: { $type: 'org.atgrp.declaration' } });
     },
   });
-  return { directory, gates, deadline: () => fire() };
+  return { directory, gates, control, deadline: () => fire() };
 }
 
 async function connect(t, directory) {
@@ -133,6 +134,12 @@ test('invalid or tampered cursors are rejected with a clear error, not restarted
 test('an empty Group Host is complete; an unreachable one is partial upstream_error', async (t) => {
   const empty = (await (await connect(t, fixture({ count: 0 }).directory))({})).structuredContent;
   assert.deepEqual(empty, { groups: [], status: 'complete' });
-  const failed = (await (await connect(t, fixture({ count: 5, listFails: true }).directory))({})).structuredContent;
+  const down = fixture({ count: 5, listFails: true });
+  const discover = await connect(t, down.directory);
+  const failed = (await discover({})).structuredContent;
   assert.deepEqual([failed.groups, failed.status, failed.reasons, failed.incomplete], [[], 'partial', ['upstream_error'], true]);
+  assert.ok(failed.cursor, 'a failed host page stays retryable');
+  down.control.listFails = false;
+  const retried = (await discover({ cursor: failed.cursor })).structuredContent;
+  assert.deepEqual([retried.groups.length, retried.status], [5, 'complete']);
 });

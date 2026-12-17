@@ -277,6 +277,8 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
                 if (expired || frozen) return;
                 incomplete = true;
                 reasons.add('upstream_error');
+                // fetching still names the failed page, so the cursor retries it.
+                return;
               }
               skip = 0;
               if (next) repoCursor = next;
