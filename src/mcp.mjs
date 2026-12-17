@@ -18,7 +18,7 @@ export const post = z.object({
 });
 
 // Bare handles may be up to 253 characters; `@` + 253 is also accepted.
-const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().regex(/^@?[a-zA-Z0-9.-]{1,253}$/))
+const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().max(254).regex(new RegExp('^@?' + groupHandle.source.slice(1), 'i')))
   .describe('Group DID (did:plc:…), group handle up to 253 characters (overcommitted.example or @overcommitted.example), or demo group key.');
 const resolveErrors = { 400: 'Invalid group handle', 404: 'Group handle not found', 409: 'Group handle does not match the verified group' };
 
