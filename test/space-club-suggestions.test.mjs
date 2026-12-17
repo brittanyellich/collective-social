@@ -103,7 +103,7 @@ test('MCP suggestion read and write scopes are separate', async () => {
 
 // space.deleteRecord (atproto 941254a, lexicons/com/atproto/space/deleteRecord.json,
 // packages/pds/src/api/com/atproto/space/deleteRecord.ts:47-59) is idempotent and
-// answers {} whether or not the record existed.
+// answers {} whether or not the record existed; its output schema has no properties.
 function withdrawFixture(reply, { indexed = [] } = {}) {
   const calls = [];
   const session = { did: actor, getTokenInfo: async () => ({ sub: actor, scope: suggestionScope(group, 'delete') }),
@@ -125,7 +125,8 @@ test('withdraw always asks the member PDS, even when the index has no row', asyn
 test('withdraw is never confirmed by a lost, denied, failed or malformed PDS reply', async () => {
   for (const [reply, status] of [[() => { throw new Error('timeout'); }, 502], [() => new Response(null, { status: 401 }), 403],
     [() => new Response(null, { status: 403 }), 403], [() => Response.json({ error: 'SpaceNotFound' }, { status: 400 }), 502],
-    [() => new Response(null, { status: 500 }), 502], [() => new Response('nope'), 502], [() => Response.json([]), 502]]) {
+    [() => new Response(null, { status: 500 }), 502], [() => new Response('nope'), 502], [() => Response.json([]), 502], [() => Response.json(null), 502],
+    [() => Response.json({ error: 'X' }), 502], [() => Response.json({ commit: {} }), 502]]) {
     await assert.rejects(withdrawFixture(reply).service.withdraw(group, mine), { status });
   }
 });
@@ -147,4 +148,18 @@ test('refs outside the caller repo, Space or collection are rejected before any 
     await assert.rejects(service.withdraw(group, ref), { status: 404 });
   }
   assert.equal(calls.length, 0);
+});
+
+test('a create ack without a CID and no index row is an error, and nothing is written twice', async () => {
+  const calls = [];
+  const session = { did: actor, getTokenInfo: async () => ({ sub: actor, scope: suggestionScope(group, 'create') }),
+    async fetchHandler(path, init) {
+      calls.push(path);
+      return Response.json({ uri: `${space}/${actor}/${clubSuggestionCollection}/${JSON.parse(init.body).rkey}` });
+    } };
+  const service = spaceClubSuggestions({ actor, group, session, membership: async ({ actor: did }) => ({ did, roles: ['member'] }),
+    members: async () => [actor], records: async () => [], canWriteSpace: async () => true });
+  const input = { source: { kind: 'link', url: 'https://example.org/big-magic', title: 'Big Magic' }, requestId: 'suggest-nocid' };
+  await assert.rejects(service.suggest(group, input), { status: 502 });
+  assert.deepEqual(calls, ['/xrpc/com.atproto.space.createRecord']);
 });

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarEvent } from '../src/club-meeting.mjs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import worker from '../src/worker.mjs';
+import { discussionReadScope, discussionWriteScope, mcpDirectoryBinding, suggestionsReadScope,
+  suggestionsWriteScope } from '../src/mcp-directory-binding.mjs';
 import { clubSpaceTarget } from '../src/club-space.mjs';
 import { mcpClubServices } from '../src/mcp-club.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
@@ -109,3 +114,46 @@ test('a lagging index: writes are acked by the PDS, reads catch up later, and wi
   assert.equal((await (await suggestions()).list(group)).suggestions.length, 1);
   assert.equal(state.writes.filter(([method]) => method === 'deleteRecord').length, 1);
 });
+
+// The real MCP SDK client, worker, liveService and directory binding, over the
+// in-memory PDS and index above.
+async function connect(t, services) {
+  const base = 'https://collective.test';
+  const grant = { actor, subjectType: 'person',
+    scopes: ['collective:mcp', discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope] };
+  const binding = mcpDirectoryBinding({ directory: {}, authenticate: header => header === 'Bearer fixture' ? grant : undefined,
+    clubDiscussion: services.clubDiscussion, clubSuggestions: services.clubSuggestions });
+  const env = { MCP_ORIGIN: base, MCP_ISSUER: 'https://issuer.test', MCP_DISCUSSION: 'true', MCP_SUGGESTIONS: 'true',
+    GROUPS: { fetch: (url, init) => binding.fetch(new Request(url, init)) } };
+  const client = new Client({ name: 'write-read-test', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/mcp', base), {
+    fetch: (url, init) => worker.fetch(new Request(url, init), env),
+    requestInit: { headers: { authorization: 'Bearer fixture' } } }));
+  return async (name, args) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+}
+
+test('through the MCP client: collective_post is read back by collective_discussion at its exact URI', async t => {
+  const { services } = world();
+  const call = await connect(t, services);
+  const { uri } = await call('collective_post', { group, section: 'opening', text: 'Loved it', requestId: 'post-mcp-0001' });
+  const { posts } = await call('collective_discussion', { group, section: 'opening' });
+  assert.deepEqual(posts.map(row => row.ref), [uri]);
+});
+
+for (const [label, source] of [['a BookHive book', { kind: 'book', uri: book.uri }],
+  ['the HTTPS Big Magic link', { kind: 'link', url: 'https://www.elizabethgilbert.com/books/big-magic/', title: 'Big Magic' }]]) {
+  test(`through the MCP client: suggest ${label}, list it, withdraw it, gone`, async t => {
+    const { services, state } = world();
+    const call = await connect(t, services);
+    const { uri } = await call('collective_suggest', { group, source, requestId: 'suggest-mcp-0001' });
+    assert.deepEqual((await call('collective_suggestions', { group })).suggestions.map(row => [row.ref, row.item]), [[uri, source]]);
+    assert.deepEqual(await call('collective_withdraw_suggestion', { group, ref: uri }), { withdrawn: true });
+    assert.deepEqual((await call('collective_suggestions', { group })).suggestions, []);
+    assert.deepEqual(state.writes, [['createRecord', clubSuggestionCollection], ['deleteRecord', clubSuggestionCollection]]);
+  });
+}

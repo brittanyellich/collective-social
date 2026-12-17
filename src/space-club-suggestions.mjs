@@ -115,11 +115,11 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
       }
       await writer(target, 'delete');
       // Always asked of the member's own PDS: the group index can lag, so its
-      // absence proves nothing. space.deleteRecord is idempotent and answers {}
-      // whether or not the record existed, so only that ack counts.
+      // absence proves nothing. space.deleteRecord is idempotent and its documented
+      // output is an empty object whether or not the record existed, so only that counts.
       const response = await call('deleteRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey: ref.split('/').at(-1) });
       const ack = response?.ok && await response.json().catch(() => null);
-      if (ack && typeof ack === 'object' && !Array.isArray(ack)) return { withdrawn: true };
+      if (ack?.constructor === Object && Object.keys(ack).length === 0) return { withdrawn: true };
       throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the withdrawal');
     },
   };
