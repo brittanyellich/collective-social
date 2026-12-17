@@ -564,6 +564,7 @@ main.sign-in {
 .sign-in-content {
   display: grid;
   place-items: center;
+  align-content: center;
   padding: clamp(24px, 5vw, 80px);
 }
 .sign-in-card {
@@ -658,6 +659,7 @@ main.sign-in {
   }
   .sign-in-content {
     align-items: start;
+    align-content: start;
     padding: 34px 24px;
   }
 }
@@ -2316,3 +2318,35 @@ a.home-shelves-open {
 
 main.sign-in .app-links { display:flex;flex-wrap:wrap;justify-content:center;gap:0.65rem 1.1rem;font-size:0.875rem;line-height:1.6; grid-column: 1 / -1; padding: 1rem; }
 main.sign-in .app-links a { color: inherit; text-underline-offset: 3px; }
+.for-agents {
+  width: min(100%, 420px);
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+.for-agents h2 {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+.for-agents dl {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+}
+.for-agents dt {
+  margin-top: 8px;
+  font-weight: 700;
+}
+.for-agents dd,
+.for-agents ul {
+  margin: 0;
+}
+.for-agents ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+}
+.for-agents code {
+  overflow-wrap: anywhere;
+}
