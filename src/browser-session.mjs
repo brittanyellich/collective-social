@@ -2,9 +2,12 @@ import { rehearsalListEdit } from './rehearsal-list-editor.mjs';
 import { scopeList } from './scope-list.mjs';
 import { rehearsalList } from './club-space-rehearsal.mjs';
 import { createHash, randomBytes } from 'node:crypto';
+import { catalogBookUri } from './book-cover.mjs';
+import { addToShelf, canWriteShelf, shelfIntent } from './book-shelf.mjs';
 
 const sessionName = '__Host-collective-browser';
 const attemptName = '__Host-collective-browser-attempt';
+const consentName = '__Host-collective-shelf-consent';
 const cookieAge = 400 * 86400;
 const opaqueId = /^[a-zA-Z0-9_-]{43}$/;
 const newId = () => randomBytes(32).toString('base64url');
@@ -27,7 +30,26 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory }) {
+export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory, shelf }) {
+  // One shelf write at a time per reader, so a double submit can't create two records.
+  const shelfLocks = new Map();
+  async function writeShelf(actor, session, intent) {
+    const previous = shelfLocks.get(actor) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(() => addToShelf({ actor, session, intent, catalogBook: shelf.catalogBook }));
+    shelfLocks.set(actor, current);
+    try {
+      return await current;
+    } finally {
+      if (shelfLocks.get(actor) === current) shelfLocks.delete(actor);
+    }
+  }
+  const shelfNotice = result => '/shelves?book=' + result.action;
+  // A refused or mismatched shelf approval: the pending book is already consumed,
+  // and the existing browser session is left as it was.
+  const declined = (_saved, reason, error) => {
+    if (error) console.error('shelf approval failed', error?.message ?? '');
+    return redirect('/shelves?book=' + reason, setCookie(attemptName, '', 0));
+  };
   const callback = new URL('/browser/callback', origin);
   const failure = (reason = 'unknown', error) => {
     console.error('browser sign-in failed', reason, error?.message ?? '');
@@ -78,6 +100,59 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         return failure('start', error);
       }
     }
+    if (shelf && request.method === 'POST' && url.pathname === '/browser/shelves/add') {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const body = await request.text();
+      const intent = body.length <= 1024 ? shelfIntent(Object.fromEntries(new URLSearchParams(body))) : undefined;
+      if (!intent) return new Response(null, { status: 400, headers: defaults });
+      let session;
+      try {
+        session = await client.restore(saved.actor);
+      } catch {
+        // No usable session: re-consent below signs in again.
+      }
+      try {
+        if (!session || !await canWriteShelf(session, saved.actor)) {
+          // Sessions from before shelf writes: keep the pending book server side and
+          // explain the new permission before sending the reader to approve it.
+          const consent = newId();
+          await attempts.set(hash('shelf-consent:' + consent), { actor: saved.actor, pendingShelf: intent });
+          return redirect('/shelves/approve', setCookie(consentName, consent, 600));
+        }
+        const result = await writeShelf(saved.actor, session, intent);
+        read?.forget?.();
+        return redirect(shelfNotice(result));
+      } catch (error) {
+        return redirect('/shelves?book=' + (error?.status === 404 ? 'unavailable' : 'failed'));
+      }
+    }
+    if (shelf && url.pathname === '/browser/shelves/consent' && ['GET', 'POST'].includes(request.method)) {
+      const saved = await current(request);
+      if (!saved) return denied();
+      const consent = cookie(request, consentName);
+      const key = consent && hash('shelf-consent:' + consent);
+      const pending = key && await (request.method === 'POST' ? attempts.take(key) : attempts.get(key));
+      const clear = setCookie(consentName, '', 0);
+      if (!pending || pending.actor !== saved.actor) {
+        return request.method === 'GET' ? new Response(null, { status: 404, headers: defaults }) : redirect('/shelves', clear);
+      }
+      if (request.method === 'GET') {
+        const book = await shelf.catalogBook(pending.pendingShelf.hiveId).catch(() => undefined);
+        return Response.json({ ...pending.pendingShelf, title: book?.title }, { headers: defaults });
+      }
+      if (url.searchParams.get('action') !== 'continue') return redirect('/shelves?book=cancelled', clear);
+      try {
+        const attempt = newId();
+        const authorization = await clientFor({ actor: saved.actor, attempt }).authorize(saved.actor, {
+          scope, state: attempt, redirect_uri: callback.href,
+        });
+        await attempts.set(hash(attempt), pending);
+        return redirect(authorization.href, clear, setCookie(attemptName, attempt, 600));
+      } catch {
+        return redirect('/shelves?book=failed', clear);
+      }
+    }
     if (request.method === 'GET' && url.pathname === callback.pathname) {
       const attempt = cookie(request, attemptName);
       if (!attempt || !url.searchParams.has('state')) return failure('expired');
@@ -90,13 +165,27 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (state !== attempt || session.did !== saved.actor || token.sub !== saved.actor) return failure('account');
         const granted = scopeList(token.scope);
         const missing = scope.split(' ').filter(value => !granted.includes(value));
-        if (scope !== 'atproto' && missing.length) return failure('permissions', { message: 'missing ' + missing.join(' ') });
+        if (scope !== 'atproto' && missing.length) {
+          return saved.pendingShelf ? declined(saved, 'declined') : failure('permissions', { message: 'missing ' + missing.join(' ') });
+        }
         const previous = cookie(request, sessionName);
+        const { pendingShelf, ...signedIn } = saved;
+        if (pendingShelf && (!previous || (await sessions.get(hash(previous)))?.actor !== saved.actor)) return declined(saved, 'other-account');
         if (previous) await sessions.del(hash(previous));
         const id = newId();
-        await sessions.set(hash(id), saved);
-        return redirect('/', setCookie(sessionName, id, cookieAge), setCookie(attemptName, '', 0));
+        await sessions.set(hash(id), signedIn);
+        let next = '/';
+        if (pendingShelf && shelf) {
+          try {
+            next = shelfNotice(await writeShelf(saved.actor, session, pendingShelf));
+            read?.forget?.();
+          } catch (error) {
+            next = '/shelves?book=' + (error?.status === 404 ? 'unavailable' : 'failed');
+          }
+        }
+        return redirect(next, setCookie(sessionName, id, cookieAge), setCookie(attemptName, '', 0));
       } catch (error) {
+        if (saved.pendingShelf) return declined(saved, url.searchParams.has('error') ? 'declined' : 'failed', error);
         return failure(url.searchParams.has('error') ? 'denied' : 'callback', error);
       }
     }
@@ -182,7 +271,9 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (action === 'withdraw') await service.withdraw(group, fields.get('ref'));
         else {
           const kind = fields.get('kind');
-          const source = kind === 'link' ? { kind, url: fields.get('url'), title: fields.get('title') } : { kind, uri: fields.get('uri') };
+          const hiveId = fields.get('hiveId');
+          const source = kind === 'link' ? { kind, url: fields.get('url'), title: fields.get('title') }
+            : { kind, uri: hiveId ? catalogBookUri(hiveId) : fields.get('uri') };
           await service.suggest(group, { source, note: fields.get('note') || undefined, requestId: fields.get('requestId') });
         }
         return redirect('/groups/' + encodeURIComponent(group) + '/suggestions?suggestion=' + (action === 'withdraw' ? 'withdrawn' : 'saved'));

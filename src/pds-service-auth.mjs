@@ -43,9 +43,13 @@ export function groupPdsScopes(audiences, { directory = false, joinAccess = true
 // Use a dedicated AT Protocol OAuth client for MCP PDS grants. The SDK owns
 // DID resolution, DPoP, expiry and refresh. Only the resulting short-lived,
 // method-specific service JWT goes to Group Host.
+// Lets a signed-in reader add books to, and move books between, their own BookHive
+// shelves. No delete. Browser sign-in only; MCP and club Space clients never ask for it.
+export const bookShelfScope = 'repo:buzz.bookhive.book?action=create&action=update';
+
 export function browserPdsScopes(audiences, { readClubSpace = false, joinAccess = false } = {}) {
   const scope = groupPdsScopes(audiences, { joinAccess, memberships: true });
-  return [scope, ...[...new Set(audiences)].flatMap(audience => [
+  return [scope, bookShelfScope, ...[...new Set(audiences)].flatMap(audience => [
     permission(audience, members), ...(readClubSpace ? [permission(audience, spaceRecords)] : []),
   ])].join(' ');
 }

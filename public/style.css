@@ -1157,3 +1157,31 @@ main.sign-in {
   height: 100%;
   object-fit: cover;
 }
+/* Book picker: catalog search, results with covers, and shelf empty states. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book-search-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.book-search-row input[type="search"] { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid #b9ad9f; border-radius: 10px; background: white; }
+.book-results { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
+.book-result { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 1rem; align-items: start; }
+.book-result .cover, .book-pick .cover, .suggested-book .cover { min-height: 104px; padding: 6px; border-left-width: 4px; box-shadow: none; }
+.book-result .cover strong, .book-pick .cover strong, .suggested-book .cover strong { font-size: 0.7rem; }
+.book-result .cover span, .book-result .cover small, .book-result .orbit,
+.book-pick .cover span, .book-pick .cover small, .book-pick .orbit,
+.suggested-book .cover span, .suggested-book .cover small, .suggested-book .orbit { display: none; }
+.book-result h3 { margin: 0; font-size: 1.05rem; }
+.book-result p { margin: 0.2rem 0 0; }
+.book-result form { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.book-pick { display: grid; grid-template-columns: auto 56px minmax(0, 1fr); gap: 0.75rem; align-items: center; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line, #ddd); border-radius: 12px; font-weight: 400; cursor: pointer; }
+.book-pick:has(input:checked) { border-color: var(--navy); box-shadow: 0 0 0 2px #385578; }
+.book-pick strong { display: block; }
+.suggested-book { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0.75rem; align-items: center; }
+.book-picker fieldset { border: 0; padding: 0; margin: 0; }
+.shelf-empty { display: grid; gap: 0.5rem; justify-items: start; }
+.shelf-empty p { margin: 0; color: #5b5149; }
+.paste-link summary { cursor: pointer; font-weight: 600; }
+.paste-link input:not([type="hidden"]) { width: 100%; padding: 10px 14px; border: 1px solid #b9ad9f; border-radius: 10px; background: white; }
+@media (max-width: 480px) {
+  .book-result form { grid-template-columns: 1fr; }
+}
+.suggestion-list { list-style: none; padding: 0; }

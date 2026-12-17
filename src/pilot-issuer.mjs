@@ -18,6 +18,7 @@ import { meetingStart } from './club-setup-fields.mjs';
 import { createReadingPlan, proposeReadingPlan } from './club-reading-plan.mjs';
 import { createFirstMeeting, firstMeetingProposal, firstMeetingScope } from './space-club-schedule.mjs';
 import { bookReference } from './bookhive.mjs';
+import { catalogReader } from './book-cover.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
 import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
@@ -49,7 +50,7 @@ import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-
 export const mcpScope = 'collective:mcp';
 export const joinScope = 'collective:groups:join';
 
-export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}) {
+export async function createPilotIssuer(config, { isSteward: stewardCheck, catalogBook = catalogReader() } = {}) {
   const issuer = new URL(config.issuer);
   const resource = new URL(config.resource);
   if (issuer.protocol !== 'https:' || issuer.href !== issuer.origin + '/'
@@ -190,7 +191,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
       const memberReader = (mcpDiscussion || mcpSuggestions) && clubSpaceReader({ group, host: mcpClub, discussion: true, fetch: mcpFetch,
         credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
       if (mcpSuggestions) {
-        clubSuggestions = async ({ actor }) => spaceClubSuggestions({ actor, group, ...memberReader,
+        clubSuggestions = async ({ actor }) => spaceClubSuggestions({ actor, group, ...memberReader, catalogBook,
           session: await lookupClients.get('club').restore(actor).catch(() => undefined) });
       }
       if (mcpDiscussion) {
@@ -437,7 +438,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
           } };
         }
         if (browserSuggestions) {
-          club.suggestions = async actor => spaceClubSuggestions({ actor, group, ...discussionReader,
+          club.suggestions = async actor => spaceClubSuggestions({ actor, group, ...discussionReader, catalogBook,
             session: await browserClient.restore(actor).catch(() => undefined) });
         }
         if (readClubDiscussion) {
@@ -545,7 +546,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck } = {}
       browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: timedReads(browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
-          scope: browserClientMetadata.scope, read, club, directory })) };
+          scope: browserClientMetadata.scope, read, club, directory, shelf: { catalogBook } })) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       clubAgenda, clubDiscussion, clubSuggestions,
