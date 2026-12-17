@@ -409,7 +409,9 @@ ${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/dis
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">${groupField}<button>Approve MCP rehearsal item</button></form>` : ''}</section>`;
     }
     if (view === 'group-hub') return render(data.group.name,
-      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions }),
+      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions,
+        actions: { schedule: data.canScheduleReading === true, suggest: data.spaceWrites?.suggest?.canAsk === true,
+          newList: data.canManageLists === true ? 'settings' : data.canSeedRehearsal && data.clubSpaceVerifiedAt ? 'rehearsal' : '' } }),
       data.viewer, '/groups');
     const meetingStatus = url.searchParams.get('meeting');
     const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'

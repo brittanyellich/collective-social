@@ -122,7 +122,8 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
     }
     if (!group || !['open', 'approval'].includes(group.joinPolicy)) return;
     return { host, summary: { id: did, name: group.displayName || group.handle,
-      handle: group.handle, joinPolicy: group.joinPolicy } };
+      handle: group.handle, joinPolicy: group.joinPolicy,
+      ...(Number.isSafeInteger(group.memberCount) && group.memberCount >= 0 && { memberCount: group.memberCount }) } };
   }
 
   function withClubs(summary) {

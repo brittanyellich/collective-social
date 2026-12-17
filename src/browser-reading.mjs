@@ -10,6 +10,7 @@ function bookLink(book) {
 function summary(group) {
   const name = group.displayName || group.handle || group.did;
   return { id: group.did, name, description: group.description,
+    ...(Number.isSafeInteger(group.memberCount) && group.memberCount >= 0 && { memberCount: group.memberCount }),
     initials: name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() };
 }
 
@@ -171,7 +172,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
         }
       } catch { incomplete = true; }
     }
-    return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount, ...club }, incomplete };
+    return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount: memberCount ?? selected.summary.memberCount, ...club }, incomplete };
   }
   read.forget = () => shelves.clear();
   return read;

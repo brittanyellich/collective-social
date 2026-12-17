@@ -31,6 +31,7 @@ test('Groups renders only real counts and Collective club tags, with Join, Joine
   const html = await page.text();
   assert.match(html, /<nav aria-label="Main navigation">.*aria-current="page">Groups</);
   assert.match(html, /class="account-menu"/);
+  assert.match(html, /<h2 id="group-discovery-title">Discover groups<\/h2>/);
   assert.doesNotMatch(html, /\d+ members?\b/);
   assert.doesNotMatch(html, /Fridays|weekly|monthly|Meets /i);
   assert.match(html, /<strong>Overcommitted<\/strong><small>A podcast book club<\/small><span class="my-group-meta"><span class="group-tag">Book club<\/span>/);
@@ -87,4 +88,14 @@ test('the group page shows only authorized member faces and existing list links'
   assert.match(page, /href="\/groups\/did%3Aplc%3Aoveraaaaaaaaaaaaaaaaaaaa\/lists#list-l1">Open list</);
   assert.match(page, /\/suggestions">See suggestions</);
   assert.doesNotMatch(page, /New list|Add a book/);
+});
+
+test('member counts show wherever the payload carries one, and only there', async t => {
+  serve(t, () => ({ viewer, groups: [{ id: did('mine'), name: 'Counted', initials: 'C', memberCount: 3 }, { id: did('two'), name: 'Uncounted', initials: 'U' }],
+    directory: { query: '', clubs: false, groups: [{ id: did('pub'), name: 'Public', joinPolicy: 'open', memberCount: 12 }, { id: did('anon'), name: 'Anon', joinPolicy: 'open' }] } }));
+  const html = await (await visit('/groups')).text();
+  assert.match(html, /<strong>Counted<\/strong><span class="my-group-meta"><span>3 members<\/span>/);
+  assert.match(html, /<strong>Uncounted<\/strong><\/span>/);
+  assert.match(html, /<h3>Public<\/h3><p class="discovered-group-count">12 members<\/p>/);
+  assert.match(html, /<h3>Anon<\/h3><\/div>/);
 });

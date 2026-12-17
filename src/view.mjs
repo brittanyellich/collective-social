@@ -210,7 +210,7 @@ function discoveredCard(group, directory) {
     : directory.canJoin ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
 <button class="group-join" aria-label="${verb} ${h(name)}">${verb}</button></form>` : '';
   return `<article class="discovered-group"><div class="discovered-group-head"><span class="group-icon tone-${tone(group.id)}" aria-hidden="true">${h(initialsOf(name))}${face(group.id)}</span>
-<div><h3>${h(name)}</h3>${group.handle && group.handle !== name ? `<p>@${h(group.handle)}</p>` : ''}</div></div>
+<div><h3>${h(name)}</h3>${memberCount(group.memberCount) ? `<p class="discovered-group-count">${memberCount(group.memberCount)}</p>` : ''}${group.handle && group.handle !== name ? `<p>@${h(group.handle)}</p>` : ''}</div></div>
 <div class="discovered-group-foot"><div class="discovered-group-tags">${group.clubs > 0 ? `<span class="group-tag">${group.clubs} book club${group.clubs === 1 ? '' : 's'} on Collective</span>` : ''}
 ${group.joined ? '' : `<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>`}</div>
 ${action}</div></article>`;
@@ -227,7 +227,7 @@ ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : 
     : directory.clubs ? `<p class="group-empty">No groups with a book club on Collective${directory.query ? ' match this search' : ''}.</p>`
     : `<p class="group-empty">${directory.query ? 'No public groups match this search.' : 'No public clubs found.'}</p>`);
   const discover = directory ? `<section class="group-discovery" aria-labelledby="group-discovery-title">
-<div class="group-directory-heading"><div><h2 id="group-discovery-title">Discover clubs</h2><p>Find people reading what you’re reading.</p></div><form action="/groups" method="get">
+<div class="group-directory-heading"><div><h2 id="group-discovery-title">Discover groups</h2><p>Find people reading what you’re reading.</p></div><form action="/groups" method="get">
 <label for="group-search" class="visually-hidden">Search groups</label><div class="group-search-input"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}" aria-describedby="group-search-status">
 <ul id="group-search-suggestions" class="group-suggestions" role="listbox" aria-label="Group suggestions" hidden></ul></div><button>Search</button>
 <p id="group-search-status" class="visually-hidden" role="status" aria-live="polite"></p>
@@ -250,7 +250,7 @@ const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can
   : policy.kind === 'selectedRoles' ? 'Can add: ' + policy.roles.join(', ')
   : 'Can add: selected members';
 
-export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false } = {}) {
+export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false, actions = {} } = {}) {
   const base = groupLink(group.id);
   const club = group.club;
   const section = club?.sections.find(item => item.id === club.current);
@@ -280,14 +280,16 @@ ${meetings.length ? `<ul class="group-hub-meetups" aria-label="Next meetups">${m
 <strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
 ${meetupWhere(meeting)}
 ${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</li>`).join('')}</ul>` : ''}</div>
-<a class="button" href="${base}/club">${book && section ? 'Club details' : 'Open book club'}</a></div></section>
-<section class="group-hub-lists" aria-labelledby="group-hub-lists-title"><h2 id="group-hub-lists-title">Lists</h2>
+<div class="group-hub-book-actions">${actions.schedule ? `<a class="button" href="${base}/club">Schedule a reading</a>` : ''}
+<a class="${actions.schedule ? 'group-hub-secondary' : 'button'}" href="${base}/club">${book && section ? 'Club details' : 'Open book club'}</a></div></div></section>
+<section class="group-hub-lists" aria-labelledby="group-hub-lists-title"><div class="group-hub-section-head"><h2 id="group-hub-lists-title">Lists</h2>
+${actions.newList ? `<a href="${actions.newList === 'settings' ? base + '/settings' : base + '#club-space'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New list</a>` : ''}</div>
 ${lists.length || hasSuggestions ? `<div class="group-hub-list-grid">${lists.map(list => `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>${h(list.name)}</h3>
 <p>Group Space · ${h(listContribution(list.policy))}</p></div><span class="group-count">${list.count} ${list.count === 1 ? 'item' : 'items'}</span></div>
 ${list.count ? '' : '<p class="group-hub-empty">This list is empty.</p>'}
-<a href="${base}/lists#list-${path(list.id)}">Open list</a></article>`).join('')}
+<div class="group-hub-list-actions">${list.canAddLink ? `<a class="button" href="${base}/lists#list-${path(list.id)}">Add a book</a>` : ''}<a href="${base}/lists#list-${path(list.id)}">Open list</a></div></article>`).join('')}
 ${hasSuggestions ? `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>Book suggestions</h3><p>Ideas for the next book club pick</p></div></div>
-<a href="${base}/suggestions">See suggestions</a></article>` : ''}</div>` : ''}
+<div class="group-hub-list-actions">${actions.suggest ? `<a class="button" href="${base}/suggestions#suggest-query">Suggest a book</a>` : ''}<a href="${base}/suggestions">See suggestions</a></div></article>` : ''}</div>` : ''}
 ${!lists.length ? hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>' : ''}
 </section></div>
 <aside class="group-hub-reading" aria-labelledby="group-hub-reading-title"><h2 id="group-hub-reading-title">What members are reading</h2>

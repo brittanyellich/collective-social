@@ -2170,3 +2170,46 @@ a.home-shelves-open {
 .group-suggestions small {
   display: block;
 }
+
+.group-hub-book-actions,
+.group-hub-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.group-hub-book-actions {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.group-hub-list-actions {
+  margin-top: auto;
+}
+
+.group-hub-list-actions a:not(.button),
+.group-hub-secondary {
+  font-weight: 600;
+}
+
+.group-hub-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.group-hub-section-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .group-hub-book-actions {
+    align-items: flex-start;
+  }
+}
