@@ -82,16 +82,16 @@ export async function mcp(request, service) {
     (args) => service.review(args.book, args.stars, args.review));
   if (service.finishSection) tool('collective_finish_section', 'Mark the selected section as read and unlock its spoilers for the signed-in member.',
     section, true, ({ group: id, section: sectionId }) => service.finishSection(id, sectionId));
-  tool('collective_discussion', 'Read posts and replies in a specific club section.', section, false,
+  tool('collective_discussion', 'Read posts and replies in a specific club section from the group\'s index, which can lag recent writes: a missing new post is not proof it failed.', section, false,
     (args) => service.thread(args.group, args.section));
-  tool('collective_post', 'Post in a specific club section. Supply parent when replying and reuse requestId on retry.',
+  tool('collective_post', 'Post in a specific club section, saved to your own PDS. Supply parent when replying. It can take a while to appear in collective_discussion; re-read later rather than posting again, and reuse the same requestId on any retry so it is not duplicated.',
     section.merge(viewer.discussionSpoilers ? post.extend({ spoiler: z.boolean().optional() }) : post), true, ({ group: groupId, section: sectionId, ...input }) => service.post(groupId, sectionId, input));
   if (service.suggestions) {
-    tool('collective_suggestions', "Read members' suggestions for a club, newest first.", group, false, ({ group: id }) => service.suggestions(id));
-    tool('collective_suggest', 'Suggest a book, episode, or HTTPS link to your club as yourself. Reuse requestId when retrying.',
+    tool('collective_suggestions', "Read members' suggestions for a club, newest first, from the group's index, which can lag recent writes: a missing new suggestion is not proof it failed.", group, false, ({ group: id }) => service.suggestions(id));
+    tool('collective_suggest', 'Suggest a book, episode, or HTTPS link to your club as yourself, saved to your own PDS. It can take a while to appear in collective_suggestions; re-read later rather than suggesting again, and reuse the same requestId on any retry so it is not duplicated.',
       group.extend({ source: listSource, note: z.string().trim().max(500).optional(), requestId: retryId }), true,
       ({ group: id, ...input }) => service.suggest(id, input));
-    tool('collective_withdraw_suggestion', 'Withdraw one of your own suggestions by its ref.', group.extend({ ref: z.string().max(1200) }), true,
+    tool('collective_withdraw_suggestion', 'Withdraw one of your own suggestions by its ref. withdrawn means your PDS confirmed the record is not there (deletes are idempotent); collective_suggestions may still list it until the group index catches up.', group.extend({ ref: z.string().max(1200) }), true,
       ({ group: id, ref }) => service.withdrawSuggestion(id, ref));
   }
   if (service.scheduleMeeting) {
