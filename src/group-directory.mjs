@@ -27,18 +27,11 @@ function decodeCursor(cursor) {
   } catch { return {}; }
 }
 
-async function mapLimit(items, limit, work) {
-  const results = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await work(items[index]).then(value => ({ status: 'fulfilled', value }),
-        reason => ({ status: 'rejected', reason }));
-    }
-  }));
-  return results;
-}
+const defaultWait = ms => {
+  let id;
+  const promise = new Promise(resolve => { id = setTimeout(resolve, ms); });
+  return { promise, cancel: () => clearTimeout(id) };
+};
 
 // Clubs Collective itself configured. Schedule, discussion and rehearsal
 // Spaces all belong to one club per group, so each group counts once.
@@ -53,8 +46,9 @@ export function knownClubCounts(clubSpaces = []) {
 // Discovery enumerates repos on the configured Group Hosts only. Each
 // candidate is verified like a listing; joinGroup never trusts the cache.
 export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, readPublicMeta, credential,
-  fetch = globalThis.fetch, knownClubs = new Map(), enumerate = true, pageSize = 50, maxPages = 2, concurrency = 6, cacheTtl = 60_000, now = Date.now }) {
+  fetch = globalThis.fetch, knownClubs = new Map(), enumerate = true, pageSize = 25, maxPages = 2, concurrency = 6, maxNew = 24, deadline = 2500, wait = defaultWait, cacheTtl = 60_000, now = Date.now }) {
   const verified = new Map();
+  const inflight = new Map();
   const uniqueHosts = [...new Map(hosts.map(host => [host.audience, host])).values()];
   async function xrpc(host, method, params, actor, body) {
     const url = new URL(`/xrpc/${method}`, host.origin);
@@ -90,13 +84,27 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
     }
   }
 
-  async function cachedGroup(did, hint) {
+  function fresh(did, hint) {
     const hit = verified.get(did);
-    if (hit && hit.expires > now() && (!hint || !hit.value || hit.value.host.audience === hint.audience)) return hit.value;
-    const value = await publicGroup(did, hint);
-    verified.set(did, { value, expires: now() + cacheTtl });
-    if (verified.size > 2000) verified.delete(verified.keys().next().value);
-    return value;
+    if (hit && hit.expires > now() && (!hint || !hit.value || hit.value.host.audience === hint.audience)) return hit;
+  }
+
+  // Concurrent viewers share one verification per DID; it keeps running
+  // past a request deadline so the next page finds it cached.
+  function cachedGroup(did, hint) {
+    const hit = fresh(did, hint);
+    if (hit) return Promise.resolve(hit.value);
+    const key = did + ' ' + (hint?.audience ?? '');
+    let pending = inflight.get(key);
+    if (!pending) {
+      pending = publicGroup(did, hint).then(value => {
+        verified.set(did, { value, expires: now() + cacheTtl });
+        if (verified.size > 2000) verified.delete(verified.keys().next().value);
+        return value;
+      }).finally(() => inflight.delete(key));
+      inflight.set(key, pending);
+    }
+    return pending;
   }
 
   async function verifyOn(host, did) {
@@ -150,51 +158,127 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       }
       return { groups: [...results.values()], incomplete };
     },
+    // Each request verifies at most maxNew uncached candidates within the
+    // deadline. The cursor resumes at the first unfinished candidate of each
+    // source (page start + skip), so nothing is skipped.
     async discoverGroups({ query = '', cursor, clubs: clubsOnly = false } = {}) {
       const state = decodeCursor(cursor);
       const first = !cursor;
-      const candidates = new Map(first ? [...(clubsOnly ? knownClubs.keys() : listings.keys())].map(did => [did, undefined]) : []);
+      const timer = wait(deadline);
+      let expired = false;
+      const timeout = timer.promise.then(() => { expired = true; });
       let incomplete = false;
-      const next = {};
-      if (!clubsOnly && (first || state.i)) {
-        const page = index?.candidates(first ? undefined : state.i) ?? { dids: [] };
-        for (const did of page.dids) if (!candidates.has(did)) candidates.set(did, undefined);
-        if (page.nextCursor) next.i = page.nextCursor;
-      }
-      if (!clubsOnly && enumerate && (first || state.h !== undefined)) {
-        let hostIndex = Number.isInteger(state.h) ? state.h : 0;
-        let repoCursor = first ? undefined : state.c;
-        for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length; pages += 1) {
-          const host = uniqueHosts[hostIndex];
-          try {
-            const result = await xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) });
-            for (const repo of result?.repos ?? []) {
-              if (repo?.active !== false && groupDid.test(repo?.did) && !candidates.has(repo.did)) {
-                candidates.set(repo.did, listings.has(repo.did) ? undefined : host);
+      const sources = [];
+      try {
+        const head = first ? [...(clubsOnly ? knownClubs.keys() : listings.keys())]
+          : (Array.isArray(state.p) ? state.p.filter(did => listings.has(did) || knownClubs.has(did)) : []);
+        if (head.length) sources.push({ items: head.map(did => [did]), resume: k => ({ p: head.slice(k) }) });
+        if (!clubsOnly && index && (first || typeof state.i === 'string')) {
+          const after = first ? '' : state.i;
+          const skip = first ? 0 : Math.max(0, Number(state.is) || 0);
+          const page = index.candidates(after || undefined);
+          const dids = page.dids.slice(skip);
+          sources.push({ items: dids.map(did => [did]), resume: k => k < dids.length
+            ? { i: after, is: skip + k } : page.nextCursor ? { i: page.nextCursor } : {} });
+        }
+        if (!clubsOnly && enumerate && (first || Number.isInteger(state.h))) {
+          let hostIndex = first ? 0 : state.h;
+          let repoCursor = first ? undefined : state.c;
+          let skip = first ? 0 : Math.max(0, Number(state.s) || 0);
+          for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length && !expired; pages += 1) {
+            const host = uniqueHosts[hostIndex];
+            const start = { h: hostIndex, ...(repoCursor && { c: repoCursor }) };
+            let next;
+            try {
+              const result = await Promise.race([
+                xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) }), timeout]);
+              if (expired) {
+                sources.push({ repo: true, items: [], resume: () => ({ ...start, ...(skip && { s: skip }) }) });
+                break;
               }
+              const repos = (result?.repos ?? []).slice(skip);
+              const items = repos.map(repo => repo?.active !== false && groupDid.test(repo?.did)
+                ? [repo.did, listings.has(repo.did) ? undefined : host] : undefined);
+              const offset = skip;
+              next = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
+              const after = next ? { h: hostIndex, c: next } : hostIndex + 1 < uniqueHosts.length ? { h: hostIndex + 1 } : {};
+              sources.push({ repo: true, items, resume: k => k < items.length ? { ...start, s: offset + k } : after });
+            } catch {
+              incomplete = true;
             }
-            repoCursor = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
-          } catch {
-            incomplete = true;
-            repoCursor = undefined;
+            skip = 0;
+            if (next) repoCursor = next;
+            else { hostIndex += 1; repoCursor = undefined; }
           }
-          if (!repoCursor) hostIndex += 1;
+          if (!expired && hostIndex < uniqueHosts.length) {
+            sources.push({ repo: true, items: [], resume: () => ({ h: hostIndex, ...(repoCursor && { c: repoCursor }) }) });
+          }
         }
-        if (hostIndex < uniqueHosts.length) Object.assign(next, { h: hostIndex, ...(repoCursor && { c: repoCursor }) });
+
+        const seen = new Set();
+        const work = [];
+        for (const source of sources) {
+          source.results = source.items.map(() => undefined);
+          source.items.forEach((item, position) => {
+            if (!item || seen.has(item[0])) {
+              source.results[position] = { status: 'fulfilled' };
+              return;
+            }
+            seen.add(item[0]);
+            work.push({ source, position, item });
+          });
+        }
+        let started = 0;
+        let cursorAt = 0;
+        const pool = Array.from({ length: Math.min(concurrency, work.length) }, async () => {
+          while (cursorAt < work.length && !expired) {
+            const job = work[cursorAt];
+            const [did, hint] = job.item;
+            if (!fresh(did, hint)) {
+              if (started >= maxNew) return;
+              started += 1;
+            }
+            cursorAt += 1;
+            job.source.results[job.position] = await cachedGroup(did, hint).then(value => ({ status: 'fulfilled', value }),
+              reason => ({ status: 'rejected', reason }));
+          }
+        });
+        await Promise.race([Promise.all(pool), timeout]);
+      } finally {
+        timer.cancel();
       }
+
       const groups = [];
+      const next = {};
       const search = query.trim().toLowerCase();
-      const summaries = await mapLimit([...candidates], concurrency, ([did, hint]) => cachedGroup(did, hint));
-      for (const item of summaries) {
-        if (item.status === 'rejected') {
-          incomplete = true;
-          continue;
+      let cut = false;
+      let repoHeld = false;
+      for (const source of sources) {
+        const results = source.results ?? [];
+        const unfinished = results.findIndex(result => !result);
+        // Repo pages are sequential: resume at the first unfinished one.
+        if (!source.repo || !repoHeld) {
+          if (source.repo) for (const key of ['h', 'c', 's']) delete next[key];
+          Object.assign(next, source.resume(unfinished < 0 ? results.length : unfinished));
         }
-        const group = item.value && withClubs(item.value.summary);
-        if (group && (!clubsOnly || group.clubs) && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
-          groups.push(group);
+        if (unfinished >= 0) {
+          cut = true;
+          if (source.repo) repoHeld = true;
+        }
+        for (const item of results) {
+          if (!item) continue;
+          if (item.status === 'rejected') {
+            incomplete = true;
+            continue;
+          }
+          const group = item.value && withClubs(item.value.summary);
+          if (group && (!clubsOnly || group.clubs) && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
+            groups.push(group);
+          }
         }
       }
+      if (cut || expired) incomplete = true;
+      if (Array.isArray(next.p) && !next.p.length) delete next.p;
       return { groups, ...(Object.keys(next).length && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
     },
     // Typeahead reads only summaries Discover already verified and cached,
