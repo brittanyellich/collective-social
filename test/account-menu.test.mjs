@@ -19,11 +19,13 @@ const maya = { cookie: 'collective_demo=maya' };
 test('header has an accessible account menu with profile, connect and sign out', async () => {
   const page = await request('/profile', { headers: maya });
   const body = await page.text();
-  assert.match(body, /<details class="account-menu"><summary class="account" aria-label="Account menu" aria-haspopup="menu" aria-controls="account-menu-items"/);
-  assert.match(body, /id="account-menu-items" role="menu" aria-label="Account"/);
-  assert.match(body, /<a role="menuitem" href="\/profile" aria-current="page">Profile<\/a>/);
-  assert.match(body, /<a role="menuitem" href="\/connect" data-connect-agent>Connect your agent<\/a>/);
-  assert.match(body, /<form method="post" action="\/sign-out"><button role="menuitem">Switch reader<\/button><\/form>/);
+  assert.match(body, /<details class="account-menu"><summary class="account" aria-label="Account menu" aria-controls="account-menu-items"/);
+  assert.match(body, /id="account-menu-items">/);
+  assert.match(body, /<a data-menu-item href="\/profile" aria-current="page">Profile<\/a>/);
+  assert.match(body, /<a data-menu-item href="\/connect" data-connect-agent>Connect your agent<\/a>/);
+  assert.match(body, /<form method="post" action="\/sign-out"><button data-menu-item>Switch reader<\/button><\/form>/);
+  // No menu roles until the script binds arrow keys.
+  assert.doesNotMatch(body, /role="menu(item)?"|aria-haspopup/);
   assert.match(body, /<dialog class="connect-dialog" id="connect-agent" aria-labelledby="connect-agent-title">/);
   assert.match(body, /<script src="\/account-menu.js" defer><\/script>/);
 });

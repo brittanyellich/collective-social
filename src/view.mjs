@@ -50,13 +50,13 @@ function wordmark() {
   return '<a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>';
 }
 
-// <details> keeps the menu usable without scripts; account-menu.js adds menu keys and the dialog.
+// Plain <details> disclosure without scripts; account-menu.js adds menu roles only when it binds the keys.
 function accountMenu(viewer, current, { signOut = '/browser/logout', mcpUrl, demo } = {}) {
-  return `<details class="account-menu"><summary class="account" aria-label="Account menu" aria-haspopup="menu" aria-controls="account-menu-items"${current === '/profile' ? ' data-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</summary>
-<div class="account-menu-items" id="account-menu-items" role="menu" aria-label="Account">
-<a role="menuitem" href="/profile"${current === '/profile' ? ' aria-current="page"' : ''}>Profile</a>
-<a role="menuitem" href="/connect" data-connect-agent>Connect your agent</a>
-<form method="post" action="${h(signOut)}"><button role="menuitem">${demo ? 'Switch reader' : 'Sign out'}</button></form></div></details>
+  return `<details class="account-menu"><summary class="account" aria-label="Account menu" aria-controls="account-menu-items"${current === '/profile' ? ' data-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</summary>
+<div class="account-menu-items" id="account-menu-items">
+<a data-menu-item href="/profile"${current === '/profile' ? ' aria-current="page"' : ''}>Profile</a>
+<a data-menu-item href="/connect" data-connect-agent>Connect your agent</a>
+<form method="post" action="${h(signOut)}"><button data-menu-item>${demo ? 'Switch reader' : 'Sign out'}</button></form></div></details>
 ${mcpUrl ? `<dialog class="connect-dialog" id="connect-agent" aria-labelledby="connect-agent-title">${connectAgent(mcpUrl, 'connect-agent-title')}
 <form method="dialog"><button class="quiet">Close</button></form></dialog>` : ''}`;
 }

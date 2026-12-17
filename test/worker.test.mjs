@@ -364,6 +364,6 @@ test('the account menu dialog shows how to connect an agent over MCP', async () 
   assert.match(page, /<h2 id="connect-agent-title">Connect your agent<\/h2>/);
   assert.match(page, />https:\/\/collectivesocial.app\/mcp<\/code>/);
   assert.match(page, />claude mcp add --transport http collective https:\/\/collectivesocial.app\/mcp<\/code>/);
-  assert.match(page, /action="\/browser\/logout"><button role="menuitem">Sign out</);
+  assert.match(page, /action="\/browser\/logout"><button data-menu-item>Sign out</);
   assert.doesNotMatch(profileView({ id: 'x', name: 'maya' }, { statuses: [], shelves: [] }), /connect-agent/);
 });

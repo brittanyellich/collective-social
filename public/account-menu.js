@@ -2,8 +2,14 @@
   const menu = document.querySelector('.account-menu');
   if (!menu) return;
   const toggle = menu.querySelector('summary');
-  const items = () => [...menu.querySelectorAll('[role="menuitem"]')];
+  const list = menu.querySelector('.account-menu-items');
+  const items = () => [...menu.querySelectorAll('[data-menu-item]')];
+  // Menu semantics only once the arrow-key handlers below exist.
+  toggle.setAttribute('aria-haspopup', 'menu');
   toggle.setAttribute('aria-expanded', 'false');
+  list.setAttribute('role', 'menu');
+  list.setAttribute('aria-label', 'Account');
+  items().forEach(item => item.setAttribute('role', 'menuitem'));
   const setOpen = (open, focus) => {
     menu.open = open;
     toggle.setAttribute('aria-expanded', String(open));
@@ -20,7 +26,7 @@
       setOpen(true, event.key === 'ArrowUp' ? 'last' : 'first');
     } else if (event.key === 'Escape' && menu.open) { event.preventDefault(); close(true); }
   });
-  menu.querySelector('[role="menu"]').addEventListener('keydown', (event) => {
+  list.addEventListener('keydown', (event) => {
     const list = items();
     const index = list.indexOf(document.activeElement);
     const moves = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: list.length - 1 };
@@ -40,7 +46,8 @@
       close(false);
       dialog.showModal();
     });
-    dialog.addEventListener('close', () => toggle.focus());
+    // After the browser's own focus restore, which targets the now-hidden menu item.
+    dialog.addEventListener('close', () => setTimeout(() => toggle.focus()));
   }
 
   for (const button of document.querySelectorAll('[data-copy]')) {
