@@ -482,8 +482,8 @@ such as Claude.ai, Claude Code and Codex register themselves (RFC 7591) at
 
 Registration is open, so the issuer accepts only public clients
 (`token_endpoint_auth_method: none`, PKCE S256 required; `plain` and missing
-challenges are rejected) using the `authorization_code` and optional
-`refresh_token` grants. One to five redirect URIs of up to 512 characters each:
+challenges are rejected) using both the `authorization_code` and
+`refresh_token` grants (the default when `grant_types` is omitted). One to five redirect URIs of up to 512 characters each:
 
 - `registration.policy: "open"` (default) accepts any public HTTPS redirect in
   canonical form: lowercase letter/digit/hyphen hostname with at least one dot,
