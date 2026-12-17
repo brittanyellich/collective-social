@@ -9,6 +9,13 @@ export const purpose = 'Collective is for book clubs and reading groups on the A
 
 export const serverInstructions = 'Call collective_groups first; read collective_discussion before posting; reuse requestId on retry, never re-post.';
 
+// Only when this connection lacks collective_groups does the server say so,
+// instead of pointing the agent at a tool it cannot call.
+export function instructionsFor(tools) {
+  return !tools || tools.includes('collective_groups') ? serverInstructions
+    : `${serverInstructions} This connection has no collective_groups: reconnect and approve ${membershipScope} to use it.`;
+}
+
 const scopeInfo = {
   'collective:mcp': { required: true, what: 'Connect to Collective’s MCP server. Every tool needs it.' },
   'collective:groups:join': { what: 'Join an open group, or ask to join one (collective_join_group).' },

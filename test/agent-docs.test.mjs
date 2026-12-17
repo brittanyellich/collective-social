@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import worker from '../src/worker.mjs';
-import { serverInstructions } from '../src/agent-docs.mjs';
+import { instructionsFor, serverInstructions } from '../src/agent-docs.mjs';
 
 const base = 'https://collective.test';
 const issuer = 'https://auth.collective.test';
@@ -69,7 +69,10 @@ test('MCP initialize returns the agent instructions, with client-added query par
   t.after(() => client.close());
   await client.connect(new StreamableHTTPClientTransport(new URL('/mcp?codemode=false', base), {
     fetch, requestInit: { headers: { authorization: 'Bearer fixture' } } }));
-  assert.equal(client.getInstructions(), serverInstructions);
+  // The fixture grant exposes only collective_discover_groups.
+  assert.equal(client.getInstructions(), instructionsFor(['collective_discover_groups']));
+  assert.match(client.getInstructions(), /^Call collective_groups first; .* reconnect and approve collective:groups:read/);
+  assert.equal(instructionsFor(['collective_groups', 'collective_discussion']), serverInstructions);
   assert.ok((await client.listTools()).tools.some(({ name }) => name === 'collective_discover_groups'));
 });
 

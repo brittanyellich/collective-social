@@ -6,7 +6,7 @@ import { groupDid, maxDiscoveryCursor, membershipScope } from './group-directory
 import { clubAgendaScope, groupHandle, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
-import { serverInstructions } from './agent-docs.mjs';
+import { instructionsFor } from './agent-docs.mjs';
 
 export const key = z.string().regex(/^[a-zA-Z0-9._-]{1,128}$/);
 export const stars = z.coerce.number().int().min(1).max(10);
@@ -44,10 +44,10 @@ export async function resolveGroupInput(service, input) {
 }
 
 export async function mcp(request, service) {
-  const server = new McpServer({ name: 'collective-social', version: '0.1.0' }, { instructions: serverInstructions });
-  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   const viewer = await service.viewer();
   const enabledTools = viewer.mcpTools;
+  const server = new McpServer({ name: 'collective-social', version: '0.1.0' }, { instructions: instructionsFor(enabledTools) });
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   function tool(name, description, inputSchema, writes, run) {
     if (enabledTools && !enabledTools.includes(name)) return;
     server.registerTool(name, { description, inputSchema: inputSchema.strict(),
