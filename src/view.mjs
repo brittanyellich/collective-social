@@ -52,7 +52,7 @@ function wordmark() {
 
 // Plain <details> disclosure without scripts; account-menu.js adds menu roles only when it binds the keys.
 function accountMenu(viewer, current, { signOut = '/browser/logout', mcpUrl, demo } = {}) {
-  return `<details class="account-menu"><summary class="account" aria-label="Account menu" aria-controls="account-menu-items"${current === '/profile' ? ' data-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</summary>
+  return `<details class="account-menu"><summary class="account" aria-label="Account menu" aria-controls="account-menu-items"${current === '/profile' ? ' data-current="page"' : ''}><span class="avatar" aria-hidden="true">${h(viewer.name.slice(0, 1).toUpperCase())}${face(viewer.id)}</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></summary>
 <div class="account-menu-items" id="account-menu-items">
 <a data-menu-item href="/profile"${current === '/profile' ? ' aria-current="page"' : ''}>Profile</a>
 <a data-menu-item href="/connect" data-connect-agent>Connect your agent</a>
@@ -118,17 +118,83 @@ ${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed
 </div></section><script src="/sign-in.js" defer></script>`;
 }
 
-export function home(viewer, groups, first) {
-  const chapter = first?.club?.sections.find(({ id }) => id === first.club.current);
-  return `<div class="columns"><div class="stack"><h1>Welcome, ${h(viewer.name.split(' ')[0])}</h1>
-${first && chapter ? `<section class="hero"><span class="mini-book" aria-hidden="true"></span><div><p class="eyebrow">${h(first.name)}</p>
-<h2>${h(chapter.name)}</h2><p>${h(chapter.range)}</p></div>${pill('Open club', groupLink(first.id) + (first.id.startsWith('did:') ? '/club' : ''))}</section>` : ''}
-<section><h2>What members are reading</h2>
-${first?.reading?.length ? first.reading.map(({ member, book }) => `<a class="row" href="${h(bookTarget(book))}">
-<span class="avatar">${h(member[0])}</span><div><strong>${h(member)}</strong> is reading <b>${h(book.value.title)}</b>
-<p>${h(first.name)}</p></div></a>`).join('') : '<p>No reading activity to show yet.</p>'}</section></div>
-<aside class="stack"><section class="panel"><h2>Your groups</h2>${groups.map((group) => `<a class="group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}${face(group.id)}</span><div><strong>${h(group.name)}</strong><p>${h(group.description)}</p></div></a>`).join('')}
-<a href="/groups">View groups</a></section><section class="panel green"><h2>Your shelves</h2><p>Pick up where you left off.</p><a href="/shelves">Open shelves</a></section></aside></div>`;
+const tones = 4;
+const tone = value => [...String(value ?? '')].reduce((sum, character) => sum + character.codePointAt(0), 0) % tones;
+// A colored block with the title, with the BookHive cover laid over it when there is one.
+function homeCover(className, title, hiveId, caption = '') {
+  const image = coverUrl(hiveId);
+  return `<div class="${className} tone-${tone(title)}" aria-hidden="true"><strong>${h(short(title))}</strong>${caption ? `<small>${h(caption)}</small>` : ''}${image ? `<img src="${h(image)}" alt="" loading="lazy">` : ''}</div>`;
+}
+const future = meeting => Date.parse(meeting?.startsAt) >= Date.now();
+export function nextMeetup(club) {
+  const upcoming = (club?.meetings ?? []).map(({ meeting }) => meeting).filter(future)
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return upcoming[0] ?? (future(club?.meeting) ? club.meeting : undefined);
+}
+// The due date comes only from the upcoming meetup scheduled for the current section.
+export function sectionDue(club) {
+  const entry = club?.meetings
+    ? club.meetings.find(item => item.section?.id === club.current && (!club.eventKey || item.eventKey === club.eventKey))
+    : club?.meeting && { meeting: club.meeting };
+  return future(entry?.meeting) ? entry.meeting.startsAt : undefined;
+}
+const clubLink = group => groupLink(group.id) + (group.id.startsWith('did:') ? '/club' : '');
+
+function clubCard(group, canWrite) {
+  const club = group.club;
+  const book = group.list?.find(item => item.id === club.book);
+  const section = club.sections?.find(({ id }) => id === club.current);
+  const due = sectionDue(club);
+  const facts = [section && ['This section', [section.name, section.range].filter(Boolean).join(' · ')], due && ['Due', date(due)]].filter(Boolean);
+  const completion = club.completion;
+  return `<section class="home-club" aria-labelledby="home-club-title">
+${book ? homeCover('home-club-cover', book.value.title, book.value.hiveId, 'Book club pick') : ''}
+<div class="home-club-body"><p class="home-club-eyebrow"><span aria-hidden="true"></span>${h(group.name)}${book ? ' · reading now' : ''}</p>
+<h2 id="home-club-title">${h(book?.value.title ?? section?.name ?? group.name)}</h2>
+${facts.length ? `<div class="home-club-facts">${facts.map(([name, value]) => `<div><p>${h(name)}</p><p>${h(value)}</p></div>`).join('')}</div>` : ''}
+<div class="home-club-actions">${section && canWrite && !completion?.viewerFinished
+    ? `<form method="post" action="${threadLink(group.id, section.id)}/finish"><button>Mark section read</button></form>` : ''}
+${completion?.viewerFinished ? '<p class="home-club-done">You finished this section.</p>' : ''}
+<a class="home-club-open" href="${h(clubLink(group))}">Open group</a></div></div></section>`;
+}
+
+function readingCard(item) {
+  const { title, hiveId } = item.book.value;
+  return `<article class="home-read"><a href="${h(bookTarget(item.book))}">${homeCover('home-read-cover', title, hiveId)}<h3>${h(title)}</h3></a>
+<div class="home-read-by"><span class="avatar" aria-hidden="true">${h(Array.from(item.name ?? '?')[0]?.toUpperCase())}${face(item.did)}</span>
+<p><strong>${h(item.name)}</strong>${item.handle && item.handle !== item.name ? ` <span class="home-read-handle">@${h(item.handle)}</span>` : ''}${item.group ? `<br>${h(item.group)}` : ''}</p></div></article>`;
+}
+
+export const homeLimit = 6;
+
+// reading: { source: 'follows' | 'members', items }. profile: public Bluesky profile, if it loaded.
+export function home(viewer, groups, first, { profile, reading = { items: [] }, shelf = [], all = false, canWrite = false } = {}) {
+  const handle = profile?.handle || (viewer.name !== viewer.id ? viewer.name : '');
+  const name = profile?.displayName || handle || viewer.name;
+  const club = first?.club ? first : undefined;
+  const meetup = nextMeetup(club?.club);
+  const items = all ? reading.items.slice(0, 24) : reading.items.slice(0, homeLimit);
+  const heading = reading.source === 'follows' ? 'What people you follow are reading' : 'What members are reading';
+  const spines = shelf.slice(0, 5);
+  return `<div class="home"><div class="home-welcome"><div>${handle ? `<p>${h(handle)}</p>` : ''}<h1>Welcome back, ${h(name)}</h1></div>
+${meetup ? `<p>Next meetup: <strong><time datetime="${h(meetup.startsAt)}">${h(date(meetup.startsAt))}</time></strong></p>` : ''}</div>
+<div class="home-grid"><div class="home-main">
+${club ? clubCard(club, canWrite) : groups.length ? '' : `<section class="home-empty"><h2>Find your book club</h2><p>Join a group to see its current book, this week’s section and the next meetup here.</p>${pill('Discover clubs', '/groups')}</section>`}
+<section class="home-reading" aria-labelledby="home-reading-title"><div class="home-section-head"><h2 id="home-reading-title">${heading}</h2>
+${!all && reading.items.length > homeLimit ? '<a href="/?reading=all">See all</a>' : ''}</div>
+${items.length ? `<div class="home-reads">${items.map(readingCard).join('')}</div>`
+    : '<p>Nothing to show yet. When people you follow mark a book as reading on BookHive, it shows up here.</p>'}</section></div>
+<aside class="home-aside"><section class="home-groups" aria-labelledby="home-groups-title"><h2 id="home-groups-title">Your groups</h2>
+${groups.length ? groups.map(group => {
+    const detail = group.id === club?.id && meetup ? 'Next meetup ' + date(meetup.startsAt) : group.description;
+    return `<a class="home-group" href="${groupLink(group.id)}"><span class="group-icon" aria-hidden="true">${h(group.initials)}${face(group.id)}</span>
+<span><strong>${h(group.name)}</strong>${detail ? `<small>${h(detail)}</small>` : ''}</span></a>`;
+  }).join('') : '<p>You haven’t joined a group yet.</p>'}
+<a href="/groups">View all groups</a></section>
+<section class="home-shelves" aria-labelledby="home-shelves-title"><h2 id="home-shelves-title">Your shelves</h2>
+${spines.length ? `<div class="home-shelf">${spines.map(book => `<a class="tone-${tone(book.value.title)}" href="${h(bookTarget(book))}" title="${h(book.value.title)}"><span class="visually-hidden">${h(book.value.title)}</span></a>`).join('')}</div>
+<p>Pick up where you left off.</p>` : '<p>Books you mark as reading on BookHive show up here.</p>'}
+<a class="home-shelves-open" href="/shelves">Open shelves</a></section></aside></div></div>`;
 }
 
 export function groupsView(groups, { setupGroup, directory, join } = {}) {

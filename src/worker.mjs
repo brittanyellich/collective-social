@@ -3,6 +3,7 @@ import { bookCover } from './book-cover.mjs';
 import { bookQuery, searchBooks } from './bookhive-search.mjs';
 import { avatar } from './avatar.mjs';
 import { handleTypeahead } from './handle-typeahead.mjs';
+import { feedDeadline, homeReading, memberReading, readingShelf, timer, viewerProfile, within } from './follow-reading.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -332,7 +333,14 @@ async function handler(request, env) {
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
-    if (view === 'home') return render('Home', note + home(data.viewer, data.groups, data.group), data.viewer, '/');
+    if (view === 'home') {
+      const cache = globalThis.caches?.default;
+      const deadline = timer(feedDeadline);
+      const [profile, reading, shelf] = await Promise.all([within(viewerProfile(data.viewer.id), deadline),
+        homeReading(data.viewer.id, data.group, { cache, deadline }), within(readingShelf(data.viewer.id, { cache }), deadline, [])]);
+      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.canWrite === true,
+        all: url.searchParams.get('reading') === 'all' }), data.viewer, '/');
+    }
     if (view === 'groups') {
       const page = render('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') })
         + (data.directory ? '<script src="/group-search.js" defer></script>' : ''), data.viewer, '/groups');
@@ -450,7 +458,9 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
   if (method === 'GET' && url.pathname === '/') {
     const groups = await service.groups();
     const first = groups.length ? await service.group(groups[0].id) : undefined;
-    return render('Home', home(viewer, groups, first), viewer, '/');
+    const shelf = (await service.shelves()).statuses.filter(book => book.value.status?.endsWith('#reading'));
+    return render('Home', home(viewer, groups, first, { reading: { source: 'members', items: memberReading(viewer.id, first) }, shelf,
+      all: url.searchParams.get('reading') === 'all' }), viewer, '/');
   }
   if (method === 'GET' && one === 'profile' && two === undefined) {
     return render('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }), viewer, '/profile');
