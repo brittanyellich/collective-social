@@ -114,7 +114,7 @@ function introPage() {
   const { space } = target();
   return page('Check your own discussion responses', `<p>This one-time check asks your PDS (${escape(diagnosticPds)}) for a short-lived read grant.</p>
 <p>The grant lets Collective read <strong>your own records</strong> in the Overcommitted <code>book-club-discussion</code> Space (${escape(space)}), not only responses: the PDS read permission does not limit by collection.</p>
-<p>This diagnostic asks only for your responses (<code>${escape(diagnosticCollection)}</code>) and shows only whether any exist, their URI, CID, createdAt and section. It never shows post text, stores nothing, and revokes and discards the token right after the listing.</p>
+<p>This diagnostic asks only for your responses (<code>${escape(diagnosticCollection)}</code>) and shows only whether any exist, their URI, CID, createdAt and section. It never shows post text, stores nothing, and discards the token right after the listing, asking your PDS to revoke it.</p>
 <form method="post" action="/browser/space-diagnostic/begin"><button>Continue to your PDS</button></form>`);
 }
 
@@ -167,6 +167,7 @@ export function pdsOwnDiagnostic({ config, origin, makeClient, now = Date.now })
     }
     const sessions = new Map();
     let session;
+    let response;
     try {
       const result = await makeClient({ stateStore: memory(oauthStates), sessionStore: memory(sessions) })
         .callback(params, { redirect_uri: redirectUri });
@@ -176,18 +177,24 @@ export function pdsOwnDiagnostic({ config, origin, makeClient, now = Date.now })
       if (result.state !== saved.appState || session.did !== diagnosticOwner || token.sub !== diagnosticOwner
         || token.iss !== diagnosticPds || pdsAudience?.origin !== diagnosticPds || pdsAudience.pathname !== '/'
         || !scope.split(' ').every(value => scopeList(token.scope).map(granted => decodeURIComponent(granted)).includes(value))) {
-        return page('PDS diagnostic: approval rejected', '<p>The approval did not match this account, PDS or permission.</p>', 403);
+        response = page('PDS diagnostic: approval rejected', '<p>The approval did not match this account, PDS or permission.</p>', 403);
       }
       // The window can close during the token exchange; then the token is revoked unread.
-      if (!active()) return page('PDS diagnostic: window ended', '<p>The diagnostic window ended before the listing. Nothing was read, and the approval was revoked.</p>', 404);
-      return renderResult(await listOwnResponses({ fetchHandler: (path, init) => session.fetchHandler(path, init), repo: diagnosticOwner, now }));
+      else if (!active()) response = page('PDS diagnostic: window ended', '<p>The diagnostic window ended before the listing. Nothing was read.</p>', 404);
+      else response = renderResult(await listOwnResponses({ fetchHandler: (path, init) => session.fetchHandler(path, init), repo: diagnosticOwner, now }));
     } catch {
-      return page('PDS diagnostic: approval failed', '<p>The approval could not be completed.</p>', 502);
-    } finally {
-      await session?.signOut().catch(() => {});
-      sessions.clear();
-      oauthStates.delete(state);
+      response = page('PDS diagnostic: approval failed', '<p>The approval could not be completed.</p>', 502);
     }
+    // The OAuth client asks the PDS to revoke but does not report whether it did, so the
+    // page says only what is known: the request was sent, or signing out failed here.
+    const signedOut = session ? await session.signOut().then(() => true, () => false) : true;
+    sessions.clear();
+    oauthStates.delete(state);
+    if (!session) return response;
+    const note = signedOut
+      ? '<p>Collective discarded its copy of the token and asked your PDS to revoke it. It is a short-lived access token with no refresh grant.</p>'
+      : '<p role="alert">Collective discarded its copy of the token, but could not confirm the revocation request. The short-lived access token expires on its own; you can also revoke the app from your PDS account settings.</p>';
+    return new Response(await response.text() + note, { status: response.status, headers: response.headers });
   }
 
   return {

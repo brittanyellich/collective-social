@@ -127,7 +127,7 @@ function oauth({ sub = diagnosticOwner, iss = diagnosticPds, aud = diagnosticPds
         did: sub,
         getTokenInfo: async () => ({ sub, iss, aud, scope: scope ?? log.scope }),
         fetchHandler: fake.fetchHandler,
-        signOut: async () => { log.signedOut += 1; await sessionStore.del(sub); },
+        signOut: async () => { log.signedOut += 1; await sessionStore.del(sub); if (log.revokeFails) throw new Error('revocation unreachable'); },
       } };
     },
   });
@@ -298,4 +298,19 @@ test('website forwards the diagnostic routes to the issuer and passes its securi
     { url: 'https://issuer.test/browser/space-diagnostic/begin', method: 'POST', cookie, origin: web.BROWSER_ORIGIN, key: true },
     { url: 'https://issuer.test/browser/space-diagnostic/callback?state=s1&iss=https%3A%2F%2Fpds.crate.social&code=c', method: 'GET', cookie, origin: null, key: true },
   ]);
+});
+
+test('the page says whether signing out succeeded, never claiming a confirmed revocation', async () => {
+  const ok = harness();
+  const done = await (await ok.callback(ok.stateOf(await ok.begin()))).text();
+  assert.match(done, /asked your PDS to revoke it/);
+  const client = oauth();
+  client.log.revokeFails = true;
+  const failed = harness({ client });
+  const response = await failed.callback(failed.stateOf(await failed.begin()));
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /could not confirm the revocation/);
+  assert.match(html, /count: 1/);
+  assert.equal(client.log.signedOut, 1);
 });
