@@ -205,16 +205,22 @@ ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : 
     join === 'failed' ? '<p role="alert">The Group Host could not complete the join request.</p>' : '';
   const discover = directory ? `<section class="group-discovery">
 <div class="group-directory-heading"><h2>Discover clubs</h2><form action="/groups" method="get">
-<label for="group-search">Search groups</label><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}"><button>Search</button></form></div>
+<label for="group-search">Search groups</label><div class="group-search-input"><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}" aria-describedby="group-search-status">
+<ul id="group-search-suggestions" class="group-suggestions" role="listbox" aria-label="Group suggestions" hidden></ul></div><button>Search</button>
+<p id="group-search-status" class="visually-hidden" role="status" aria-live="polite"></p>
+<label class="group-club-filter"><input type="checkbox" name="clubs" value="1" aria-describedby="group-club-filter-note"${directory.clubs ? ' checked' : ''}> Has book clubs</label>
+<p id="group-club-filter-note">Book club counts and this filter cover clubs set up on Collective.</p></form></div>
 ${notice}
 ${directory.incomplete ? '<p role="status">Some groups could not be loaded.</p>' : ''}
 ${directory.joinNeedsConsent && directory.groups.length ? '<p>Sign out and sign back in to approve joining groups.</p>' : ''}
 ${directory.groups.length ? `<div class="grid">${directory.groups.map(group => `<article class="panel discovered-group">
-<div><h3>${h(group.name || group.handle || group.id)}</h3><p>${h(group.handle)}</p></div>
-<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>
-${directory.canJoin ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
+<div><h3>${h(group.name || group.handle || group.id)}</h3><p>${h(group.handle)}</p>${group.clubs > 0 ? `<p class="eyebrow">${group.clubs} book club${group.clubs === 1 ? '' : 's'} on Collective</p>` : ''}</div>
+${group.joined ? `<span class="group-admission" data-policy="joined">Joined</span>
+<a href="${groupLink(group.id)}">Open ${h(group.name || group.handle || group.id)}</a>` : `<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>`}
+${directory.canJoin && !group.joined ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
 <button aria-label="${group.joinPolicy === 'open' ? 'Join' : 'Request to join'} ${h(group.name || group.handle || group.id)}">${group.joinPolicy === 'open' ? 'Join' : 'Request to join'}</button></form>` : ''}
-</article>`).join('')}</div>` : directory.incomplete ? '' : '<p>No public clubs found.</p>'}</section>` : '';
+</article>`).join('')}</div>` : directory.incomplete || directory.cursor ? '' : '<p>No public clubs found.</p>'}
+${directory.cursor ? `<p><a rel="next" href="/groups?${h(new URLSearchParams({ ...(directory.query && { q: directory.query }), ...(directory.clubs && { clubs: '1' }), cursor: directory.cursor }))}">More groups</a></p>` : ''}</section>` : '';
   return `<div class="stack groups-index"><div><h1>Groups</h1><p>Book clubs and reading groups on Atmosphere Groups. Your memberships live in your account.</p></div>
 ${setup}<section><h2>My groups</h2>${groups.length ? `<div class="stack">${groups.map((group) =>
     `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}${face(group.id)}</span>

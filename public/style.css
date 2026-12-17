@@ -838,8 +838,20 @@ main.sign-in {
   max-width: min(100%, 25rem);
 }
 
-.group-directory-heading label {
+.group-directory-heading label,
+.group-directory-heading form p {
   grid-column: 1 / -1;
+}
+
+.group-directory-heading form p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.group-club-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 /* Matches the sign-in handle field. */
@@ -1527,4 +1539,67 @@ a.home-shelves-open {
 }
 .home-read-handle {
   color: var(--muted);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.group-search-input {
+  position: relative;
+}
+
+.group-search-input input {
+  width: 100%;
+}
+
+.group-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 12%);
+}
+
+.group-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.group-suggestions li[aria-selected="true"],
+.group-suggestions li:hover {
+  background: var(--green);
+}
+
+.group-suggestions li[aria-selected="true"] {
+  outline: 2px solid var(--navy);
+}
+
+.group-suggestions .avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-weight: 700;
+}
+
+.group-suggestions strong,
+.group-suggestions small {
+  display: block;
 }
