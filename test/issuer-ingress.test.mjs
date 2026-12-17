@@ -103,7 +103,9 @@ test('the PDS diagnostic is off or a pinned owner window ending within 30 minute
   assert.equal(window.pds, diagnosticPds);
   assert.match(window.until, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   // A committed window may already have ended, but never ends more than 30 minutes from now.
-  assert.ok(Date.parse(window.until) <= Date.now() + 30 * 60 * 1000);
+  const until = Date.parse(window.until);
+  assert.equal(new Date(until).toISOString().replace('.000Z', 'Z'), window.until, 'a real calendar time');
+  assert.ok(until <= Date.now() + 30 * 60 * 1000);
 });
 
 test('issuer ingress sets the client address header only from CF-Connecting-IP', async () => {
