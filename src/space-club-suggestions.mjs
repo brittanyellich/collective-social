@@ -103,9 +103,10 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
       }
       const response = await call('createRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey,
         record: { $type: clubSuggestionCollection, item: source, ...(note && { note }), createdAt: now() } });
-      if (response?.ok && (await response.json().catch(() => null))?.uri === uri) return { uri };
-      const saved = await own(uri);
-      if (saved && same(saved)) return { uri };
+      const saved = response?.ok && await response.json().catch(() => null);
+      if (saved?.uri === uri && typeof saved.cid === 'string' && saved.cid) return { uri };
+      const listed = await own(uri);
+      if (listed && same(listed)) return { uri };
       throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the suggestion');
     },
     async withdraw(target, ref) {
@@ -113,9 +114,12 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
         throw new RequestError(404, 'Suggestion unavailable');
       }
       await writer(target, 'delete');
-      if (!await own(ref)) return { withdrawn: true };
+      // Always asked of the member's own PDS: the group index can lag, so its
+      // absence proves nothing. space.deleteRecord is idempotent and its documented
+      // output is an empty object whether or not the record existed, so only that counts.
       const response = await call('deleteRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey: ref.split('/').at(-1) });
-      if (!await own(ref)) return { withdrawn: true };
+      const ack = response?.ok && await response.json().catch(() => null);
+      if (ack?.constructor === Object && Object.keys(ack).length === 0) return { withdrawn: true };
       throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the withdrawal');
     },
   };

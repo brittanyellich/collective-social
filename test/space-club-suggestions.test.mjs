@@ -59,7 +59,8 @@ test('members suggest into their own repo, retries keep one record, and they can
   await assert.rejects(service().suggest(group, { ...input, note: 'Different' }), { status: 409 });
   assert.equal((await service().list(group)).suggestions.find(row => row.mine).note, 'Read this');
   await assert.rejects(service().withdraw(group, rows[0].uri), { status: 404 });
-  assert.deepEqual(await service().withdraw(group, uri), { withdrawn: true });
+  // A lost delete reply is unknown even if the index no longer shows the row.
+  await assert.rejects(service().withdraw(group, uri), { status: 502 });
   assert.equal(rows.some(row => row.uri === uri), false);
 });
 
@@ -98,4 +99,67 @@ test('MCP suggestion read and write scopes are separate', async () => {
   assert.deepEqual(await (await call('suggest', [group, { a: 1 }])).json(), { uri: 'x' });
   assert.deepEqual(await (await call('withdrawSuggestion', [group, 'ref'])).json(), { withdrawn: true });
   assert.equal(writes.length, 1);
+});
+
+// space.deleteRecord (atproto 941254a, lexicons/com/atproto/space/deleteRecord.json,
+// packages/pds/src/api/com/atproto/space/deleteRecord.ts:47-59) is idempotent and
+// answers {} whether or not the record existed; its output schema has no properties.
+function withdrawFixture(reply, { indexed = [] } = {}) {
+  const calls = [];
+  const session = { did: actor, getTokenInfo: async () => ({ sub: actor, scope: suggestionScope(group, 'delete') }),
+    async fetchHandler(path, init) { calls.push([path, JSON.parse(init.body)]); return reply(); } };
+  const service = spaceClubSuggestions({ actor, group, session,
+    membership: async ({ actor: did }) => ({ did, roles: ['member'] }), members: async () => [actor],
+    records: async ({ uri }) => indexed.filter(row => !uri || row.uri === uri), canWriteSpace: async () => true });
+  return { calls, service };
+}
+const mine = `${space}/${actor}/${clubSuggestionCollection}/abc`;
+
+test('withdraw always asks the member PDS, even when the index has no row', async () => {
+  const { calls, service } = withdrawFixture(() => Response.json({}));
+  assert.deepEqual(await service.withdraw(group, mine), { withdrawn: true });
+  assert.deepEqual(calls, [['/xrpc/com.atproto.space.deleteRecord',
+    { repo: actor, space, collection: clubSuggestionCollection, rkey: 'abc' }]]);
+});
+
+test('withdraw is never confirmed by a lost, denied, failed or malformed PDS reply', async () => {
+  for (const [reply, status] of [[() => { throw new Error('timeout'); }, 502], [() => new Response(null, { status: 401 }), 403],
+    [() => new Response(null, { status: 403 }), 403], [() => Response.json({ error: 'SpaceNotFound' }, { status: 400 }), 502],
+    [() => new Response(null, { status: 500 }), 502], [() => new Response('nope'), 502], [() => Response.json([]), 502], [() => Response.json(null), 502],
+    [() => Response.json({ error: 'X' }), 502], [() => Response.json({ commit: {} }), 502]]) {
+    await assert.rejects(withdrawFixture(reply).service.withdraw(group, mine), { status });
+  }
+});
+
+test('a stale index row after an acked delete does not undo the withdrawal or trigger another delete', async () => {
+  const indexed = [at(actor, 'abc', { item: book })];
+  const { calls, service } = withdrawFixture(() => Response.json({}), { indexed });
+  assert.deepEqual(await service.withdraw(group, mine), { withdrawn: true });
+  assert.equal(calls.length, 1);
+  // The index catches up on its own; until then the merged view may still list it.
+  assert.equal((await service.list(group)).suggestions.length, 1);
+});
+
+test('refs outside the caller repo, Space or collection are rejected before any PDS call', async () => {
+  const { calls, service } = withdrawFixture(() => Response.json({}));
+  for (const ref of [`${space}/${other}/${clubSuggestionCollection}/abc`,
+    `${clubSpaceTarget(group).space}/${actor}/${clubSuggestionCollection}/abc`,
+    `${space}/${actor}/app.collectivesocial.group.response/abc`, `${mine}/../x`]) {
+    await assert.rejects(service.withdraw(group, ref), { status: 404 });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('a create ack without a CID and no index row is an error, and nothing is written twice', async () => {
+  const calls = [];
+  const session = { did: actor, getTokenInfo: async () => ({ sub: actor, scope: suggestionScope(group, 'create') }),
+    async fetchHandler(path, init) {
+      calls.push(path);
+      return Response.json({ uri: `${space}/${actor}/${clubSuggestionCollection}/${JSON.parse(init.body).rkey}` });
+    } };
+  const service = spaceClubSuggestions({ actor, group, session, membership: async ({ actor: did }) => ({ did, roles: ['member'] }),
+    members: async () => [actor], records: async () => [], canWriteSpace: async () => true });
+  const input = { source: { kind: 'link', url: 'https://example.org/big-magic', title: 'Big Magic' }, requestId: 'suggest-nocid' };
+  await assert.rejects(service.suggest(group, input), { status: 502 });
+  assert.deepEqual(calls, ['/xrpc/com.atproto.space.createRecord']);
 });
