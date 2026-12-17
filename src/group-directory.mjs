@@ -225,7 +225,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
           const skip = first ? 0 : Math.max(0, Number(state.is) || 0);
           const page = index.candidates(after || undefined);
           const dids = page.dids.slice(skip);
-          addSource({ items: dids.map(did => [did]), resume: k => k < dids.length
+          addSource({ items: dids.map(did => listings.has(did) ? undefined : [did]), resume: k => k < dids.length
             ? { i: after, is: skip + k } : page.nextCursor ? { i: page.nextCursor } : {} });
         }
         drain();
@@ -245,8 +245,9 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
                 const result = await xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) });
                 if (expired || frozen) return;
                 const repos = (result?.repos ?? []).slice(skip);
-                const items = repos.map(repo => repo?.active !== false && groupDid.test(repo?.did)
-                  ? [repo.did, listings.has(repo.did) ? undefined : host] : undefined);
+                // Configured groups have their own source, so they never repeat on a later page.
+                const items = repos.map(repo => repo?.active !== false && groupDid.test(repo?.did) && !listings.has(repo.did)
+                  ? [repo.did, host] : undefined);
                 const offset = skip;
                 next = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
                 const after = next ? { h: hostIndex, c: next } : hostIndex + 1 < uniqueHosts.length ? { h: hostIndex + 1 } : {};

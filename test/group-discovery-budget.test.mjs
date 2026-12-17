@@ -123,3 +123,13 @@ test('a slow early candidate holds later finished cards for the next page: no re
   assert.equal(second.cursor, undefined);
   assert.equal(meta.length, 4, 'held cards came from cache');
 });
+
+test('a configured group listed again on a later repo page renders only once across pages', async () => {
+  const listed = did(2);
+  const { directory } = slowFixture({ count: 4, pageSize: 2, maxPages: 1, listings: new Map([[listed, host]]) });
+  const first = await directory.discoverGroups();
+  assert.deepEqual(first.groups.map(group => group.id), [listed, did(0), did(1)]);
+  const second = await directory.discoverGroups({ cursor: first.cursor });
+  assert.deepEqual(second.groups.map(group => group.id), [did(3)]);
+  assert.equal(second.cursor, undefined);
+});
