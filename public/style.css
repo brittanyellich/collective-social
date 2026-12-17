@@ -1400,6 +1400,7 @@ a.home-club-open {
   margin-bottom: 16px;
 }
 .home-section-head a {
+  white-space: nowrap;
   font-size: 15px;
   font-weight: 600;
 }
