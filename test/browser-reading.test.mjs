@@ -321,3 +321,29 @@ test('My groups tags Book club only on the issuer-configured club, through the r
   assert.equal(html.match(/class="group-tag">Book club</g).length, 1);
   assert.doesNotMatch(html, /Fridays|weekly|Meets /);
 });
+
+test('a failed or capped section progress read shows no aggregate and no member statuses', async () => {
+  const { threadView } = await import('../src/view.mjs');
+  const group = 'did:plc:overcommitted';
+  const actor = 'did:plc:reader';
+  const read = browserReading({
+    hosts: [{ origin: 'https://groups.test', audience: 'did:web:groups.test' }],
+    credential: async () => 'token',
+    resolveIdentity: async did => ({ did, didDoc: { service: [{
+      id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://pds.test' }] } }),
+    async fetch(url) {
+      if (url.pathname.endsWith('getActorGroups')) return Response.json({ groups: [{ did: group, displayName: 'Overcommitted' }] });
+      if (url.pathname.endsWith('listMembers')) return Response.json({ members: [{ actor: { did: actor, handle: 'reader.test' } }] });
+      return Response.json({ records: [] });
+    },
+    agenda: async () => ({ list: [], club: { current: 's1', sections: [{ id: 's1', name: 'One' }] } }),
+    sectionProgress: async () => { throw new Error('Group Host returned too many pages'); },
+  });
+  const result = await read({ actor }, 'group', group, { section: 's1' });
+  assert.equal(result.incomplete, true);
+  assert.equal(result.group.club.sectionRoster, undefined);
+  assert.equal(result.group.club.completion, undefined);
+  const html = threadView(result.group, { section: { id: 's1', name: 'One' }, finished: true, posts: [] }, { viewer: { id: actor } });
+  assert.doesNotMatch(html, /Who’s finished| of \d|<progress|<strong>Read<\/strong>/);
+  assert.match(html, /You’ve read this section/);
+});
