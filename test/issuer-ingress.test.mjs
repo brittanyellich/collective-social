@@ -42,3 +42,17 @@ test('every Node dispatcher browser route is also allowed by the ingress', async
   }
   assert.equal(seen.length, 4);
 });
+
+test('the shelf write routes reach the issuer through both the ingress and the dispatcher', async () => {
+  const { browserServiceRoute } = await import('../src/issuer-routes.mjs');
+  const { seen, env } = fakeIssuer();
+  for (const path of ['/browser/shelves/add', '/browser/shelves/consent']) {
+    assert.ok(browserServiceRoute.test(path), 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path, { method: 'POST' }), env)).status, 200, 'ingress ' + path);
+  }
+  for (const path of ['/browser/shelves', '/browser/shelves/approve', '/browser/shelves/addx']) {
+    assert.equal(browserServiceRoute.test(path), false, 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 404, 'ingress ' + path);
+  }
+  assert.deepEqual(seen, ['/browser/shelves/add', '/browser/shelves/consent']);
+});
