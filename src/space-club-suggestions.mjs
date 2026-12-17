@@ -4,6 +4,7 @@ import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { listName, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
+import { catalogHiveId } from './book-cover.mjs';
 
 export const clubSuggestionCollection = 'app.collectivesocial.group.suggestion';
 
@@ -22,7 +23,7 @@ const denied = () => new RequestError(403, 'Member Space approval is required');
 // The merged Suggestions view: every current member's own suggestion records.
 // Writes use the member's own PDS session and recheck the grant, live
 // membership and the Space policy on every call.
-export function spaceClubSuggestions({ actor, group, session, membership, members, records, canWriteSpace,
+export function spaceClubSuggestions({ actor, group, session, membership, members, records, canWriteSpace, catalogBook,
   now = () => new Date().toISOString() }) {
   const { space } = clubSpaceTarget(group, { discussion: true });
   const prefix = repo => `${space}/${repo}/${clubSuggestionCollection}/`;
@@ -71,12 +72,24 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
         const { item, note, createdAt } = parsed.data;
         return [{ ref: row.uri, actor: row.repo, item, ...(note && { note }), createdAt, mine: row.repo === actor }];
       }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // Catalog titles and authors for display, read from the catalog itself. A miss
+      // still shows the suggestion, just without its title.
+      if (catalogBook) await Promise.all(suggestions.map(async row => {
+        const hiveId = row.item.kind === 'book' && catalogHiveId(row.item.uri);
+        const book = hiveId && await catalogBook(hiveId).catch(() => undefined);
+        if (book) row.book = { hiveId, title: book.title, authors: book.authors };
+        else if (hiveId) row.book = { hiveId };
+      }));
       return { suggestions };
     },
     async suggest(target, value) {
       const { source, note, requestId } = input.parse(value);
       if (source.kind === 'link') listName.parse(source.title);
       await writer(target, 'create');
+      const hiveId = source.kind === 'book' && catalogHiveId(source.uri);
+      if (hiveId && !(await catalogBook?.(hiveId).catch(() => {
+        throw new RequestError(502, 'Book catalog unavailable');
+      }))) throw new RequestError(404, 'Book unavailable');
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([group, requestId])));
       const rkey = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
       const uri = prefix(actor) + rkey;

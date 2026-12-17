@@ -1,5 +1,6 @@
 import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
+import { bookQuery, searchBooks } from './bookhive-search.mjs';
 import { avatar } from './avatar.mjs';
 import { handleTypeahead } from './handle-typeahead.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
@@ -13,7 +14,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, connectView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookPickerView, bookView, shelfConsentView, connectView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -103,6 +104,34 @@ function browserGateway(env, url) {
     return response;
   };
 }
+
+const shelfStatus = z.enum(['reading', 'wantToRead', 'finished', 'abandoned']);
+const shelfForm = z.object({ hiveId: z.string().regex(/^bk_[A-Za-z0-9_-]{1,128}$/), status: shelfStatus });
+
+// Only the reader's query goes to the catalog; the page shows at most twelve matches.
+async function bookSearch(url) {
+  const raw = (url.searchParams.get('q') ?? '').slice(0, 100);
+  const query = bookQuery(raw);
+  if (!query) return { query: raw.trim() && raw, results: [] };
+  try {
+    return { query, results: await searchBooks(query) };
+  } catch {
+    return { query, results: [], failed: true };
+  }
+}
+const shelfNotices = {
+  created: '<p role="status">Book added to your shelf.</p>', moved: '<p role="status">Book moved to the new shelf.</p>',
+  unchanged: '<p role="status">That book is already on that shelf.</p>',
+  preview: '<p role="status">Preview mode: books are not saved.</p>',
+  unavailable: '<p role="alert">That book is no longer in the BookHive catalog.</p>',
+  failed: '<p role="alert">The book could not be saved. Try again in a moment.</p>',
+  cancelled: '<p role="status">No changes made. Your shelves are just as you left them.</p>',
+  declined: '<p role="status">Shelf access wasn’t approved, so nothing was added. You can still browse and suggest books.</p>',
+  'other-account': '<p role="alert">That approval came from a different account, so nothing was added. Sign in to the same account and try again.</p>',
+};
+const shelfNotice = url => shelfNotices[url.searchParams.get('book')] ?? '';
+const pickerPage = async (url, viewer, render) => render('Add a book', bookPickerView({ ...await bookSearch(url),
+  status: url.searchParams.get('status') ?? undefined }), viewer, '/shelves');
 
 async function handler(request, env) {
   const url = new URL(request.url);
@@ -213,6 +242,37 @@ async function handler(request, env) {
       return result.status >= 400 ? text('The club discussion change could not be saved.', result.status) : result;
     }
   }
+  if (browser && url.pathname === '/shelves/approve') {
+    if (request.method === 'POST') {
+      const input = await form(request, z.object({ action: z.enum(['continue', 'cancel']) }));
+      const result = await browser(request, '/browser/shelves/consent?' + new URLSearchParams(input));
+      return result.status === 401 ? redirect('/') : result.status >= 400 ? redirect('/shelves') : result;
+    }
+    if (request.method === 'GET') {
+      const [session, pending] = await Promise.all([browser(request, '/browser/read?view=shelves'), browser(request, '/browser/shelves/consent')]);
+      if (session.status === 401) return redirect('/');
+      if (!session.ok || !pending.ok) return redirect('/shelves');
+      const intent = await pending.json();
+      const page = render('Approve shelf access', shelfConsentView(intent), (await session.json()).viewer, '/shelves');
+      // Continue redirects to the reader's own PDS approval page.
+      page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("form-action 'self'", "form-action 'self' https:"));
+      return page;
+    }
+  }
+  if (browser && url.pathname === '/shelves/add') {
+    if (request.method === 'POST') {
+      const input = await form(request, shelfForm);
+      const result = await browser(request, '/browser/shelves/add', new URLSearchParams(input).toString());
+      return result.status >= 400 && result.status !== 401 ? text('The book could not be saved.', result.status)
+        : result.status === 401 ? redirect('/') : result;
+    }
+    if (request.method === 'GET') {
+      const response = await browser(request, '/browser/read?view=shelves');
+      if (response.status === 401) return redirect('/');
+      if (!response.ok) return text('Reading data is temporarily unavailable', 503);
+      return pickerPage(url, (await response.json()).viewer, render);
+    }
+  }
   if (browser && request.method === 'POST') {
     const suggestionPath = /^\/groups\/([^/]+)\/suggestions(\/withdraw)?$/.exec(url.pathname);
     if (suggestionPath) {
@@ -221,7 +281,8 @@ async function handler(request, env) {
       const action = suggestionPath[2] ? 'withdraw' : 'suggest';
       const input = await form(request, action === 'withdraw' ? z.object({ ref: z.string().max(1200) }) : z.object({
         kind: z.enum(['link', 'book']), url: z.string().max(2048).optional(), title: z.string().max(100).optional(),
-        uri: z.string().max(768).optional(), note: z.string().max(500).optional(), requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
+        uri: z.string().max(768).optional(), hiveId: z.string().regex(/^bk_[A-Za-z0-9_-]{1,128}$/).optional(),
+        note: z.string().max(500).optional(), requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/),
       }));
       const result = await browser(request, '/browser/suggestions?' + new URLSearchParams({ group, action }), new URLSearchParams(input).toString());
       return result.status >= 400 ? text('The suggestion could not be saved.', result.status) : result;
@@ -285,9 +346,10 @@ async function handler(request, env) {
       page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
       return page;
     }
-    if (view === 'shelves') return render('Shelves', shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
+    if (view === 'shelves') return render('Shelves', shelfNotice(url) + shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
     if (view === 'club-thread') return render('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }), data.viewer, '/groups');
-    if (view === 'club-suggestions') return render('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }), data.viewer, '/groups');
+    if (view === 'club-suggestions') return render('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion'),
+      search: url.searchParams.has('q') ? await bookSearch(url) : undefined }), data.viewer, '/groups');
     if (view === 'club-lists') return render('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }), data.viewer, '/groups');
     const lists = data.hasSuggestions ? `<p class="club-link"><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Book suggestions</a> · Members suggest books for the next pick.</p>` : '';
     const status = url.searchParams.get('club-space');
@@ -394,7 +456,14 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     return render('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }), viewer, '/profile');
   }
   if (method === 'GET' && one === 'shelves' && two === undefined) {
-    return render('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
+    return render('Shelves', shelfNotice(url) + shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
+  }
+  if (demo && one === 'shelves' && two === 'add' && three === undefined) {
+    if (method === 'GET') return pickerPage(url, viewer, render);
+    if (method === 'POST') {
+      await form(request, shelfForm);
+      return redirect('/shelves?book=preview');
+    }
   }
   if (demo && one === 'list-policy' && method === 'POST' && key.safeParse(two).success && listKey.safeParse(three).success
     && four === undefined) {

@@ -2,7 +2,7 @@
 // keep img-src 'self'. Only the BookHive catalog repo is read, and only image blobs.
 import { publicHttpsOrigin, readJson, readLimited, upstreamFetch } from './upstream.mjs';
 
-const catalogDid = 'did:plc:enu2j5xjlqsjaylv3du4myh4';
+export const catalogDid = 'did:plc:enu2j5xjlqsjaylv3du4myh4';
 const coverPath = /^\/covers\/(bk_[A-Za-z0-9_-]{1,128})$/;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const blank = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), c => c.charCodeAt(0));
@@ -45,4 +45,38 @@ export async function bookCover(request, { fetch = globalThis.fetch, cache } = {
   } catch {
     return new Response(null, { status: 502, headers: { 'cache-control': 'no-store' } });
   }
+}
+
+const catalogUriPattern = /^at:\/\/did:plc:enu2j5xjlqsjaylv3du4myh4\/buzz\.bookhive\.catalogBook\/(bk_[A-Za-z0-9_-]{1,128})$/;
+export const catalogBookUri = hiveId => coverUrl(hiveId) && `at://${catalogDid}/buzz.bookhive.catalogBook/${hiveId}`;
+export const catalogHiveId = uri => catalogUriPattern.exec(typeof uri === 'string' ? uri : '')?.[1];
+
+// The canonical title and authors for a hiveId, read from the BookHive catalog repo
+// itself. Callers use this instead of any title the browser sent.
+export async function catalogBook(hiveId, { fetch = globalThis.fetch } = {}) {
+  const uri = catalogBookUri(hiveId);
+  if (!uri) return;
+  const origin = await pds(fetch);
+  const record = await readJson(await upstreamFetch(fetch, `${origin}/xrpc/com.atproto.repo.getRecord?` + new URLSearchParams({
+    repo: catalogDid, collection: 'buzz.bookhive.catalogBook', rkey: hiveId })), 512_000);
+  const value = record?.value;
+  const title = typeof value?.title === 'string' ? value.title.trim().slice(0, 512) : '';
+  const authors = typeof value?.authors === 'string' ? value.authors.trim().slice(0, 2048) : '';
+  if (record?.uri !== uri || value.$type !== 'buzz.bookhive.catalogBook' || value.id !== hiveId || !title || !authors) return;
+  return { hiveId, uri, title, authors };
+}
+
+// Catalog entries change rarely; keep recent lookups for an hour, bounded.
+export function catalogReader({ fetch = globalThis.fetch, ttl = 3_600_000, max = 500 } = {}) {
+  const cache = new Map();
+  return async hiveId => {
+    const hit = cache.get(hiveId);
+    if (hit && hit.until > Date.now()) return hit.book;
+    const book = await catalogBook(hiveId, { fetch });
+    if (book) {
+      if (cache.size >= max) cache.delete(cache.keys().next().value);
+      cache.set(hiveId, { book, until: Date.now() + ttl });
+    }
+    return book;
+  };
 }

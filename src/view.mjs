@@ -278,28 +278,55 @@ ${list.canApproveEdit ? edit(list) : readOnly ? '<p>List editing and additions a
 </section>`).join('')}</div>`;
 }
 
-const sourceLabel = item => item.kind === 'link' ? item.title : item.uri;
+function suggestedItem(row) {
+  if (row.item.kind === 'link') return `<a href="${h(row.item.url)}" rel="noopener noreferrer">${h(row.item.title)}</a>`;
+  if (!row.book) {
+    // Older suggestions point at a member's own BookHive record; link to that reader's BookHive profile.
+    const owner = /^at:\/\/(did:[a-z]+:[A-Za-z0-9._:%-]+)\//.exec(row.item.uri)?.[1];
+    return `<div class="suggested-book">${cover('BookHive book', '')}<div><strong>BookHive book</strong>
+${owner ? `<p><a href="https://bookhive.buzz/profile/${h(encodeURIComponent(owner))}" rel="noopener noreferrer">On this reader’s BookHive shelves</a></p>` : ''}</div></div>`;
+  }
+  const title = row.book.title ?? 'BookHive book';
+  return `<div class="suggested-book">${cover(title, row.book?.authors ?? '', row.book?.hiveId)}<div><strong>${h(title)}</strong>
+${row.book?.authors ? `<p>${h(row.book.authors)}</p>` : ''}</div></div>`;
+}
 
-export function suggestionsView(group, data, { status } = {}) {
+function suggestionPicker(base, search) {
+  const query = search?.query ?? '';
+  const results = search?.results ?? [];
+  return `<section class="panel stack book-picker"><h2>Suggest a book</h2>
+<form class="book-search" method="get" action="${base}/suggestions" role="search">
+<label for="suggest-query">Title, author or ISBN</label><div class="book-search-row">
+<input id="suggest-query" name="q" type="search" value="${h(query)}" minlength="2" maxlength="100" required autocomplete="off"><button>Search</button></div></form>
+${search?.failed ? '<p role="alert">Book search is unavailable right now. Try again in a moment.</p>' : ''}
+${query && !search?.failed && !results.length ? `<p>No books found for “${h(query)}”. Try the author’s last name or the ISBN.</p>` : ''}
+${results.length ? `<form method="post" action="${base}/suggestions">${field('requestId', crypto.randomUUID())}${field('kind', 'book')}
+<fieldset><legend>Choose a book</legend><div class="book-results">${results.map((book, index) => `<label class="book-pick">
+<input type="radio" name="hiveId" value="${h(book.hiveId)}" required${index === 0 ? ' checked' : ''}>${cover(book.title, book.authors, book.hiveId)}
+<span><strong>${h(book.title)}</strong>${book.authors ? h(book.authors) : ''}</span></label>`).join('')}</div></fieldset>
+<label for="suggest-note">Note (optional)</label><textarea id="suggest-note" name="note" maxlength="500"></textarea>
+<button>Suggest</button></form>` : ''}
+<details class="paste-link"><summary>Paste a link instead</summary>
+<form method="post" action="${base}/suggestions">${field('requestId', crypto.randomUUID())}${field('kind', 'link')}
+<label for="suggest-url">Link (https)</label><input id="suggest-url" name="url" type="url" maxlength="2048" required pattern="https://.*" placeholder="https://">
+<label for="suggest-title">Title</label><input id="suggest-title" name="title" maxlength="100" required>
+<label for="suggest-link-note">Note (optional)</label><textarea id="suggest-link-note" name="note" maxlength="500"></textarea>
+<button>Suggest link</button></form></details></section>`;
+}
+
+export function suggestionsView(group, data, { status, search } = {}) {
   const base = groupLink(group.id);
   return `<div class="stack"><p><a href="${base}">${h(group.name)}</a></p><h1>Book suggestions</h1>
 <p class="lede">Members suggest books for the club's next pick. Stewards can promote a suggestion to the club's list.</p>
 ${status === 'saved' ? '<p role="status">Suggestion saved.</p>' : status === 'withdrawn' ? '<p role="status">Suggestion withdrawn.</p>' : ''}
 <p>Suggestions stay in your own account. Only group members can see them, and they disappear if you leave the group.</p>
-${data.suggestions.length ? `<ul class="stack">${data.suggestions.map(row => `<li class="panel">
-${row.item.kind === 'link' ? `<a href="${h(row.item.url)}" rel="noopener noreferrer">${h(row.item.title)}</a>` : `<span>${h(sourceLabel(row.item))}</span>`}
+${suggestionPicker(base, search)}
+${data.suggestions.length ? `<ul class="stack suggestion-list">${data.suggestions.map(row => `<li class="panel">
+${suggestedItem(row)}
 ${row.note ? `<p>${h(row.note)}</p>` : ''}<p>${row.mine ? 'Suggested by you' : 'Suggested by ' + h(row.actor)}</p>
 ${row.mine ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
-${data.canPromote && row.item.kind === 'book' ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('uri', row.item.uri)}${field('retryId', crypto.randomUUID())}<button>Add to group list</button></form>` : ''}
-</li>`).join('')}</ul>` : '<p>No suggestions yet.</p>'}
-<form class="panel stack" method="post" action="${base}/suggestions"><h2>Suggest something</h2>
-${field('requestId', crypto.randomUUID())}
-<label>Type <select name="kind"><option value="link">Link</option><option value="book">BookHive book</option></select></label>
-<label>Link (https) <input name="url" type="url" maxlength="2048"></label>
-<label>Title <input name="title" maxlength="100"></label>
-<label>BookHive book URI <input name="uri" maxlength="768"></label>
-<label>Note (optional) <textarea name="note" maxlength="500"></textarea></label>
-<button>Suggest</button></form></div>`;
+${data.canPromote && row.item.kind === 'book' && !row.book ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('uri', row.item.uri)}${field('retryId', crypto.randomUUID())}<button>Add to group list</button></form>` : ''}
+</li>`).join('')}</ul>` : '<p>No suggestions yet. Search above to suggest the first one.</p>'}</div>`;
 }
 
 export function groupListSettingsView(group, data) {
@@ -366,18 +393,57 @@ ${(shelf.unmatched ?? []).map(({ title, author }) => `<div class="row"><span cla
 <div><strong>${h(title)}</strong>${author ? `<p>${h(author)}</p>` : ''}</div></div>`).join('')}</section>`).join('')}</div>`;
 }
 
+const emptyShelf = {
+  reading: 'Nothing on the nightstand yet. Add what you’re reading now.',
+  wantToRead: 'Keep a list of books you’d like to get to.',
+  finished: 'Books you finish land here.',
+  abandoned: 'Books you set aside land here, no guilt.',
+};
+
 function shelfSections(data) {
   const lists = bookListCards(data);
   return `<h2>Shelves</h2><div class="grid">${shelfStatuses.map((status) => {
     const items = data.statuses.filter(({ value }) => value.status?.endsWith('#' + status));
-    return `<section class="panel"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') : '<p>No books yet.</p>'}</section>`;
+    const add = `<a class="button quiet" href="/shelves/add?status=${status}">Add a book<span class="visually-hidden"> to ${h(label('#' + status))}</span></a>`;
+    return `<section class="panel shelf"><h3>${h(label('#' + status))} <small>${items.length}</small></h3>${items.length ? items.map(card).join('') + add
+      : `<div class="shelf-empty"><p>${h(emptyShelf[status])}</p>${add}</div>`}</section>`;
   }).join('')}</div>${lists ? '<h2>Book lists</h2>' + lists : ''}`;
 }
 
 export function shelvesView(viewer, data, demo) {
-  return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div></div>
+  return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div>
+<div class="actions"><a class="button" href="/shelves/add">Add a book</a></div></div>
 ${shelfSections(data)}`;
 }
+// Server-rendered so it works without page scripts; each result is its own small POST form.
+export function bookPickerView({ query = '', status, results = [], failed = false, notice = '' } = {}) {
+  const selected = shelfStatuses.includes(status) ? status : 'reading';
+  const options = current => shelfStatuses.map(value => `<option value="${value}"${value === current ? ' selected' : ''}>${h(label('#' + value))}</option>`).join('');
+  return `<a href="/shelves">← Shelves</a><h1>Add a book</h1>
+${notice}<form class="panel book-search" method="get" action="/shelves/add" role="search">
+<label for="book-query">Title, author or ISBN</label><div class="book-search-row">
+<input id="book-query" name="q" type="search" value="${h(query)}" minlength="2" maxlength="100" required autocomplete="off">
+<input type="hidden" name="status" value="${selected}"><button>Search</button></div></form>
+${failed ? '<p role="alert">Book search is unavailable right now. Try again in a moment.</p>' : ''}
+${query && !failed ? `<section aria-labelledby="book-results"><h2 id="book-results">${results.length ? `Results for “${h(query)}”` : `No books found for “${h(query)}”`}</h2>
+${results.length ? `<ul class="book-results">${results.map((book, index) => `<li class="panel book-result">${cover(book.title, book.authors, book.hiveId)}
+<div><h3 id="book-${index}">${h(book.title)}</h3>${book.authors ? `<p>${h(book.authors)}</p>` : ''}
+<form method="post" action="/shelves/add">${field('hiveId', book.hiveId)}
+<label for="status-${index}">Shelf</label><select id="status-${index}" name="status">${options(selected)}</select>
+<button aria-describedby="book-${index}">Add to shelf</button></form></div></li>`).join('')}</ul>` : '<p>Try a shorter title, the author’s last name, or the ISBN from the back cover.</p>'}</section>` : ''}`;
+}
+
+// Shown once to readers whose sign-in predates shelf writes, before the PDS approval page.
+export function shelfConsentView({ title, status }) {
+  const shelf = label('#' + status);
+  return `<section class="panel stack shelf-consent"><h1>Allow Collective to update your BookHive shelves</h1>
+<p>To put ${title ? `<strong>${h(title)}</strong>` : 'this book'} on your <strong>${h(shelf)}</strong> shelf, Collective needs one more permission from your account:
+<strong>add books to and move books between your BookHive shelves</strong>. It can’t delete books, and it only touches BookHive book records in your own account.</p>
+<p>You’ll approve this once on your account’s sign-in page, then come straight back here with the book added.</p>
+<div class="actions"><form method="post" action="/shelves/approve">${field('action', 'continue')}<button>Continue to approve</button></form>
+<form method="post" action="/shelves/approve">${field('action', 'cancel')}<button class="quiet">Cancel</button></form></div></section>`;
+}
+
 export function bookView(book, own) {
   const { title, authors, review, stars, status } = book.value;
   return `<section class="panel club">${cover(title, authors, book.value.hiveId)}<div><p class="eyebrow">BookHive</p><h1>${h(title)}</h1>
