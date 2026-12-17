@@ -80,5 +80,6 @@ test('only the groups page allows its script and same-origin fetches, and the GE
   assert.equal(reads[0].searchParams.get('clubs'), '1');
   assert.equal(reads[0].searchParams.get('cursor'), 'abc');
   const shelves = await worker.fetch(new Request(origin + '/shelves'), env);
-  assert.doesNotMatch(shelves.headers.get('content-security-policy'), /script-src|connect-src/);
+  // Other signed-in pages keep the shared script-src for the account menu, but no fetches.
+  assert.doesNotMatch(shelves.headers.get('content-security-policy'), /connect-src/);
 });

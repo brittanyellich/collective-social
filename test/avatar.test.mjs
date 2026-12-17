@@ -39,7 +39,7 @@ test('avatars only reach public https servers, never follow redirects and stream
     return String(url).includes('getBlob') ? new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/' } }) : fixture(good)(url);
   };
   assert.equal((await avatar(request(), { fetch: redirecting })).headers.get('content-type'), 'image/gif');
-  assert.deepEqual(redirects, ['manual', 'manual', 'manual']);
+  assert.ok(redirects.length >= 3 && redirects.every(r => r === 'manual'));
   const huge = async url => String(url).includes('getBlob') ? new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(65536)); } })) : fixture(good)(url);
   assert.equal((await avatar(request(), { fetch: huge })).headers.get('content-type'), 'image/gif');
   const bigJson = async url => String(url).includes('getRecord') ? new Response('{"value":{"pad":"' + 'x'.repeat(100_000) + '"}}') : fixture(good)(url);
@@ -48,5 +48,32 @@ test('avatars only reach public https servers, never follow redirects and stream
 
 test('the profile button shows the signed-in reader’s avatar over their initial', () => {
   const page = layout('Home', '', { id: did, name: 'brittany' }, '/');
-  assert.match(page, new RegExp(`aria-label="Your profile">b<img src="/avatars/${did}" alt=""`));
+  assert.match(page, new RegExp(`aria-controls="account-menu-items">b<img src="/avatars/${did}" alt=""`));
+});
+
+test('a PDS that redirects getBlob falls back to the fixed Bluesky CDN path for the same DID and CID', async () => {
+  const good = { $type: 'blob', ref: { $link: cid }, mimeType: 'image/png', size: 2 };
+  const calls = [];
+  const fetch = async (url, init) => {
+    url = String(url);
+    calls.push({ url, redirect: init?.redirect });
+    if (url.includes('getBlob')) return new Response(null, { status: 307, headers: { location: 'https://bucket.r2.cloudflarestorage.com/x' } });
+    if (url.startsWith('https://cdn.bsky.app/')) return new Response(new Uint8Array([0xff, 0xd8]), { headers: { 'content-type': 'image/jpeg' } });
+    return fixture(good)(url);
+  };
+  const response = await avatar(new Request(`https://app.test/avatars/${did}`), { fetch });
+  assert.equal(response.headers.get('content-type'), 'image/jpeg');
+  assert.equal(calls.at(-1).url, `https://cdn.bsky.app/img/avatar/plain/${did}/${cid}@jpeg`);
+  assert.ok(calls.every(c => c.redirect === 'manual'));
+  assert.ok(!calls.some(c => c.url.includes('r2.cloudflarestorage.com')));
+  // A CDN answer that isn't a jpeg, or is too big, still falls back to initials.
+  for (const cdn of [new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } }),
+    new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(65536)); } }), { headers: { 'content-type': 'image/jpeg' } })]) {
+    const f = async url => String(url).startsWith('https://cdn.bsky.app/') ? cdn : fetch(url, { redirect: 'manual' });
+    assert.equal((await avatar(new Request(`https://app.test/avatars/${did}`), { fetch: f })).headers.get('content-type'), 'image/gif');
+  }
+  // Grain-hosted avatars still come straight from the PDS, with no CDN call.
+  const direct = [];
+  await avatar(new Request(`https://app.test/avatars/${did}`), { fetch: async url => { direct.push(String(url)); return fixture(good)(url); } });
+  assert.ok(!direct.some(url => url.includes('cdn.bsky.app')));
 });

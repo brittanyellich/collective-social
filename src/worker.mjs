@@ -1,6 +1,7 @@
 import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
 import { avatar } from './avatar.mjs';
+import { handleTypeahead } from './handle-typeahead.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -12,7 +13,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookView, connectView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -21,8 +22,11 @@ const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosnif
   'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'referrer-policy': 'same-origin' };
 
+// Signed-in pages load the account menu script, so only they get script-src.
 function html(title, body, viewer, active, status = 200, options) {
-  return new Response(layout(title, body, viewer, active, options), { status, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } });
+  const policy = headers['content-security-policy'] + (viewer ? "; script-src 'self'" : '');
+  return new Response(layout(title, body, viewer, active, options), { status,
+    headers: { ...headers, 'content-security-policy': policy, 'content-type': 'text/html; charset=utf-8' } });
 }
 const text = (value, status) => new Response(value, { status, headers });
 const redirect = (location, cookie) => new Response(null, {
@@ -103,12 +107,15 @@ function browserGateway(env, url) {
 async function handler(request, env) {
   const url = new URL(request.url);
   const demo = demoEnabled(url, env);
+  const account = { signOut: demo ? '/sign-out' : '/browser/logout', mcpUrl: url.origin + '/mcp', demo };
+  const render = (title, body, viewer, active, status, options) => html(title, body, viewer, active, status, { account, ...options });
   const resource = demo ? undefined : mcpResource(env);
   const canonicalResource = resource && url.origin === resource.origin;
   if (url.pathname === '/.well-known/oauth-protected-resource/mcp' && request.method === 'GET') {
     if (!canonicalResource) return text('Not found', 404);
     return Response.json(resource.metadata, { headers });
   }
+  if (url.pathname === '/typeahead') return await handleTypeahead(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname.startsWith('/covers/')) return await bookCover(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname.startsWith('/avatars/')) return await avatar(request, { cache: globalThis.caches?.default }) ?? text('Not found', 404);
   if (url.pathname === '/mcp/v1' && !demo) return text('Not found', 404);
@@ -124,7 +131,9 @@ async function handler(request, env) {
     return redirect('/', cookie(reader, 86_400));
   }
   if (demo && request.method === 'POST' && url.pathname === '/sign-out') return redirect('/', cookie('', 0));
-  if (request.method === 'GET' && ['/style.css', '/club-setup.js', '/group-search.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
+  if (request.method === 'GET' && ['/style.css', '/club-setup.js', '/account-menu.js', '/group-search.js'].includes(url.pathname)) return env.ASSETS.fetch(request);
+
+  if (request.method === 'GET' && url.pathname === '/connect') return render('Connect your agent', connectView(account.mcpUrl));
 
   const browser = !demo && !isMcp && browserGateway(env, url);
   if (browser && request.method === 'POST' && url.pathname === '/browser/login') {
@@ -251,9 +260,10 @@ async function handler(request, env) {
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
-      const page = html('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason') }),
+      const page = render('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason') }),
         undefined, undefined, 200, { standalone: true });
-      page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:"));
+      page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:")
+        + "; script-src 'self'; connect-src 'self'");
       return page;
     }
     if (response.status === 404) return text('Group unavailable', 404);
@@ -261,24 +271,24 @@ async function handler(request, env) {
     if (!response.ok) return text('Reading data is temporarily unavailable', 503);
     const data = await response.json();
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
-    const signOut = '<form class="compact" method="post" action="/browser/logout"><button class="quiet">Sign out</button></form>';
-    if (view === 'home') return html('Home', note + home(data.viewer, data.groups, data.group) + signOut, data.viewer, '/');
+    if (view === 'home') return render('Home', note + home(data.viewer, data.groups, data.group), data.viewer, '/');
     if (view === 'groups') {
-      const page = html('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') })
-        + (data.directory ? '<script src="/group-search.js" defer></script>' : '') + signOut, data.viewer, '/groups');
-      if (data.directory) page.headers.set('content-security-policy', page.headers.get('content-security-policy') + "; script-src 'self'; connect-src 'self'");
+      const page = render('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') })
+        + (data.directory ? '<script src="/group-search.js" defer></script>' : ''), data.viewer, '/groups');
+      // Signed-in pages already allow same-origin scripts; suggestions also need same-origin fetch.
+      if (data.directory) page.headers.set('content-security-policy', page.headers.get('content-security-policy') + "; connect-src 'self'");
       return page;
     }
     if (view === 'profile') {
-      const page = html('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
-        incomplete: data.incomplete, shelf: url.searchParams.get('shelf'), mcpUrl: url.origin + '/mcp' }) + signOut, data.viewer, '/profile');
-      page.headers.set('content-security-policy', headers['content-security-policy'].replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
+      const page = render('Profile', profileView(data.viewer, data.shelves, { profile: data.profile, groups: data.groups,
+        incomplete: data.incomplete, shelf: url.searchParams.get('shelf') }), data.viewer, '/profile');
+      page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("img-src 'self'", "img-src 'self' https://cdn.bsky.app"));
       return page;
     }
-    if (view === 'shelves') return html('Shelves', shelvesView(data.viewer, data.shelves, false) + signOut, data.viewer, '/shelves');
-    if (view === 'club-thread') return html('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }) + signOut, data.viewer, '/groups');
-    if (view === 'club-suggestions') return html('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }) + signOut, data.viewer, '/groups');
-    if (view === 'club-lists') return html('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }) + signOut, data.viewer, '/groups');
+    if (view === 'shelves') return render('Shelves', shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
+    if (view === 'club-thread') return render('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }), data.viewer, '/groups');
+    if (view === 'club-suggestions') return render('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion') }), data.viewer, '/groups');
+    if (view === 'club-lists') return render('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }), data.viewer, '/groups');
     const lists = data.hasSuggestions ? `<p class="club-link"><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Book suggestions</a> · Members suggest books for the next pick.</p>` : '';
     const status = url.searchParams.get('club-space');
     const statusNotice = status === 'discussion-ready' ? '<p role="status">Discussion Space ready. Members can now post.</p>'
@@ -306,8 +316,8 @@ ${data.canSeedRehearsal && data.clubSpaceVerifiedAt ? `<form method="post" actio
 ${data.canSetUpDiscussion ? `<form method="post" action="/browser/club-space/discussion/begin">${groupField}<button>Create discussion Space</button></form>` : ''}
 ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/begin">${groupField}<button>Approve MCP rehearsal item</button></form>` : ''}</section>`;
     }
-    if (view === 'group-hub') return html(data.group.name,
-      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions }) + signOut,
+    if (view === 'group-hub') return render(data.group.name,
+      note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions }),
       data.viewer, '/groups');
     const meetingStatus = url.searchParams.get('meeting');
     const meetingNotice = meetingStatus === 'plan-saved' ? '<p role="status">Club book and reading sections saved.</p>'
@@ -347,12 +357,9 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
 <label>First page <input name="startPage" type="number" min="1" max="100000"></label>
 <label>Last page <input name="endPage" type="number" min="1" max="100000"></label>`}
 <button>Schedule meetup</button></form></details>` : '';
-    const page = html(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>`
+    const page = render(data.group.name, note + `<p><a href="/groups/${encodeURIComponent(data.group.id)}">← ${h(data.group.name)}</a></p>`
       + groupView(data.group, undefined, { readOnly: true, manage: setup + lists + planForm + firstMeeting, notice: meetingNotice })
-      + (planForm || firstMeeting ? '<script src="/club-setup.js" defer></script>' : '') + signOut, data.viewer, '/groups');
-    if (planForm || firstMeeting) {
-      page.headers.set('content-security-policy', headers['content-security-policy'] + "; script-src 'self'");
-    }
+      + (planForm || firstMeeting ? '<script src="/club-setup.js" defer></script>' : ''), data.viewer, '/groups');
     return page;
   }
 
@@ -369,7 +376,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': resource
       ? `Bearer resource_metadata="${resource.metadataUrl}", scope="${resource.metadata.scopes_supported.join(' ')}"`
       : 'Bearer' } });
-    if (request.method === 'GET' && url.pathname === '/') return html('Sign in', welcome(demo));
+    if (request.method === 'GET' && url.pathname === '/') return render('Sign in', welcome(demo));
     return text('Authorization required', 401);
   }
   if (isMcp) return mcp(request, service);
@@ -381,14 +388,13 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
   if (method === 'GET' && url.pathname === '/') {
     const groups = await service.groups();
     const first = groups.length ? await service.group(groups[0].id) : undefined;
-    return html('Home', home(viewer, groups, first), viewer, '/');
+    return render('Home', home(viewer, groups, first), viewer, '/');
   }
   if (method === 'GET' && one === 'profile' && two === undefined) {
-    const switchReader = demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : '';
-    return html('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf'), mcpUrl: url.origin + '/mcp' }) + switchReader, viewer, '/profile');
+    return render('Profile', profileView(viewer, await service.shelves(), { groups: await service.groups(), shelf: url.searchParams.get('shelf') }), viewer, '/profile');
   }
   if (method === 'GET' && one === 'shelves' && two === undefined) {
-    return html('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
+    return render('Shelves', shelvesView(viewer, await service.shelves(), demo), viewer, '/shelves');
   }
   if (demo && one === 'list-policy' && method === 'POST' && key.safeParse(two).success && listKey.safeParse(three).success
     && four === undefined) {
@@ -402,12 +408,12 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     return redirect(`/groups/${two}/sections/${three}`);
   }
   if (one === 'groups') {
-    if (method === 'GET' && two === undefined) return html('Groups', groupsView(await service.groups()), viewer, '/groups');
+    if (method === 'GET' && two === undefined) return render('Groups', groupsView(await service.groups()), viewer, '/groups');
     if (!(demo ? key.safeParse(two).success : groupDid.test(two ?? ''))) return text('Not found', 404);
     if (demo && method === 'GET' && three === 'settings' && four === undefined) {
       const settings = await service.groupListSettings(two);
       const group = await service.group(two);
-      return html('Group settings', groupListSettingsView(group, settings), viewer, '/groups');
+      return render('Group settings', groupListSettingsView(group, settings), viewer, '/groups');
     }
     if (service.groupLists && three === 'lists') {
       if (method === 'GET' && four === undefined) {
@@ -418,7 +424,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
         }) : undefined;
         if (filters && !filters.success) throw new RequestError(400, 'Enter a search of up to 100 characters');
         const choices = filters && service.searchListItems ? (await service.searchListItems(two, filters.data)).items : [];
-        return html('Group lists', groupListsView(group, { ...data, choices, filters: filters?.data, canSearch: !!service.searchListItems }), viewer, '/groups');
+        return render('Group lists', groupListsView(group, { ...data, choices, filters: filters?.data, canSearch: !!service.searchListItems }), viewer, '/groups');
       }
       if (service.createGroupList && method === 'POST' && four === undefined) {
         const { list, name, ...input } = await form(request, z.object({ list: listKey, name: listName,
@@ -439,7 +445,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     }
     if (method === 'GET' && three === undefined) {
       const group = await service.group(two);
-      return html(group.name, groupView(group, await service.shelves()), viewer, '/groups');
+      return render(group.name, groupView(group, await service.shelves()), viewer, '/groups');
     }
     if (demo && method === 'POST' && three === 'meeting' && four === undefined) {
       const page = z.preprocess(value => value === '' ? undefined : Number(value), z.number().int().optional());
@@ -458,7 +464,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     if (three === 'sections' && key.safeParse(four).success) {
       if (method === 'GET') {
         const group = await service.group(two);
-        return html(group.name, threadView(group, await service.thread(two, four), { demo: true }), viewer, '/groups');
+        return render(group.name, threadView(group, await service.thread(two, four), { demo: true }), viewer, '/groups');
       }
       if (method === 'POST') {
         const { spoiler, ...input } = await form(request, post.extend({ spoiler: z.literal('on').optional() }));
@@ -471,7 +477,7 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     if (method === 'GET' && three === undefined) {
       const book = await service.book(two);
       const own = (await service.shelves()).statuses.some(({ id }) => id === two);
-      return html(book.value.title, bookView(book, own), viewer);
+      return render(book.value.title, bookView(book, own), viewer);
     }
     if (method === 'POST' && three === 'review') {
       const input = await form(request, z.object({ stars: z.preprocess((value) => value === '' ? undefined : value, stars.optional()), review }));

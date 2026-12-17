@@ -836,6 +836,15 @@ main.sign-in {
   gap: 0.5rem;
 }
 
+/* Matches the sign-in handle field. */
+.group-directory-heading input {
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+}
+
 .discovered-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -990,6 +999,163 @@ main.sign-in {
 .manage-club form { margin: 0; }
 .connect-agent label { display: grid; gap: .35rem; margin-top: .75rem; }
 .connect-agent input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sign-in-input {
+  position: relative;
+}
+.sign-in-suggestions {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 12%);
+}
+.sign-in-suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sign-in-suggestions li[aria-selected="true"],
+.sign-in-suggestions li:hover {
+  background: var(--green);
+}
+.sign-in-suggestions li[aria-selected="true"] {
+  outline: 2px solid var(--navy);
+}
+.sign-in-input .sign-in-suggestions span {
+  color: var(--ink);
+  font-weight: 400;
+}
+.sign-in-suggestions .avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-weight: 700;
+}
+.sign-in-suggestions strong,
+.sign-in-suggestions small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sign-in-suggestions small {
+  color: var(--muted);
+}
+.account-menu {
+  position: relative;
+  flex: none;
+}
+.account-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.account-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.account-menu > summary[data-current] {
+  box-shadow: 0 0 0 3px #fce9df;
+}
+.account-menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+.account-menu-items form {
+  margin: 0;
+}
+.account-menu-items a,
+.account-menu-items button {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.account-menu-items a:hover,
+.account-menu-items button:hover,
+.account-menu-items a[aria-current] {
+  background: #fce9df;
+  color: #8e3219;
+}
+.connect-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.connect-dialog::backdrop {
+  background: rgb(20 24 40 / 45%);
+}
+.connect-dialog form {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0 0;
+}
+.copy-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 14px 0;
+  font-weight: 600;
+}
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-row code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #faf6f0;
+  font-weight: 400;
+  white-space: nowrap;
+  user-select: all;
+}
+.copy-row button {
+  flex: none;
+
 
 .club-reader-book .spine {
   position: relative;
