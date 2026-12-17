@@ -62,6 +62,10 @@ test('loopback introspection stays on 127.0.0.1 for the issuer itself and forwar
   for (const loopback of ['http://localhost:4400', 'https://127.0.0.1:4400', 'http://10.0.0.1:4400']) {
     assert.throws(() => mcpIntrospection({ issuer, resource, endpoint, clientId: 'c', clientSecret: 's', loopback }), TypeError);
   }
+  const query = [];
+  await mcpIntrospection({ issuer, resource, endpoint: endpoint + '?tenant=pilot', clientId: 'c', clientSecret: 's',
+    loopback: 'http://127.0.0.1:4400', now: () => 60_000, fetch: async url => { query.push(url.href); return Response.json(active); } })('Bearer t');
+  assert.deepEqual(query, ['http://127.0.0.1:4400/token/introspection?tenant=pilot']);
   assert.throws(() => mcpIntrospection({ issuer, resource, endpoint: 'https://other.test/token/introspection',
     clientId: 'c', clientSecret: 's', loopback: 'http://127.0.0.1:4400' }), TypeError);
 });

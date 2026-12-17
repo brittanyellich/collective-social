@@ -24,7 +24,7 @@ export function mcpIntrospection({
   // The issuer's own process can introspect over loopback instead of leaving the
   // container and coming back through the public edge. The forwarded host and
   // protocol keep the provider on its public issuer identity.
-  const loopbackUrl = loopback && URL.parse(endpointUrl.pathname, loopback);
+  const loopbackUrl = loopback && URL.parse(endpointUrl.pathname + endpointUrl.search, loopback);
   if (loopback && (loopbackUrl?.protocol !== 'http:' || loopbackUrl.hostname !== '127.0.0.1'
     || endpointUrl.origin !== issuerUrl.origin)) throw new TypeError('Expected a 127.0.0.1 loopback for the issuer');
   const target = loopbackUrl ?? endpointUrl;
