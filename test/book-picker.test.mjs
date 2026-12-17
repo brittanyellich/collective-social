@@ -152,10 +152,10 @@ function sessionFixture(t, { granted }) {
   const store = kind => oauthStore({ storage, secret, clientId: 'https://issuer.test/browser/atproto/client.json', kind });
   const origin = 'https://browser.test';
   const scope = 'atproto ' + bookShelfScope;
-  const state = { granted, callbackActor: actor, authorized: [] };
+  const state = { granted, callbackActor: actor, tokenSub: undefined, authorized: [] };
   const fixture = library();
   const session = did => ({ ...fixture.session, did,
-    getTokenInfo: async () => ({ sub: did, scope: state.granted ? scope : 'atproto' }),
+    getTokenInfo: async () => ({ sub: state.tokenSub ?? did, scope: state.granted ? scope : 'atproto' }),
     fetchHandler: (path, init) => path === '/xrpc/com.atproto.server.getSession'
       ? Response.json({ did, handle: 'reader.test' }) : fixture.session.fetchHandler(path, init) });
   const handle = browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'), scope,
@@ -249,8 +249,23 @@ test('re-consent by a different account does not run the pending add', async t =
   const go = await env.form('/browser/shelves/consent?action=continue', {}, cookies);
   env.state.callbackActor = 'did:plc:someoneelse';
   const done = await env.get('/browser/callback?state=x', [browserCookie, cookieOf(go)[0]].join('; '));
-  assert.match(done.headers.get('location'), /^\/(shelves\?book=other-account|\?signin=failed&reason=account)$/);
+  assert.equal(done.headers.get('location'), '/shelves?book=other-account');
+  assert.equal(done.headers.getSetCookie().some(c => c.startsWith('collective_session=')), false, 'old session cookie untouched');
   assert.equal(env.fixture.writes.length, 0);
+  // The old session is still the same reader.
+  const still = await env.get('/browser/session', browserCookie);
+  assert.equal(still.status, 200);
+  assert.equal((await still.json()).id, actor);
+  // A token whose sub differs from the session DID is treated the same way.
+  env.state.callbackActor = actor;
+  env.state.tokenSub = 'did:plc:someoneelse';
+  env.state.granted = false;
+  env.state.authorized.length = 1;
+  const again = await beginConsent(env, browserCookie);
+  const go2 = await env.form('/browser/shelves/consent?action=continue', {}, again);
+  assert.equal((await env.get('/browser/callback?state=x', [browserCookie, cookieOf(go2)[0]].join('; '))).headers.get('location'), '/shelves?book=other-account');
+  assert.equal(env.fixture.writes.length, 0);
+  env.state.tokenSub = undefined;
   assert.equal((await env.form('/browser/shelves/add', { hiveId: '../x', status: 'reading' }, browserCookie)).status, 400);
   assert.equal((await env.form('/browser/shelves/add', { hiveId, status: 'reading' })).status, 401);
 });

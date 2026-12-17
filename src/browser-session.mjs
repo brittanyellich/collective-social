@@ -47,7 +47,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
   // A refused or mismatched shelf approval: the pending book is already consumed,
   // and the existing browser session is left as it was.
   const declined = (_saved, reason, error) => {
-    if (error) console.error('shelf approval failed', error?.message ?? '');
+    // Only our own reason and the error class; never OAuth or upstream detail.
+    console.error('shelf approval failed', reason, error ? error.constructor?.name ?? 'Error' : '');
     return redirect('/shelves?book=' + reason, setCookie(attemptName, '', 0));
   };
   const callback = new URL('/browser/callback', origin);
@@ -162,7 +163,8 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         const { session, state } = await clientFor({ actor: saved.actor, attempt })
           .callback(url.searchParams, { redirect_uri: callback.href });
         const token = await session.getTokenInfo();
-        if (state !== attempt || session.did !== saved.actor || token.sub !== saved.actor) return failure('account');
+        if (state !== attempt) return saved.pendingShelf ? declined(saved, 'failed') : failure('account');
+        if (session.did !== saved.actor || token.sub !== saved.actor) return saved.pendingShelf ? declined(saved, 'other-account') : failure('account');
         const granted = scopeList(token.scope);
         const missing = scope.split(' ').filter(value => !granted.includes(value));
         if (scope !== 'atproto' && missing.length) {
