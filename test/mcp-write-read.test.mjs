@@ -29,7 +29,7 @@ const scope = groupPdsScopes([audience], { club: [audience], spaceWrites: [
   ...[clubResponseCollection, 'app.collectivesocial.group.progress'].map(collection => createDiscussionScope(group, collection, { discussion: true })),
   suggestionScope(group, 'create'), suggestionScope(group, 'delete')] });
 
-function world({ lag = 0 } = {}) {
+function world({ lag = 0, indexCid = 'bafyrecord', failAfterWrite = false } = {}) {
   const groupRows = [
     { repo: group, uri: `${schedule}/${group}/${agendaCollection}/self`, value: { $type: agendaCollection,
       book: { uri: book.uri, cid: book.cid }, meetingKey: '3n3ungtvsp2s3', section: { id: 'opening', name: 'Opening chapters' } } },
@@ -39,8 +39,8 @@ function world({ lag = 0 } = {}) {
       policy: { $type: 'org.atgrp.policy', publicRead: false, grants: [{ role: 'member', read: true, write: true }] } } },
   ];
   const pds = new Map();
-  const state = { index: [], behind: 0, writes: [] };
-  const sync = () => { state.index = [...pds.values()].map(row => structuredClone(row)); };
+  const state = { index: [], behind: 0, writes: [], uriReads: [] };
+  const sync = () => { state.index = [...pds.values()].map(row => ({ ...structuredClone(row), cid: indexCid })); };
   const session = { did: actor, getTokenInfo: async () => ({ sub: actor, scope }),
     async fetchHandler(path, init) {
       if (path.startsWith('/xrpc/com.atproto.server.getServiceAuth')) return Response.json({ token: jwt() });
@@ -51,7 +51,7 @@ function world({ lag = 0 } = {}) {
       if (path.endsWith('createRecord')) {
         // space.createRecord answers RecordAlreadyExists for a taken rkey (lexicons/com/atproto/space/createRecord.json).
         if (pds.has(uri)) return Response.json({ error: 'RecordAlreadyExists' }, { status: 400 });
-        pds.set(uri, { repo: actor, uri, value: body.record });
+        pds.set(uri, { repo: actor, uri, cid: 'bafyrecord', value: body.record });
         state.behind = lag;
         return Response.json({ uri, cid: 'bafyrecord' });
       }
@@ -62,6 +62,10 @@ function world({ lag = 0 } = {}) {
   const fetch = async url => {
     const params = new URL(url).searchParams;
     if (url.pathname.endsWith('listMembers')) return Response.json({ members: [{ actor: { did: actor }, roles: [{ role: 'member' }] }] });
+    // Exact-URI reads of the member's own records, not policy or agenda reads.
+    const own = params.has('uri') && params.get('uri').includes(`/${actor}/`);
+    if (own) state.uriReads.push(params.get('collection'));
+    if (failAfterWrite && own && state.writes.some(([, collection]) => collection === params.get('collection'))) return new Response('down', { status: 503 });
     if (state.behind > 0) state.behind -= 1;
     else sync();
     const rows = [...groupRows, ...state.index].filter(row => row.uri.startsWith(`${params.get('space')}/`)
@@ -157,3 +161,63 @@ for (const [label, source] of [['a BookHive book', { kind: 'book', uri: book.uri
     assert.deepEqual(state.writes, [['createRecord', clubSuggestionCollection], ['deleteRecord', clubSuggestionCollection]]);
   });
 }
+
+const notYet = "Saved to your PDS; the club index hasn't shown it yet. Don't repeat the write: re-read later, and reuse the same requestId if you retry.";
+
+test('through the MCP client: an acked post the index confirms at the same cid is confirmed, after one verification read', async t => {
+  const { services, state } = world();
+  const call = await connect(t, services);
+  const result = await call('collective_post', { group, section: 'opening', text: 'Loved it', requestId: 'post-ack-0001' });
+  assert.deepEqual({ ...result, message: undefined }, { uri: result.uri, cid: 'bafyrecord', saved: true, clubIndex: 'confirmed', message: undefined });
+  assert.match(result.message, /visible in the club index you read from/);
+  // The pre-check and exactly one verification read of the response.
+  assert.equal(state.uriReads.filter(collection => collection === clubResponseCollection).length, 2);
+});
+
+test('through the MCP client: a lagging index after the ack is not_yet_visible, with one read and no second create', async t => {
+  const { services, state } = world({ lag: 10 });
+  const call = await connect(t, services);
+  for (const [name, args, written] of [['collective_post', { group, section: 'opening', text: 'Loved it', requestId: 'post-lag-0001' }, clubResponseCollection],
+    ['collective_suggest', { group, source: { kind: 'link', url: 'https://example.org/x', title: 'X' }, requestId: 'suggest-lag-0001' }, clubSuggestionCollection],
+    ['collective_finish_section', { group, section: 'opening' }, 'app.collectivesocial.group.progress']]) {
+    const before = state.uriReads.length;
+    const result = await call(name, args);
+    assert.equal(result.saved, true, name);
+    assert.equal(result.clubIndex, 'not_yet_visible', name);
+    assert.equal(result.message, notYet, name);
+    assert.equal(typeof result.uri, 'string');
+    // The pre-check and one verification read; the thread read before posting or finishing also reads progress by exact URI.
+    const reads = state.uriReads.slice(before);
+    assert.equal(reads.filter(collection => collection === written).length - (written.endsWith('progress') ? 1 : 0), 2, name);
+  }
+  assert.equal(state.writes.filter(([method]) => method === 'createRecord').length, 3);
+});
+
+test('through the MCP client: an index row at the same URI with a different cid does not confirm the write', async t => {
+  const { services } = world({ indexCid: 'bafystale' });
+  const call = await connect(t, services);
+  const post = await call('collective_post', { group, section: 'opening', text: 'Loved it', requestId: 'post-stale-0001' });
+  const suggest = await call('collective_suggest', { group, source: { kind: 'link', url: 'https://example.org/y', title: 'Y' }, requestId: 'suggest-stale-0001' });
+  for (const result of [post, suggest]) assert.deepEqual([result.saved, result.cid, result.clubIndex], [true, 'bafyrecord', 'not_yet_visible']);
+});
+
+test('through the MCP client: a failed verification read is unknown, still saved, and not an error', async t => {
+  const { services, state } = world({ failAfterWrite: true });
+  const call = await connect(t, services);
+  const post = await call('collective_post', { group, section: 'opening', text: 'Loved it', requestId: 'post-fail-0001' });
+  const suggest = await call('collective_suggest', { group, source: { kind: 'link', url: 'https://example.org/z', title: 'Z' }, requestId: 'suggest-fail-0001' });
+  for (const result of [post, suggest]) {
+    assert.deepEqual([result.saved, result.cid, result.clubIndex], [true, 'bafyrecord', 'unknown']);
+    assert.match(result.message, /could not be checked/);
+  }
+  assert.equal(state.writes.length, 2);
+});
+
+test('a post already in the index is reported as existing, without a fresh PDS ack', async () => {
+  const { services, state } = world();
+  const input = { text: 'Loved it', requestId: 'post-again-0001' };
+  const first = await (await services.clubDiscussion({ actor })).post(group, 'opening', input);
+  const again = await (await services.clubDiscussion({ actor })).post(group, 'opening', input);
+  assert.deepEqual([again.uri, again.cid, again.existing, again.clubIndex], [first.uri, 'bafyrecord', true, 'confirmed']);
+  assert.equal(state.writes.length, 1);
+});
