@@ -1,3 +1,4 @@
+import { consentPage as issuerConsentPage } from './issuer-pages.mjs';
 import { RequestError } from './state.mjs';
 
 export const defaultRegistrationHosts = ['claude.ai', 'claude.com', 'chatgpt.com', 'agent.meta.ai'];
@@ -127,21 +128,9 @@ export function registrationFormActions(enabled) {
   return enabled ? ['http://127.0.0.1:*', 'http://localhost:*', 'http://[::1]:*'] : [];
 }
 
-const escapeHtml = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
-
-// MCP consent copy. Dynamically registered clients choose their own names, so
-// label them unverified and always show where the code will be sent.
-export function consentPage({ client, redirectUri, staticClients, action, durable = false }) {
+export function consentPage({ client, redirectUri, staticClients, permissions, durable = false }) {
   const url = URL.parse(String(redirectUri ?? ''));
-  const local = url?.protocol === 'http:' && loopbacks.has(url.hostname);
   const host = url?.host ?? 'unknown';
-  const verified = !!client && (!staticClients || staticClients.has(client.clientId));
-  const name = client?.clientName || host;
-  const app = verified ? 'App: <strong>' + escapeHtml(name) + '</strong>.'
-    : 'App: <strong>Unverified app</strong> calling itself “' + escapeHtml(name) + '”. Collective has not checked who runs it.';
-  const destination = local ? 'an app on this device (<strong>' + escapeHtml(host) + '</strong>)' : '<strong>' + escapeHtml(host) + '</strong>';
-  return '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
-    + '<p>' + app + ' After you approve, you return to ' + destination + '. Only continue if you started this connection.</p>'
-    + (durable ? '<p>The app stays connected until you disconnect it, or until it goes unused for 30 days, and for 90 days at most. It gets no more access than listed here.</p>' : '')
-    + '<form method="post"><button>' + escapeHtml(action) + '</button></form>';
+  return issuerConsentPage({ host, local: url?.protocol === 'http:' && loopbacks.has(url.hostname),
+    verified: !!client && (!staticClients || staticClients.has(client.clientId)), name: client?.clientName || host, permissions, durable });
 }

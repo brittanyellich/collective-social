@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { consentPage, screenRegistration } from '../src/issuer-registration.mjs';
 import { issuerInteraction } from '../src/issuer-interaction.mjs';
+import { consentPage as issuerConsentPage, issuerAsset } from '../src/issuer-pages.mjs';
 import { issuerGrantSchema } from '../src/issuer-grants.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { applyConsent, refreshAbsolute, refreshConfiguration, refreshIdle } from '../src/issuer-refresh.mjs';
@@ -21,7 +22,7 @@ const day = 24 * 60 * 60 * 1000;
 // Issuer over a durable SQLite store, driven through the production sign-in
 // and consent handler (src/issuer-interaction.mjs) with the PDS bridge
 // stubbed. `restart` builds a fresh provider over the same store.
-async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
+async function startIssuer(t, { grantDatabase, bridgeResume = false, resolveAccountId = async () => 'did:plc:alice' } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'collective-refresh-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const input = join(directory, 'input.json');
@@ -50,7 +51,7 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
     issuer = await createPilotIssuer(config, options);
     oidc = issuer.provider.callback();
     ({ interaction } = issuerInteraction({ issuer: issuer.issuer, resource: issuer.resource, formActions: "'self'", provider: issuer.provider,
-      bridge, resolveAccountId: async () => 'did:plc:alice', pdsOAuthClient: { hasPermissions: async () => true }, config,
+      bridge, resolveAccountId, pdsOAuthClient: { hasPermissions: async () => true }, config,
       registration: issuer.registration }));
   }
   await boot();
@@ -58,6 +59,8 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
     try {
       const url = new URL(req.url, 'https://issuer.test');
       if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
+      const asset = issuerAsset(url.pathname);
+      if (asset) return res.writeHead(200, { 'content-type': asset.type }).end(asset.body);
       if (req.url === '/reg' && req.method === 'POST') {
         const rejected = await screenRegistration(req, issuer.registration);
         if (rejected) return res.writeHead(rejected.status).end();
@@ -79,7 +82,7 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
     await boot();
   }
   // Follows redirects and submits the sign-in and consent forms like a person.
-  async function authorize(params, cookies = new Map()) {
+  async function authorize(params, cookies = new Map(), decision = 'allow') {
     let location = 'https://issuer.test/auth?' + new URLSearchParams(params);
     let body;
     for (let hop = 0; hop < 16; hop += 1) {
@@ -97,7 +100,7 @@ async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
       if (response.status === 200 && url.pathname.startsWith('/interaction/')) {
         const page = await response.text();
         pages.push(page);
-        body = page.includes('name="account"') ? 'account=alice.test' : '';
+        body = page.includes('name="account"') ? 'account=alice.test' : 'decision=' + decision;
         continue;
       }
       if (response.status < 300 || response.status >= 400) return { status: response.status, body: await response.text() };
@@ -327,7 +330,7 @@ test('fresh consent through the production handler shows durable copy, adds offl
   const empty = new env.issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: 'x' });
   applyConsent(empty, { resource: 'https://mcp.test/mcp', scopes: [], requested: new Set(), client: { grantTypeAllowed: () => true } });
   assert.equal(empty.getOIDCScope(), '');
-  assert.doesNotMatch(consentPage({ client: { clientId }, redirectUri: claude, action: 'x' }), /stays connected/);
+  assert.doesNotMatch(consentPage({ client: { clientId }, redirectUri: claude, permissions: [] }), /stays connected/);
 });
 
 test('consent resumed after the PDS bridge issues a durable connection without a second page', async t => {
@@ -335,7 +338,7 @@ test('consent resumed after the PDS bridge issues a durable connection without a
   const result = await env.connect('collective-mcp-pilot', staticRedirect);
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.ok(result.body.refresh_token);
-  assert.equal(env.pages.filter(page => page.includes('Allow Collective')).length, 0);
+  assert.equal(env.pages.filter(page => page.includes('value="allow"')).length, 0);
 });
 
 test('a pre-change grant without offline_access asks for consent again instead of issuing access only', async t => {
@@ -351,7 +354,7 @@ test('a pre-change grant without offline_access asks for consent again instead o
   const again = await env.connect('collective-mcp-pilot', staticRedirect, {}, cookies);
   assert.equal(again.status, 200, JSON.stringify(again.body));
   assert.ok(again.body.refresh_token);
-  assert.equal(env.pages.slice(pagesBefore).filter(page => page.includes('Allow Collective')).length, 1);
+  assert.equal(env.pages.slice(pagesBefore).filter(page => page.includes('value="allow"')).length, 1);
 
   // Defence in depth: a code exchange for a grant without offline_access fails.
   const { issueRefreshToken } = refreshConfiguration();
@@ -372,4 +375,166 @@ test('clients without refresh_token are refused at registration, startup and aut
     redirect_uri: claude, scope: mcpScope, code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' }), { headers: env.headers, redirect: 'manual' });
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error, 'unauthorized_client');
+});
+
+// Steps the browser flow until the issuer shows a page, returning it with its URL and cookies.
+async function openPage(env, params, cookies = new Map(), start) {
+  let location = start ?? 'https://issuer.test/auth?' + new URLSearchParams({ response_type: 'code', code_challenge: 'x'.repeat(43),
+    code_challenge_method: 'S256', scope: mcpScope, ...params });
+  for (let hop = 0; hop < 16; hop += 1) {
+    const url = new URL(location);
+    const response = await fetch(env.base + url.pathname + url.search, { redirect: 'manual',
+      headers: { ...env.headers, cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; ') } });
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair] = cookie.split(';');
+      cookies.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
+    }
+    if (response.status !== 303 && response.status !== 302) return { url, cookies, response, page: await response.text() };
+    location = new URL(response.headers.get('location'), 'https://issuer.test').href;
+  }
+  throw new Error('Too many redirects');
+}
+const submit = (env, path, cookies, body, extra = {}) => fetch(env.base + path, { method: 'POST', redirect: 'manual', body,
+  headers: { ...env.headers, origin: 'https://issuer.test', 'content-type': 'application/x-www-form-urlencoded',
+    cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; '), ...extra } });
+async function consentFor(env, params, cookies = new Map()) {
+  const login = await openPage(env, params, cookies);
+  if (login.page.includes('name="decision"')) return login;
+  const signedIn = await submit(env, login.url.pathname, cookies, 'account=alice.test');
+  assert.equal(signedIn.status, 303);
+  const consent = await openPage(env, params, cookies, new URL(signedIn.headers.get('location'), 'https://issuer.test').href);
+  assert.match(consent.page, /name="decision"/);
+  return consent;
+}
+function rows(env) {
+  const db = new DatabaseSync(env.config.filename, { readOnly: true });
+  try {
+    return db.prepare("SELECT count(*) AS n FROM issuer_grants WHERE model IN ('Grant', 'AuthorizationCode', 'AccessToken', 'RefreshToken')").get().n;
+  } finally { db.close(); }
+}
+const noInline = (page, response) => {
+  assert.doesNotMatch(page, /<script|<style|<[^>]*\s(?:style|on[a-z]+)=/i);
+  const csp = response.headers.get('content-security-policy');
+  assert.match(csp, /default-src 'none'; style-src 'self'; img-src 'self';/);
+  assert.doesNotMatch(csp, /unsafe-inline|https?:\/\/(?!127)/);
+};
+
+test('the consent page names an unverified DCR client, escapes it, and lists exactly the requested permissions', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient({ client_name: '<script>alert(1)</script><img src=x onerror=alert(2)>' });
+  const { page, response } = await consentFor(env, { client_id: clientId, redirect_uri: claude, scope: mcpScope + ' ' + joinScope });
+  noInline(page, response);
+  assert.match(page, /<p class="issuer-badge">Unverified app<\/p>/);
+  assert.match(page, /judge it by the address below/);
+  assert.match(page, /<p class="issuer-app-name">&#60;script&#62;alert\(1\)&#60;\/script&#62;&#60;img src=x onerror=alert\(2\)&#62;<\/p>/);
+  assert.match(page, /<p class="issuer-host">claude\.ai<\/p>/);
+  assert.deepEqual([...page.matchAll(/<li(?: [^>]*)?>(.*?)<\/li>/g)].map(match => match[1]),
+    ['See the list of public groups', 'Join open groups or ask to be admitted, as you']);
+  assert.match(page, /unused for 30 days, and for 90 days at most/);
+  assert.match(page, /<button class="issuer-primary" name="decision" value="allow">Allow<\/button><button class="issuer-secondary" name="decision" value="deny">Cancel<\/button>/);
+
+  const only = await consentFor(env, { client_id: clientId, redirect_uri: claude, scope: mcpScope });
+  assert.deepEqual([...only.page.matchAll(/<li(?: [^>]*)?>(.*?)<\/li>/g)].map(match => match[1]), ['See the list of public groups']);
+});
+
+test('the consent page escapes a hostile host and marks already allowed permissions', () => {
+  const page = issuerConsentPage({ host: '"><script>x</script>', verified: false, name: 'a&b',
+    permissions: [{ text: 'See the list of public groups', granted: true }, { text: '<b>x</b>' }] });
+  assert.match(page, /<p class="issuer-host">&#34;&#62;&#60;script&#62;x&#60;\/script&#62;<\/p>/);
+  assert.match(page, /<li class="issuer-granted">See the list of public groups <span class="issuer-tag">Already allowed<\/span><\/li><li>&#60;b&#62;x&#60;\/b&#62;<\/li>/);
+  assert.doesNotMatch(page, /<script>/);
+});
+
+test('Allow on the redesigned consent page issues a working code and token', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const result = await env.connect(clientId, claude);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(await env.introspect(result.body.access_token), true);
+  assert.ok(result.body.refresh_token);
+});
+
+test('Cancel finishes the interaction with access_denied, saves no grant and issues no token', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const consent = await consentFor(env, { client_id: clientId, redirect_uri: claude, state: 'st' });
+  const before = rows(env);
+  const cancelled = await submit(env, consent.url.pathname, consent.cookies, 'decision=deny');
+  assert.equal(cancelled.status, 303);
+  let location = new URL(cancelled.headers.get('location'), 'https://issuer.test');
+  for (let hop = 0; location.origin === 'https://issuer.test' && hop < 8; hop += 1) {
+    const next = await fetch(env.base + location.pathname + location.search, { redirect: 'manual',
+      headers: { ...env.headers, cookie: [...consent.cookies].map(([k, v]) => k + '=' + v).join('; ') } });
+    location = new URL(next.headers.get('location'), 'https://issuer.test');
+  }
+  assert.equal(location.origin + location.pathname, claude);
+  assert.equal(location.searchParams.get('error'), 'access_denied');
+  assert.equal(location.searchParams.get('state'), 'st');
+  assert.equal(location.searchParams.get('code'), null);
+  assert.equal(rows(env), before);
+  assert.equal(before, 0);
+  // The interaction is over: replaying Cancel or Allow on it does nothing.
+  assert.notEqual((await submit(env, consent.url.pathname, consent.cookies, 'decision=allow')).status, 303);
+  assert.equal(rows(env), 0);
+});
+
+test('Cancel is rejected without the issuer Origin, the form content type, or the interaction cookie, and on another interaction', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const consent = await consentFor(env, { client_id: clientId, redirect_uri: claude });
+  const other = await consentFor(env, { client_id: clientId, redirect_uri: claude });
+  for (const response of [
+    await submit(env, consent.url.pathname, consent.cookies, 'decision=deny', { origin: 'https://evil.test' }),
+    await submit(env, consent.url.pathname, consent.cookies, 'decision=deny', { origin: '' }),
+    await submit(env, consent.url.pathname, consent.cookies, 'decision=deny', { 'content-type': 'text/plain' }),
+    await submit(env, consent.url.pathname, new Map(), 'decision=deny'),
+    await submit(env, other.url.pathname, consent.cookies, 'decision=deny'),
+  ]) {
+    assert.ok(response.status >= 400, String(response.status));
+    assert.equal(response.headers.get('location'), null);
+  }
+  assert.equal(rows(env), 0);
+  // The genuine interaction still completes afterwards.
+  const allowed = await submit(env, consent.url.pathname, consent.cookies, 'decision=allow');
+  assert.equal(allowed.status, 303);
+  assert.equal(rows(env), 1);
+});
+
+test('the sign-in page labels the field, explains it, and shows escaped errors tied to the input', async t => {
+  const env = await startIssuer(t, { resolveAccountId: async account => { if (account === 'alice.test') return 'did:plc:alice'; throw new Error('nope'); } });
+  const clientId = await env.dcrClient();
+  const { page, url, cookies, response } = await openPage(env, { client_id: clientId, redirect_uri: claude });
+  noInline(page, response);
+  assert.match(page, /<label for="account">Handle or DID<\/label><input id="account" name="account" required/);
+  assert.match(page, /placeholder="alice\.bsky\.social"/);
+  assert.match(page, /aria-describedby="account-hint"/);
+  assert.match(page, /<p class="issuer-hint" id="account-hint">/);
+  assert.doesNotMatch(page, /aria-invalid/);
+  assert.ok(page.indexOf('id="account"') < page.indexOf('<button'));
+
+  const empty = await submit(env, url.pathname, cookies, 'account=+');
+  assert.equal(empty.status, 400);
+  const emptyPage = await empty.text();
+  assert.match(emptyPage, /aria-describedby="account-error account-hint" aria-invalid="true" autofocus/);
+  assert.match(emptyPage, /<p class="issuer-error" id="account-error" role="alert" aria-live="assertive">Enter your handle or DID to continue\.<\/p>/);
+
+  const bad = await submit(env, url.pathname, cookies, new URLSearchParams({ account: '"><script>alert(1)</script>' }).toString());
+  assert.equal(bad.status, 400);
+  const badPage = await bad.text();
+  noInline(badPage, bad);
+  assert.match(badPage, /value="&#34;&#62;&#60;script&#62;alert\(1\)&#60;\/script&#62;"/);
+  assert.match(badPage, /We couldn’t find that account/);
+
+  assert.equal((await submit(env, url.pathname, cookies, 'account=alice.test')).status, 303);
+});
+
+test('the issuer serves its own stylesheet and logo', async t => {
+  const env = await startIssuer(t);
+  const css = await fetch(env.base + '/issuer-assets/issuer.css');
+  assert.equal(css.headers.get('content-type'), 'text/css; charset=utf-8');
+  assert.doesNotMatch(await css.text(), /@import|url\(/);
+  const logo = await fetch(env.base + '/issuer-assets/logo.png');
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+  assert.equal(issuerAsset('/issuer-assets/other.css'), undefined);
+  assert.equal(issuerAsset('/issuer-assets/issuer.css/x'), undefined);
 });

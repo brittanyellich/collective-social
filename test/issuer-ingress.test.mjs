@@ -120,3 +120,19 @@ test('the issuer ingress logs only a validated discussion diagnostic and never f
   assert.equal(response.headers.get(diagnosticHeader), null);
   assert.equal(logs.mock.calls.length, before);
 });
+
+test('the issuer page assets reach the issuer exactly and are not service-key browser routes', async () => {
+  const { browserServiceRoute } = await import('../src/issuer-routes.mjs');
+  const { issuerAssetPath } = await import('../src/issuer-pages.mjs');
+  const { seen, env } = fakeIssuer();
+  for (const path of ['/issuer-assets/issuer.css', '/issuer-assets/logo.png']) {
+    assert.ok(issuerAssetPath.test(path), 'issuer ' + path);
+    assert.equal(browserServiceRoute.test(path), false, 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 200, 'ingress ' + path);
+  }
+  for (const path of ['/issuer-assets/', '/issuer-assets/issuer.cssx', '/issuer-assets/other.css', '/issuer-assets/logo.png/x']) {
+    assert.equal(issuerAssetPath.test(path), false, 'issuer ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 404, 'ingress ' + path);
+  }
+  assert.deepEqual(seen, ['/issuer-assets/issuer.css', '/issuer-assets/logo.png']);
+});

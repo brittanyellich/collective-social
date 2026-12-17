@@ -9,6 +9,7 @@ import { mcpDirectoryBinding } from '../src/mcp-directory-binding.mjs';
 import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 import { issuerConfig } from '../src/issuer-config.mjs';
 import { issuerInteraction } from '../src/issuer-interaction.mjs';
+import { issuerAsset } from '../src/issuer-pages.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
@@ -101,6 +102,8 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/atproto/callback') {
       return forward(res, await bridge.callback(new Request(url, { method: req.method, headers: req.headers })));
     }
+    const asset = req.method === 'GET' && issuerAsset(url.pathname);
+    if (asset) return send(res, 200, asset.body, asset.type);
     if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
     if (url.pathname === '/.well-known/oauth-authorization-server' && req.method === 'GET') {
       req.url = '/.well-known/openid-configuration';
