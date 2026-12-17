@@ -4,7 +4,7 @@ import { containerEnv } from './issuer-config.mjs';
 const port = 4400;
 const origin = 'https://auth.collectivesocial.app';
 const containerOrigin = 'http://container';
-const issuerPath = /^\/(?:\.well-known\/(?:openid-configuration|oauth-authorization-server)|reg|auth|token(?:\/(?:introspection|revocation))?|jwks|interaction\/[^/]+|auth\/[^/]+|atproto\/(?:client\.json|jwks\.json|callback)|browser\/(?:atproto\/(?:client\.json|jwks\.json)|login|callback|logout|session|read|discussion|suggestions|group-join|group-suggest|shelves/(?:add|consent)|club-space\/(?:client\.json|(?:(?:item|write|edit|meeting|discussion)\/)?(?:begin|callback|client\.json)))|collective)$/;
+const issuerPath = /^\/(?:\.well-known\/(?:openid-configuration|oauth-authorization-server)|reg|auth|token(?:\/(?:introspection|revocation))?|jwks|interaction\/[^/]+|auth\/[^/]+|atproto\/(?:client\.json|jwks\.json|callback)|browser\/(?:atproto\/(?:client\.json|jwks\.json)|login|callback|logout|session|read|discussion|suggestions|group-join|group-suggest|shelves\/(?:add|consent)|club-space\/(?:client\.json|(?:(?:item|write|edit|meeting|discussion)\/)?(?:begin|callback|client\.json)))|collective)$/;
 
 // Without an inactivity timeout, Cloudflare stops a raw ctx.container seconds after
 // its Durable Object goes idle, so every request (and every keep-warm ping) cold-starts it.
