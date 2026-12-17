@@ -18,14 +18,18 @@ export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 // identity is a person with no standing in the listed groups.
 const listRepos = 'com.atproto.sync.listRepos';
 
-// Cursors are opaque to callers but carry only resume positions, so a
-// malformed or altered one is rejected instead of silently restarting.
+// Cursors are opaque to callers and carry only resume positions. They are
+// structurally validated, not signed: malformed cursors are rejected, but a
+// structurally valid edit can still move a resume position (never to an
+// unconfigured host or group).
 const cursorVersion = 1;
-export const discoveryCursor = /^[A-Za-z0-9_-]{1,2048}$/;
+export const maxDiscoveryCursor = 4096;
+const maxField = 512;
 export const invalidCursor = 'Invalid discovery cursor; start again without a cursor';
+const discoveryCursor = new RegExp(`^[A-Za-z0-9_-]{1,${maxDiscoveryCursor}}$`);
 const encodeCursor = state => Buffer.from(JSON.stringify({ v: cursorVersion, ...state })).toString('base64url');
 const count = value => value === undefined || (Number.isSafeInteger(value) && value >= 0);
-const text = value => value === undefined || (typeof value === 'string' && value.length > 0 && value.length <= 512);
+const text = value => value === undefined || (typeof value === 'string' && value.length > 0 && value.length <= maxField);
 function decodeCursor(cursor, hostCount) {
   if (cursor === undefined) return;
   const reject = () => { throw Object.assign(new RequestError(400, invalidCursor), { code: 'invalid_cursor' }); };
@@ -34,9 +38,8 @@ function decodeCursor(cursor, hostCount) {
   try { state = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { reject(); }
   if (!state || typeof state !== 'object' || Array.isArray(state) || state.v !== cursorVersion) reject();
   if (Object.keys(state).some(key => !['v', 'p', 'i', 'is', 'h', 'c', 's'].includes(key))) reject();
-  if (state.p !== undefined && (!Array.isArray(state.p) || !state.p.length || state.p.length > 500
-    || state.p.some(did => typeof did !== 'string' || !groupDid.test(did)))) reject();
-  if (state.i !== undefined && (typeof state.i !== 'string' || state.i.length > 512)) reject();
+  if (state.p !== undefined && (!text(state.p) || !groupDid.test(state.p))) reject();
+  if (state.i !== undefined && (typeof state.i !== 'string' || state.i.length > maxField)) reject();
   if (!count(state.is) || (state.is !== undefined && state.i === undefined)) reject();
   if (state.h !== undefined && (!Number.isSafeInteger(state.h) || state.h < 0 || state.h >= hostCount)) reject();
   if (!text(state.c) || !count(state.s) || ((state.c !== undefined || state.s !== undefined) && state.h === undefined)) reject();
@@ -237,9 +240,16 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       let fetching;
       let enumDone = true;
       try {
-        const head = first ? [...(clubsOnly ? knownClubs.keys() : listings.keys())]
-          : (Array.isArray(state.p) ? state.p.filter(did => listings.has(did) || knownClubs.has(did)) : []);
-        if (head.length) addSource({ items: head.map(did => [did]), resume: k => ({ p: head.slice(k) }) });
+        // Configured candidates resume at an anchor DID, so the cursor stays
+        // bounded however many groups are configured.
+        const configured = [...(clubsOnly ? knownClubs.keys() : listings.keys())];
+        let headStart = first ? 0 : configured.length;
+        if (state.p !== undefined) {
+          headStart = configured.indexOf(state.p);
+          if (headStart < 0) throw Object.assign(new RequestError(400, invalidCursor), { code: 'invalid_cursor' });
+        }
+        const head = configured.slice(headStart);
+        if (head.length) addSource({ items: head.map(did => [did]), resume: k => k < head.length ? { p: head[k] } : {} });
         if (!clubsOnly && index && (first || typeof state.i === 'string')) {
           const after = first ? '' : state.i;
           const skip = first ? 0 : Math.max(0, Number(state.is) || 0);
@@ -313,7 +323,12 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       for (const source of sources) {
         if (source.repo && repoHeld) continue;
         const results = source.results;
-        const unfinished = results.findIndex(result => !result);
+        // A failed lookup is retried: it holds the checkpoint like an unfinished one.
+        const unfinished = results.findIndex(result => !result || result.status === 'rejected');
+        if (results[unfinished]?.status === 'rejected') {
+          incomplete = true;
+          reasons.add('upstream_error');
+        }
         const done = unfinished < 0 ? results.length : unfinished;
         if (source.repo) for (const key of ['h', 'c', 's']) delete next[key];
         Object.assign(next, source.resume(done));
@@ -323,11 +338,6 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
         }
         // Only the checkpointed prefix; later finished cards wait in cache.
         for (const item of results.slice(0, done)) {
-          if (item.status === 'rejected') {
-            incomplete = true;
-            reasons.add('upstream_error');
-            continue;
-          }
           const group = item.value && withClubs(item.value.summary);
           if (group && (!clubsOnly || group.clubs) && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
             groups.push(group);
@@ -336,11 +346,20 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       }
       if (expired) reasons.add('deadline');
       if (cut || expired) incomplete = true;
-      if (Array.isArray(next.p) && !next.p.length) delete next.p;
       const more = Object.keys(next).length > 0;
-      if (more && !reasons.size) reasons.add('page_limit');
+      let nextCursor = more && encodeCursor(next);
+      // Never hand out a cursor this directory would reject (e.g. an
+      // oversized upstream cursor); say so instead.
+      if (more) {
+        try { decodeCursor(nextCursor, uniqueHosts.length); } catch {
+          nextCursor = undefined;
+          incomplete = true;
+          reasons.add('cursor_capacity');
+        }
+      }
+      if (nextCursor && !reasons.size) reasons.add('page_limit');
       return { groups, status: reasons.size ? 'partial' : 'complete', ...(reasons.size && { reasons: [...reasons] }),
-        ...(more && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
+        ...(nextCursor && { cursor: nextCursor }), ...(incomplete && { incomplete }) };
     },
     // Typeahead reads only summaries Discover already verified and cached,
     // so it never contacts a Group Host and never suggests people.
