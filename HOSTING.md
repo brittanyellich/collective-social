@@ -160,6 +160,26 @@ database on shutdown. This adapter encrypts provider payloads, hashes lookup
 keys, and removes tokens for the revoked grant. Issue browser and MCP grants
 separately so revoking one does not revoke the other.
 
+MCP refresh tokens (`src/issuer-refresh.mjs`): every MCP connection is
+durable or fails. Clients must allow `refresh_token`: registration refuses
+others, the issuer won't start with a static client lacking it, and
+authorization and code exchange return `unauthorized_client`. The consent step
+(`src/issuer-interaction.mjs`) adds `offline_access` to the grant next to the
+approved scopes, so clients don't have to request it or send
+`prompt=consent`; the consent page says the app stays connected. A grant from
+before this change, without `offline_access`, gets a fresh consent page rather
+than a silent code, and a code exchange without it returns `invalid_grant`.
+Access tokens last at most an hour and never past the family's deadline.
+Refresh tokens rotate on every use, expire after 30 idle days, and stop 90
+days after the first code exchange whatever the rotation. Each use is an
+atomic one-time claim in storage: a concurrent loser, or a duplicate by the
+same client within 30 seconds, gets `503 temporarily_unavailable` with
+`Retry-After` and revokes nothing; later reuse revokes the whole grant.
+Refresh is bound to the client, resource and original scopes.
+`/token/revocation` revokes the family. If storage fails the token request
+returns `server_error` with no tokens; a failed rotation drops what it stored
+and then releases its own claim so the client can retry.
+
 ### Run the Node issuer
 
 Run `npm ci`, then `COLLECTIVE_ISSUER_CONFIG=/private/path/issuer.json npm run
@@ -462,8 +482,8 @@ such as Claude.ai, Claude Code and Codex register themselves (RFC 7591) at
 
 Registration is open, so the issuer accepts only public clients
 (`token_endpoint_auth_method: none`, PKCE S256 required; `plain` and missing
-challenges are rejected) using the `authorization_code` and optional
-`refresh_token` grants. One to five redirect URIs of up to 512 characters each:
+challenges are rejected) using both the `authorization_code` and
+`refresh_token` grants (the default when `grant_types` is omitted). One to five redirect URIs of up to 512 characters each:
 
 - `registration.policy: "open"` (default) accepts any public HTTPS redirect in
   canonical form: lowercase letter/digit/hyphen hostname with at least one dot,

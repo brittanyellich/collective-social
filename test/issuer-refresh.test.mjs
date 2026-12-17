@@ -1,0 +1,375 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { consentPage, screenRegistration } from '../src/issuer-registration.mjs';
+import { issuerInteraction } from '../src/issuer-interaction.mjs';
+import { issuerGrantSchema } from '../src/issuer-grants.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { applyConsent, refreshAbsolute, refreshConfiguration, refreshIdle } from '../src/issuer-refresh.mjs';
+import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+
+const staticRedirect = 'http://127.0.0.1:55172/callback';
+const claude = 'https://claude.ai/api/mcp/auth_callback';
+const day = 24 * 60 * 60 * 1000;
+
+// Issuer over a durable SQLite store, driven through the production sign-in
+// and consent handler (src/issuer-interaction.mjs) with the PDS bridge
+// stubbed. `restart` builds a fresh provider over the same store.
+async function startIssuer(t, { grantDatabase, bridgeResume = false } = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-refresh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', clientCallback: staticRedirect,
+    filename: join(directory, 'issuer.sqlite'),
+    listings: { 'did:plc:group': { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = { ...JSON.parse(readFileSync(output, 'utf8')), registration: { enabled: true } };
+  const options = { grantDatabase: grantDatabase?.(directory) };
+  const pages = [];
+  const signedIn = new Set();
+  const bridge = {
+    // Stands in for the PDS round trip: begin returns straight to the interaction.
+    begin: async ({ uid }) => {
+      signedIn.add(uid);
+      return new Response(null, { status: 303, headers: { location: '/interaction/' + uid } });
+    },
+    resumeLogin: async uid => signedIn.delete(uid) ? 'did:plc:alice' : undefined,
+    resume: async () => bridgeResume,
+  };
+  let issuer, oidc, interaction;
+  async function boot() {
+    issuer = await createPilotIssuer(config, options);
+    oidc = issuer.provider.callback();
+    ({ interaction } = issuerInteraction({ issuer: issuer.issuer, resource: issuer.resource, formActions: "'self'", provider: issuer.provider,
+      bridge, resolveAccountId: async () => 'did:plc:alice', pdsOAuthClient: { hasPermissions: async () => true }, config,
+      registration: issuer.registration }));
+  }
+  await boot();
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'https://issuer.test');
+      if (url.pathname.startsWith('/interaction/')) return await interaction(req, res, url);
+      if (req.url === '/reg' && req.method === 'POST') {
+        const rejected = await screenRegistration(req, issuer.registration);
+        if (rejected) return res.writeHead(rejected.status).end();
+      }
+      return oidc(req, res);
+    } catch {
+      res.writeHead(500).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.close();
+    await issuer.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'issuer.test' };
+  async function restart() {
+    await issuer.close();
+    await boot();
+  }
+  // Follows redirects and submits the sign-in and consent forms like a person.
+  async function authorize(params, cookies = new Map()) {
+    let location = 'https://issuer.test/auth?' + new URLSearchParams(params);
+    let body;
+    for (let hop = 0; hop < 16; hop += 1) {
+      const url = new URL(location);
+      if (url.origin !== 'https://issuer.test') return url;
+      const response = await fetch(base + url.pathname + url.search, { redirect: 'manual', method: body === undefined ? 'GET' : 'POST', body,
+        headers: { ...headers, cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; '),
+          ...(body !== undefined && { origin: 'https://issuer.test', 'content-type': 'application/x-www-form-urlencoded' }) } });
+      body = undefined;
+      for (const cookie of response.headers.getSetCookie()) {
+        const [pair] = cookie.split(';');
+        const at = pair.indexOf('=');
+        cookies.set(pair.slice(0, at), pair.slice(at + 1));
+      }
+      if (response.status === 200 && url.pathname.startsWith('/interaction/')) {
+        const page = await response.text();
+        pages.push(page);
+        body = page.includes('name="account"') ? 'account=alice.test' : '';
+        continue;
+      }
+      if (response.status < 300 || response.status >= 400) return { status: response.status, body: await response.text() };
+      location = new URL(response.headers.get('location'), 'https://issuer.test').href;
+    }
+    throw new Error('Too many redirects');
+  }
+  const post = (path, body) => fetch(base + path, { method: 'POST',
+    headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+  const tokenResponse = async body => {
+    const response = await post('/token', body);
+    return { status: response.status, retryAfter: response.headers.get('retry-after'), body: await response.json() };
+  };
+  async function connect(clientId, redirect, extra = {}, cookies) {
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const location = await authorize({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: mcpScope,
+      code_challenge: challenge, code_challenge_method: 'S256', ...extra }, cookies);
+    const code = location.searchParams?.get('code');
+    assert.ok(code, JSON.stringify(location));
+    return tokenResponse({ grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: clientId, code_verifier: verifier });
+  }
+  async function dcrClient(body = {}) {
+    const response = await fetch(base + '/reg', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [claude], client_name: 'Claude', ...body }) });
+    if (response.status !== 201) return { status: response.status };
+    return (await response.json()).client_id;
+  }
+  const introspect = async value => (await (await post('/token/introspection', { token: value,
+    client_id: config.introspection.client_id, client_secret: config.introspection.client_secret })).json()).active;
+  return { get issuer() { return issuer; }, config, restart, authorize, connect, dcrClient, token: tokenResponse, post, introspect, pages, base, headers };
+}
+
+const clients = [
+  ['static pilot client', async () => ['collective-mcp-pilot', staticRedirect]],
+  ['DCR client', async env => [await env.dcrClient(), claude]],
+];
+
+for (const [name, setup] of clients) {
+  test(`${name}: refresh survives restart, rotates and binds client, resource and scope`, async t => {
+    const env = await startIssuer(t);
+    const [clientId, redirect] = await setup(env);
+    const first = await env.connect(clientId, redirect);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(first.body.refresh_token);
+    assert.ok(first.body.expires_in <= 3600);
+    assert.equal(first.body.scope, mcpScope);
+
+    await env.restart();
+    const second = await env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: clientId });
+    assert.equal(second.status, 200, JSON.stringify(second.body) + clientId);
+    assert.notEqual(second.body.refresh_token, first.body.refresh_token);
+    assert.ok(second.body.expires_in <= 3600);
+    assert.equal(await env.introspect(second.body.access_token), true);
+
+    const other = clientId === 'collective-mcp-pilot' ? await env.dcrClient() : 'collective-mcp-pilot';
+    const mismatched = await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: other });
+    assert.equal(mismatched.body.error, 'invalid_grant');
+    const wider = await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: clientId,
+      scope: mcpScope + ' ' + joinScope });
+    assert.equal(wider.body.error, 'invalid_scope');
+    const elsewhere = await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: clientId,
+      resource: 'https://elsewhere.test/mcp' });
+    assert.equal(elsewhere.body.error, 'invalid_target');
+    // Rejected attempts neither consumed nor revoked the family.
+    const third = await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: clientId,
+      resource: 'https://mcp.test/mcp', scope: mcpScope });
+    assert.equal(third.status, 200, JSON.stringify(third.body));
+    assert.equal(third.body.scope, mcpScope);
+  });
+}
+
+test('a duplicate use within the grace window gets a retryable 503 without revoking; reuse after it revokes the family', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const first = await env.connect(clientId, claude);
+  const refresh = value => env.token({ grant_type: 'refresh_token', refresh_token: value, client_id: clientId });
+  const winner = await refresh(first.body.refresh_token);
+  assert.equal(winner.status, 200);
+  const duplicate = await refresh(first.body.refresh_token);
+  assert.equal(duplicate.status, 503);
+  assert.equal(duplicate.body.error, 'temporarily_unavailable');
+  assert.equal(duplicate.retryAfter, '1');
+  assert.equal(duplicate.body.access_token, undefined);
+  assert.equal(await env.introspect(winner.body.access_token), true);
+  // Another client presenting it is refused (client binding) and revokes nothing.
+  assert.equal((await env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: 'collective-mcp-pilot' })).body.error, 'invalid_grant');
+  assert.equal(await env.introspect(winner.body.access_token), true);
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
+  const replay = await refresh(first.body.refresh_token);
+  assert.equal(replay.body.error, 'invalid_grant');
+  assert.equal(await env.introspect(winner.body.access_token), false);
+  assert.equal((await refresh(winner.body.refresh_token)).body.error, 'invalid_grant');
+  await env.restart();
+  assert.equal((await refresh(winner.body.refresh_token)).body.error, 'invalid_grant');
+});
+
+// D1-like async store: every statement awaits, and finds of refresh tokens can
+// be held until both requests have read the token as unconsumed.
+function asyncStore(barrier) {
+  return directory => {
+    const db = new DatabaseSync(join(directory, 'grants-async.sqlite'));
+    db.exec(issuerGrantSchema);
+    const pause = () => new Promise(resolve => setImmediate(resolve));
+    return {
+      prepare(sql) {
+        const statement = db.prepare(sql);
+        return {
+          async get(...values) {
+            await pause();
+            const row = statement.get(...values);
+            if (barrier.armed && values[0] === 'RefreshToken' && /WHERE model = \? AND key = \?/.test(sql)) await barrier.wait();
+            return row;
+          },
+          async run(...values) {
+            await pause();
+            return statement.run(...values);
+          },
+        };
+      },
+      close: () => db.close(),
+    };
+  };
+}
+
+test('concurrent refreshes that both read the token unconsumed mint exactly one successor', async t => {
+  let release;
+  const both = new Promise(resolve => { release = resolve; });
+  let arrived = 0;
+  const barrier = { armed: false, wait: () => { arrived += 1; if (arrived === 2) release(); return both; } };
+  const env = await startIssuer(t, { grantDatabase: asyncStore(barrier) });
+  const first = await env.connect('collective-mcp-pilot', staticRedirect);
+  barrier.armed = true;
+  const refresh = () => env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: 'collective-mcp-pilot' });
+  const raced = await Promise.all([refresh(), refresh()]);
+  barrier.armed = false;
+  assert.equal(arrived, 2);
+  const winners = raced.filter(result => result.status === 200);
+  const losers = raced.filter(result => result.status !== 200);
+  assert.equal(winners.length, 1, JSON.stringify(raced.map(result => result.body.error)));
+  assert.equal(losers[0].status, 503);
+  assert.equal(losers[0].retryAfter, '1');
+  assert.equal(losers[0].body.access_token, undefined);
+  assert.equal(await env.introspect(winners[0].body.access_token), true);
+  const next = await env.token({ grant_type: 'refresh_token', refresh_token: winners[0].body.refresh_token, client_id: 'collective-mcp-pilot' });
+  assert.equal(next.status, 200, JSON.stringify(next.body));
+});
+
+test('the revocation endpoint revokes the whole family durably', async t => {
+  const env = await startIssuer(t);
+  const first = await env.connect('collective-mcp-pilot', staticRedirect);
+  const second = await env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: 'collective-mcp-pilot' });
+  assert.equal((await env.post('/token/revocation', { token: second.body.refresh_token, client_id: 'collective-mcp-pilot' })).status, 200);
+  assert.equal(await env.introspect(second.body.access_token), false);
+  await env.restart();
+  assert.equal((await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: 'collective-mcp-pilot' })).body.error, 'invalid_grant');
+});
+
+test('refresh tokens expire after 30 idle days, slide on use, and stop 90 days after consent', async t => {
+  let now = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const env = await startIssuer(t);
+  const advance = ms => { now += ms; t.mock.timers.setTime(now); };
+  const refresh = value => env.token({ grant_type: 'refresh_token', refresh_token: value, client_id: 'collective-mcp-pilot' });
+
+  const idle = await env.connect('collective-mcp-pilot', staticRedirect);
+  advance(refreshIdle * 1000 + 1000);
+  assert.equal((await refresh(idle.body.refresh_token)).body.error, 'invalid_grant');
+
+  let current = (await env.connect('collective-mcp-pilot', staticRedirect)).body.refresh_token;
+  for (let used = 0; used < 3; used += 1) {
+    advance(29 * day);
+    await env.restart();
+    const next = await refresh(current);
+    assert.equal(next.status, 200, JSON.stringify(next.body));
+    current = next.body.refresh_token;
+  }
+  // 87 days since consent: the access token is clamped to the absolute deadline.
+  advance(3 * day - 600_000);
+  const last = await refresh(current);
+  assert.equal(last.status, 200);
+  assert.ok(last.body.expires_in <= 600 && last.body.expires_in > 0, String(last.body.expires_in));
+  advance(600_000 + 1000);
+  assert.equal((await refresh(last.body.refresh_token)).body.error, 'invalid_grant');
+  assert.equal(await env.introspect(last.body.access_token), false);
+  assert.ok(refreshAbsolute > refreshIdle);
+});
+
+test('storage failures fail the request clearly and leave the family usable', async t => {
+  const env = await startIssuer(t);
+  const original = env.issuer.provider.RefreshToken.adapter.upsert;
+  const adapter = env.issuer.provider.RefreshToken.adapter;
+  adapter.upsert = async () => { throw new Error('storage down'); };
+  const failed = await env.connect('collective-mcp-pilot', staticRedirect);
+  assert.equal(failed.status, 500);
+  assert.equal(failed.body.error, 'server_error');
+  assert.equal(failed.body.access_token, undefined);
+  delete adapter.upsert;
+  assert.equal(adapter.upsert, original);
+
+  const first = await env.connect('collective-mcp-pilot', staticRedirect);
+  const access = env.issuer.provider.AccessToken.adapter;
+  access.upsert = async () => { throw new Error('storage down'); };
+  const rotation = await env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: 'collective-mcp-pilot' });
+  assert.equal(rotation.status, 500);
+  assert.equal(rotation.body.access_token, undefined);
+  assert.equal(rotation.body.refresh_token, undefined);
+  delete access.upsert;
+  const retried = await env.token({ grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: 'collective-mcp-pilot' });
+  assert.equal(retried.status, 200, JSON.stringify(retried.body));
+});
+
+test('fresh consent through the production handler shows durable copy, adds offline_access and openid, and does not loop', async t => {
+  const env = await startIssuer(t);
+  const clientId = await env.dcrClient();
+  const result = await env.connect(clientId, claude, { scope: 'openid offline_access ' + mcpScope, prompt: 'consent', nonce: 'n' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.ok(result.body.refresh_token);
+  assert.ok(result.body.id_token);
+  assert.equal(env.pages.filter(page => page.includes('stays connected until you disconnect')).length, 1);
+  assert.equal(env.pages.length, 2);
+
+  const grant = new env.issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: 'x' });
+  applyConsent(grant, { resource: 'https://mcp.test/mcp', scopes: [mcpScope], requested: new Set(), client: { grantTypeAllowed: () => false } });
+  assert.equal(grant.getOIDCScope(), '');
+  const empty = new env.issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: 'x' });
+  applyConsent(empty, { resource: 'https://mcp.test/mcp', scopes: [], requested: new Set(), client: { grantTypeAllowed: () => true } });
+  assert.equal(empty.getOIDCScope(), '');
+  assert.doesNotMatch(consentPage({ client: { clientId }, redirectUri: claude, action: 'x' }), /stays connected/);
+});
+
+test('consent resumed after the PDS bridge issues a durable connection without a second page', async t => {
+  const env = await startIssuer(t, { bridgeResume: true });
+  const result = await env.connect('collective-mcp-pilot', staticRedirect);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.ok(result.body.refresh_token);
+  assert.equal(env.pages.filter(page => page.includes('Allow Collective')).length, 0);
+});
+
+test('a pre-change grant without offline_access asks for consent again instead of issuing access only', async t => {
+  const env = await startIssuer(t);
+  const cookies = new Map();
+  const first = await env.connect('collective-mcp-pilot', staticRedirect, {}, cookies);
+  const { grantId } = await env.issuer.provider.AccessToken.find(first.body.access_token);
+  const old = await env.issuer.provider.Grant.find(grantId);
+  delete old.openid;
+  await old.save();
+  await env.restart();
+  const pagesBefore = env.pages.length;
+  const again = await env.connect('collective-mcp-pilot', staticRedirect, {}, cookies);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.ok(again.body.refresh_token);
+  assert.equal(env.pages.slice(pagesBefore).filter(page => page.includes('Allow Collective')).length, 1);
+
+  // Defence in depth: a code exchange for a grant without offline_access fails.
+  const { issueRefreshToken } = refreshConfiguration();
+  const capable = { grantTypeAllowed: () => true };
+  assert.throws(() => issueRefreshToken({ oidc: { entities: { Grant: old } } }, capable), { error_description: /lasting connection/ });
+  assert.throws(() => issueRefreshToken({ oidc: { entities: { Grant: old } } }, { grantTypeAllowed: () => false }), { error_description: /refresh tokens/ });
+});
+
+test('clients without refresh_token are refused at registration, startup and authorization', async t => {
+  const env = await startIssuer(t);
+  assert.deepEqual(await env.dcrClient({ grant_types: ['authorization_code'] }), { status: 400 });
+  await assert.rejects(createPilotIssuer({ ...env.config, clients: [{ ...env.config.clients[0], grant_types: ['authorization_code'] }] }),
+    /collective-mcp-pilot/);
+  // A client stored before this change that only allows authorization_code.
+  await env.issuer.provider.Client.adapter.upsert('legacy-client', { client_id: 'legacy-client', redirect_uris: [claude],
+    grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' });
+  const response = await fetch(env.base + '/auth?' + new URLSearchParams({ client_id: 'legacy-client', response_type: 'code',
+    redirect_uri: claude, scope: mcpScope, code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' }), { headers: env.headers, redirect: 'manual' });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'unauthorized_client');
+});

@@ -55,7 +55,7 @@ function prepare(input) {
     groups: { listings: input.listings },
     publicGroupIndex: true,
     clients: [{ client_id: 'collective-mcp-pilot', redirect_uris: [clientCallback],
-      token_endpoint_auth_method: 'none', grant_types: ['authorization_code'], response_types: ['code'] }],
+      token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }],
     introspection: { client_id: 'collective-mcp-verifier', client_secret: secret() },
   };
 }
