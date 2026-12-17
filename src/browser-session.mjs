@@ -484,14 +484,18 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (['group', 'group-hub'].includes(view) && club?.suggestions && group === club.group) result.hasSuggestions = true;
         if (view === 'group-hub' && result.hasClubLists) {
           try {
-            const { lists } = await club.readLists(saved.actor, group);
+            const { lists, canManage } = await club.readLists(saved.actor, group);
+            // Same gate as the Lists page: only the steward's rehearsal list has an add form there.
+            const canEdit = !!club.edit && await isSteward();
             result.listSummaries = lists.map(({ id, name, entries, policy }) => ({
-              id, name, count: entries.length, policy,
+              id, name, count: entries.length, policy, ...(canEdit && id === rehearsalList && { canAddLink: true }),
             }));
+            if (canManage === true) result.canManageLists = true;
           } catch {
             // The direct lists page handles its own authorization and recovery.
           }
         }
+        if (view === 'group-hub' && result.hasSuggestions) Object.assign(result, await spaceWriteFlags(saved.actor, group, ['suggest']));
         if (view === 'groups' && directory) {
           const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
           try {
@@ -528,6 +532,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
             }
           }
         }
+        if (view === 'group-hub' && canSetUpSpace && club.meeting) result.canScheduleReading = true;
         const setupReceipt = canSetUpSpace ? await club.setupReceipts?.get(setupKey()) : undefined;
         if (setupReceipt?.verifiedAt) result.clubSpaceVerifiedAt = setupReceipt.verifiedAt;
         if (canSetUpSpace && ['group', 'group-hub'].includes(view)) {

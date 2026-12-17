@@ -291,7 +291,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       }) : agendaReader;
       // Agendas are cached per group only after each member's live membership check.
       const agendaCache = new Map();
-      const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did),
+      const read = browserReading({ hosts, preferredGroups: listings.map(([did]) => did), knownClubs: knownClubCounts([config.clubSpace]),
         credential: pdsServiceAuth({ oauthClient: browserClient, audiences: config.audiences, readMembers: true }),
         resolveIdentity: did => browserClient.identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }),
         fetch: browserFetch,

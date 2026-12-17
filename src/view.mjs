@@ -197,41 +197,60 @@ ${spines.length ? `<div class="home-shelf">${spines.map(book => `<a class="tone-
 <a class="home-shelves-open" href="/shelves">Open shelves</a></section></aside></div></div>`;
 }
 
+const groupName = group => group.name || group.handle || group.id;
+const memberCount = count => Number.isSafeInteger(count) && count >= 0 ? `${count} ${count === 1 ? 'member' : 'members'}` : '';
+const chevron = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>';
+const initialsOf = name => String(name ?? '?').trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0] ?? '').join('').toUpperCase() || '?';
+
+function discoveredCard(group, directory) {
+  const name = groupName(group);
+  const verb = group.joinPolicy === 'open' ? 'Join' : 'Request to join';
+  const action = group.joined
+    ? `<span class="group-admission" data-policy="joined">Joined</span><a class="group-card-open" href="${groupLink(group.id)}">Open ${h(name)}</a>`
+    : directory.canJoin ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
+<button class="group-join" aria-label="${verb} ${h(name)}">${verb}</button></form>` : '';
+  return `<article class="discovered-group"><div class="discovered-group-head"><span class="group-icon tone-${tone(group.id)}" aria-hidden="true">${h(initialsOf(name))}${face(group.id)}</span>
+<div><h3>${h(name)}</h3>${memberCount(group.memberCount) ? `<p class="discovered-group-count">${memberCount(group.memberCount)}</p>` : ''}${group.handle && group.handle !== name ? `<p>@${h(group.handle)}</p>` : ''}</div></div>
+<div class="discovered-group-foot"><div class="discovered-group-tags">${group.clubs > 0 ? `<span class="group-tag">${group.clubs} book club${group.clubs === 1 ? '' : 's'} on Collective</span>` : ''}
+${group.joined ? '' : `<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>`}</div>
+${action}</div></article>`;
+}
+
 export function groupsView(groups, { setupGroup, directory, join } = {}) {
   const setup = setupGroup ? `<section class="panel"><h2>Set up a book club</h2>
 <p>Choose your Atmosphere Group to set up its private club Space.</p>
 ${pill(setupGroup.name, groupLink(setupGroup.id) + '#club-space')}</section>` : '';
   const notice = join === 'requested' ? '<p role="status">Join request submitted.</p>' :
     join === 'failed' ? '<p role="alert">The Group Host could not complete the join request.</p>' : '';
-  const discover = directory ? `<section class="group-discovery">
-<div class="group-directory-heading"><h2>Discover clubs</h2><form action="/groups" method="get">
-<label for="group-search">Search groups</label><div class="group-search-input"><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}" aria-describedby="group-search-status">
+  const params = extra => h(new URLSearchParams({ ...(directory.query && { q: directory.query }), ...(directory.clubs && { clubs: '1' }), ...extra }));
+  const empty = directory && (directory.incomplete || directory.cursor ? ''
+    : directory.clubs ? `<p class="group-empty">No groups with a book club on Collective${directory.query ? ' match this search' : ''}.</p>`
+    : `<p class="group-empty">${directory.query ? 'No public groups match this search.' : 'No public clubs found.'}</p>`);
+  const discover = directory ? `<section class="group-discovery" aria-labelledby="group-discovery-title">
+<div class="group-directory-heading"><div><h2 id="group-discovery-title">Discover groups</h2><p>Find people reading what you’re reading.</p></div><form action="/groups" method="get">
+<label for="group-search" class="visually-hidden">Search groups</label><div class="group-search-input"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="group-search" name="q" placeholder="Name or handle" maxlength="100" value="${h(directory.query)}" aria-describedby="group-search-status">
 <ul id="group-search-suggestions" class="group-suggestions" role="listbox" aria-label="Group suggestions" hidden></ul></div><button>Search</button>
 <p id="group-search-status" class="visually-hidden" role="status" aria-live="polite"></p>
 <label class="group-club-filter"><input type="checkbox" name="clubs" value="1" aria-describedby="group-club-filter-note"${directory.clubs ? ' checked' : ''}> Has book clubs</label>
 <p id="group-club-filter-note">Book club counts and this filter cover clubs set up on Collective.</p></form></div>
 ${notice}
-${directory.incomplete ? '<p role="status">Some groups could not be loaded.</p>' : ''}
+${directory.incomplete ? `<p class="group-partial" role="status"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span>Some groups could not be loaded.</span> <a href="/groups${directory.query || directory.clubs ? '?' + params({}) : ''}">Try again</a></p>` : ''}
 ${directory.joinNeedsConsent && directory.groups.length ? '<p>Sign out and sign back in to approve joining groups.</p>' : ''}
-${directory.groups.length ? `<div class="grid">${directory.groups.map(group => `<article class="panel discovered-group">
-<div><h3>${h(group.name || group.handle || group.id)}</h3><p>${h(group.handle)}</p>${group.clubs > 0 ? `<p class="eyebrow">${group.clubs} book club${group.clubs === 1 ? '' : 's'} on Collective</p>` : ''}</div>
-${group.joined ? `<span class="group-admission" data-policy="joined">Joined</span>
-<a href="${groupLink(group.id)}">Open ${h(group.name || group.handle || group.id)}</a>` : `<span class="group-admission" data-policy="${h(group.joinPolicy)}">${group.joinPolicy === 'open' ? 'Open' : 'Approval required'}</span>`}
-${directory.canJoin && !group.joined ? `<form method="post" action="/browser/group-join">${field('group', group.id)}${field('policy', group.joinPolicy)}
-<button aria-label="${group.joinPolicy === 'open' ? 'Join' : 'Request to join'} ${h(group.name || group.handle || group.id)}">${group.joinPolicy === 'open' ? 'Join' : 'Request to join'}</button></form>` : ''}
-</article>`).join('')}</div>` : directory.incomplete || directory.cursor ? '' : '<p>No public clubs found.</p>'}
-${directory.cursor ? `<p><a rel="next" href="/groups?${h(new URLSearchParams({ ...(directory.query && { q: directory.query }), ...(directory.clubs && { clubs: '1' }), cursor: directory.cursor }))}">More groups</a></p>` : ''}</section>` : '';
-  return `<div class="stack groups-index"><div><h1>Groups</h1><p>Book clubs and reading groups on Atmosphere Groups. Your memberships live in your account.</p></div>
-${setup}<section><h2>My groups</h2>${groups.length ? `<div class="stack">${groups.map((group) =>
-    `<a class="panel group-row" href="${groupLink(group.id)}"><span class="group-icon">${h(group.initials)}${face(group.id)}</span>
-<div><h3>${h(group.name)}</h3><p>${h(group.description)}</p>${group.club ? `<p class="eyebrow">Active book club</p>` : ''}</div></a>`).join('')}</div>` : '<p>You haven’t joined a group yet.</p>'}</section>${discover}</div>`;
+${directory.groups.length ? `<div class="discovered-groups">${directory.groups.map(group => discoveredCard(group, directory)).join('')}</div>` : empty}
+${directory.cursor ? `<a class="group-more" rel="next" href="/groups?${params({ cursor: directory.cursor })}">Load more groups</a>` : ''}</section>` : '';
+  return `<div class="stack groups-index"><div class="groups-intro"><h1>Groups</h1><p>Book clubs and reading groups on Atmosphere Groups. Your memberships live in your account.</p></div>
+${setup}<section class="my-groups" aria-labelledby="my-groups-title"><h2 id="my-groups-title">My groups</h2>${groups.length ? `<div class="my-group-cards">${groups.map((group) => {
+    const count = memberCount(group.memberCount);
+    return `<a class="my-group" href="${groupLink(group.id)}"><span class="group-icon" aria-hidden="true">${h(group.initials)}${face(group.id)}</span>
+<span class="my-group-body"><strong>${h(group.name)}</strong>${group.description ? `<small>${h(group.description)}</small>` : ''}${count || group.knownClub ? `<span class="my-group-meta">${count ? `<span>${count}</span>` : ''}${group.knownClub ? '<span class="group-tag">Book club</span>' : ''}</span>` : ''}</span>${chevron}</a>`;
+  }).join('')}</div>` : '<p>You haven’t joined a group yet.</p>'}</section>${discover}</div>`;
 }
 
 const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can add'
   : policy.kind === 'selectedRoles' ? 'Can add: ' + policy.roles.join(', ')
   : 'Can add: selected members';
 
-export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false } = {}) {
+export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false, actions = {} } = {}) {
   const base = groupLink(group.id);
   const club = group.club;
   const section = club?.sections.find(item => item.id === club.current);
@@ -239,30 +258,44 @@ export function groupHubView(group, { origin, setup = '', hasLists = false, list
   const meetings = (club?.meetings ?? (club?.meeting ? [{ meeting: club.meeting, section }] : []))
     .filter(({ meeting }) => Date.parse(meeting.startsAt) >= Date.now())
     .slice(0, 3);
-  return `<div class="stack group-hub"><header class="group-hub-banner">
+  // Faces only from members whose reading we were authorized to read.
+  const faces = [...new Map(group.reading.filter(item => item.memberDid).map(item => [item.memberDid, item])).values()].slice(0, 5);
+  const count = memberCount(group.memberCount);
+  const reading = group.reading.slice(0, 4);
+  return `<div class="stack group-hub"><a class="group-back" href="/groups"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg>All groups</a>
+<header class="group-hub-banner">
 <span class="group-icon" aria-hidden="true">${h(group.initials)}${face(group.id)}</span>
-<div><h1>${h(group.name)}</h1><p>${Number.isSafeInteger(group.memberCount) ? `${group.memberCount} ${group.memberCount === 1 ? 'member' : 'members'} · ` : ''}You're a member</p>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
-<details class="group-hub-share"><summary>Share</summary>
+<div class="group-hub-title"><h1>${h(group.name)}</h1><div class="group-hub-meta">${faces.length ? `<span class="group-faces" aria-hidden="true">${faces.map(item => `<span class="avatar">${h(Array.from(item.member ?? '?')[0]?.toUpperCase())}${face(item.memberDid)}</span>`).join('')}</span>` : ''}
+${count ? `<span>${count}</span>` : ''}<span class="group-member-chip">You're a member</span></div>${group.description ? `<p>${h(group.description)}</p>` : ''}</div>
+<details class="group-hub-share"><summary><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Share</summary>
 <label>Group link <input readonly value="${h(origin + base)}"></label>
 </details></header>
 ${setup}
-<section><h2>Active clubs</h2>${book && section ? `<a class="panel group-hub-book" href="${base}/club">
-<span class="spine" aria-hidden="true"></span><div><p class="eyebrow">Book club</p><h3>${h(book.value.title)}</h3>
-<p>${h(section.name)} · ${h(section.range)}</p></div></a>` :
-    `<p>No reading assignment is scheduled yet.</p>${pill('Open book club', base + '/club')}`}</section>
-<div class="columns"><section><h2>Lists</h2>
-${lists.length ? lists.map(list => `<a class="panel group-hub-list" href="${base}/lists#list-${path(list.id)}">
-<h3>${h(list.name)}</h3><p>${list.count} ${list.count === 1 ? 'item' : 'items'} · Group Space</p>
-<p>${h(listContribution(list.policy))}</p></a>`).join('') : hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>'}
-${hasSuggestions ? pill('Book suggestions', base + '/suggestions') : ''}
-</section><aside class="stack">
-${meetings.length ? `<section class="panel"><h2>Next meetups</h2>${meetings.map(({ meeting, eventKey }) => `<div class="group-hub-meetup"><a href="${base}/club#reading-schedule">
+<div class="group-hub-grid"><div class="group-hub-main">
+<section class="group-hub-club" aria-labelledby="group-hub-club-title"><h2 id="group-hub-club-title">Book club</h2>
+<div class="group-hub-book">${book ? homeCover('group-hub-cover', book.value.title, book.value.hiveId) : '<span class="group-hub-cover empty" aria-hidden="true"></span>'}
+<div class="group-hub-book-body">${book && section ? `<p class="eyebrow">Reading now</p><h3>${h(book.value.title)}</h3>
+<p>${[section.name, section.range].filter(Boolean).map(h).join(' · ')}</p>` : '<p>No reading assignment is scheduled yet.</p>'}
+${meetings.length ? `<ul class="group-hub-meetups" aria-label="Next meetups">${meetings.map(({ meeting, eventKey }) => `<li class="group-hub-meetup"><a href="${base}/club#reading-schedule">
 <strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
 ${meetupWhere(meeting)}
-${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</div>`).join('')}</section>` : ''}
-<section class="panel green"><h2>What members are reading</h2>
-${group.reading.length ? `<p>${h(group.reading[0].member)} is reading ${h(group.reading[0].book.value.title)}.</p>` : ''}
-<a href="${base}/club#member-reading">See member reading</a></section></aside></div></div>`;
+${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</li>`).join('')}</ul>` : ''}</div>
+<div class="group-hub-book-actions">${actions.schedule ? `<a class="button" href="${base}/club">Schedule a reading</a>` : ''}
+<a class="${actions.schedule ? 'group-hub-secondary' : 'button'}" href="${base}/club">${book && section ? 'Club details' : 'Open book club'}</a></div></div></section>
+<section class="group-hub-lists" aria-labelledby="group-hub-lists-title"><div class="group-hub-section-head"><h2 id="group-hub-lists-title">Lists</h2>
+${actions.newList ? `<a href="${actions.newList === 'settings' ? base + '/settings' : base + '#club-space'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New list</a>` : ''}</div>
+${lists.length || hasSuggestions ? `<div class="group-hub-list-grid">${lists.map(list => `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>${h(list.name)}</h3>
+<p>Group Space · ${h(listContribution(list.policy))}</p></div><span class="group-count">${list.count} ${list.count === 1 ? 'item' : 'items'}</span></div>
+${list.count ? '' : '<p class="group-hub-empty">This list is empty.</p>'}
+<div class="group-hub-list-actions">${list.canAddLink ? `<a class="button" href="${base}/lists#list-${path(list.id)}">Add a book</a>` : ''}<a href="${base}/lists#list-${path(list.id)}">Open list</a></div></article>`).join('')}
+${hasSuggestions ? `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>Book suggestions</h3><p>Ideas for the next book club pick</p></div></div>
+<div class="group-hub-list-actions">${actions.suggest ? `<a class="button" href="${base}/suggestions#suggest-query">Suggest a book</a>` : ''}<a href="${base}/suggestions">See suggestions</a></div></article>` : ''}</div>` : ''}
+${!lists.length ? hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>' : ''}
+</section></div>
+<aside class="group-hub-reading" aria-labelledby="group-hub-reading-title"><h2 id="group-hub-reading-title">What members are reading</h2>
+${reading.length ? reading.map(item => `<a class="group-hub-read" href="${h(bookTarget(item.book))}">${homeCover('group-hub-read-cover', item.book.value.title, item.book.value.hiveId)}
+<span><strong>${h(item.book.value.title)}</strong><small><span class="avatar" aria-hidden="true">${h(Array.from(item.member ?? '?')[0]?.toUpperCase())}${face(item.memberDid)}</span>${h(item.member)}</small></span></a>`).join('') : '<p>No reading activity to show yet.</p>'}
+<a href="${base}/club#member-reading">See member reading</a></aside></div></div>`;
 }
 
 export function groupView(group, shelves, { readOnly = false, manage = '', notice = '' } = {}) {
