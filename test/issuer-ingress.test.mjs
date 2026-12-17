@@ -73,3 +73,14 @@ test('the per-group club write consent routes reach the issuer exactly', async (
   }
   assert.ok(seen.every(path => path.startsWith('/browser/space-consent')));
 });
+
+test('issuer ingress sets the client address header only from CF-Connecting-IP', async () => {
+  const headers = [];
+  const env = { ISSUER: { getByName: () => ({ fetch: async request => { headers.push(request.headers); return new Response('ok'); } }) } };
+  const spoofed = { 'x-collective-client-ip': '6.6.6.6', 'x-forwarded-for': '7.7.7.7', 'content-type': 'application/json' };
+  await ingress.fetch(new Request(origin + '/reg', { method: 'POST', body: '{}', headers: { ...spoofed, 'cf-connecting-ip': '203.0.113.9' } }), env);
+  await ingress.fetch(new Request(origin + '/reg', { method: 'POST', body: '{}', headers: spoofed }), env);
+  assert.equal(headers[0].get('x-collective-client-ip'), '203.0.113.9');
+  assert.equal(headers[1].get('x-collective-client-ip'), null);
+  assert.equal(headers[0].get('content-type'), 'application/json');
+});

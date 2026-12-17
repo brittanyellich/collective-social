@@ -461,17 +461,40 @@ such as Claude.ai, Claude Code and Codex register themselves (RFC 7591) at
 `/.well-known/openid-configuration`.
 
 Registration is open, so the issuer accepts only public clients
-(`token_endpoint_auth_method: none`, PKCE S256 required) using the
-`authorization_code` and optional `refresh_token` grants. Redirect URIs must be
-HTTPS on an approved host (default `claude.ai`, `claude.com`, `chatgpt.com`;
-override with `registration.httpsHosts`) or a loopback address on any port.
-Other metadata such as logos, JWKS and scopes is dropped. No registration
-access token is issued, so registrations can't be changed afterwards. The
-consent page shows the client's name and the host it returns to, because a
-registered name proves nothing.
+(`token_endpoint_auth_method: none`, PKCE S256 required; `plain` and missing
+challenges are rejected) using the `authorization_code` and optional
+`refresh_token` grants. One to five redirect URIs of up to 512 characters each:
 
-Registered clients are stored without expiry. Rate-limit `POST /reg` at the
-edge before enabling this on a public issuer.
+- `registration.policy: "open"` (default) accepts any public HTTPS redirect in
+  canonical form: lowercase letter/digit/hyphen hostname with at least one dot,
+  default port only, no userinfo, fragment, wildcard, backslash, whitespace,
+  percent-encoded host, trailing dot, dot segments, punycode (`xn--`) label, IP
+  literal, or this issuer's own host. A URI must equal its parsed WHATWG `href`.
+- `registration.policy: "allowlist"` is the rollback: HTTPS only on
+  `registration.httpsHosts` (default `claude.ai`, `claude.com`, `chatgpt.com`,
+  `agent.meta.ai`).
+- Either policy accepts RFC 8252 loopback HTTP (`127.0.0.1`, `[::1]`, and
+  `localhost` for existing CLIs) as a native client, which may use any port at
+  authorize. HTTPS redirects match exactly at authorize and token.
+
+Other metadata such as logos, JWKS, sector identifiers, request URIs and
+scopes is dropped, so the issuer never fetches client-supplied URLs. No
+registration access token is issued, so registrations can't be changed
+afterwards. The consent page labels dynamically registered clients
+"Unverified app" next to their self-chosen name and shows the host it returns
+to (or "an app on this device" for loopback).
+
+`POST /reg` is limited per client address to `registration.perAddress`
+(default 10) and across the issuer to `registration.perHour` (default 200) per
+hour, returning 429. With `trustProxy`, the address comes only from
+`x-collective-client-ip`, which the ingress Worker sets from Cloudflare's
+`CF-Connecting-IP` after dropping any client-supplied copy; requests without
+it share one key. At `registration.maxClients` stored clients (default 5000)
+it returns 503. Slots are reserved before oidc-provider stores the client, so
+parallel requests can't overshoot. These counters live in one issuer process;
+a restart resets the rate window, and several instances would each apply them.
+Changing the policy never invalidates existing registrations. Registered
+clients are stored without expiry; pruning never-used clients is a follow-up.
 
 ### MCP club reads
 

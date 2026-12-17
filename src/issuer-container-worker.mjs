@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { containerEnv } from './issuer-config.mjs';
+import { clientAddressHeader, containerEnv } from './issuer-config.mjs';
 
 const port = 4400;
 const origin = 'https://auth.collectivesocial.app';
@@ -74,7 +74,11 @@ export default {
   fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== origin || !issuerPath.test(url.pathname)) return new Response('Not found', { status: 404 });
-    return env.ISSUER.getByName('production').fetch(request);
+    const headers = new Headers(request.headers);
+    headers.delete(clientAddressHeader);
+    const address = request.headers.get('cf-connecting-ip');
+    if (address) headers.set(clientAddressHeader, address);
+    return env.ISSUER.getByName('production').fetch(new Request(request, { headers }));
   },
   // With the 15-minute inactivity timeout, a one-minute ping keeps the container running,
   // so pages never wait the ~4.6 s boot.

@@ -43,7 +43,8 @@ import { openIssuerGrants } from './issuer-grants.mjs';
 import { groupDid, groupDirectory, knownClubCounts, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
-import { defaultRegistrationHosts } from './issuer-registration.mjs';
+import { clientAddressHeader } from './issuer-config.mjs';
+import { defaultRegistrationHosts, registrationCapacity, registrationLimiter, registrationPolicies } from './issuer-registration.mjs';
 import { oauthStore, subjectSessionStore } from './oauth-store.mjs';
 import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-auth.mjs';
 
@@ -69,6 +70,13 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
   if (registration && config.registration.httpsHosts !== undefined && (!Array.isArray(config.registration.httpsHosts)
     || config.registration.httpsHosts.some(host => typeof host !== 'string' || URL.parse('https://' + host)?.host !== host))) {
     throw new TypeError('Expected registration HTTPS hostnames');
+  }
+  if (registration && config.registration.policy !== undefined && !registrationPolicies.includes(config.registration.policy)) {
+    throw new TypeError('Expected registration policy open or allowlist');
+  }
+  for (const key of ['perAddress', 'perHour', 'maxClients']) {
+    const value = config.registration?.[key];
+    if (registration && value !== undefined && !(Number.isInteger(value) && value > 0)) throw new TypeError('Expected positive registration ' + key);
   }
   const mcpDiscussion = config.clubSpace?.mcpDiscussion === true;
   const mcpDiscussionWrite = mcpDiscussion && config.clubSpace.mcpDiscussionWrite === true;
@@ -590,7 +598,14 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId,
       clubAgenda, clubDiscussion, clubSuggestions,
       club: mcpClub && { audience: mcpClub.audience, spaceWrites: mcpDiscussionWrites, suggestionWrites: mcpSuggestionWrites },
-      registration: registration && { httpsHosts: config.registration.httpsHosts ?? defaultRegistrationHosts },
+      registration: registration && { policy: config.registration.policy ?? 'open',
+        httpsHosts: config.registration.httpsHosts ?? defaultRegistrationHosts, reservedHosts: [issuer.hostname],
+        // Behind the ingress Worker every socket is the Worker, so trust only the
+        // header it sets; without one, all requests share the issuer-wide limit.
+        address: req => config.trustProxy === true ? req.headers[clientAddressHeader] : req.socket?.remoteAddress,
+        allow: registrationLimiter({ perAddress: config.registration.perAddress ?? 10, total: config.registration.perHour ?? 200 }),
+        reserve: registrationCapacity({ count: () => grants.count('Client'), max: config.registration.maxClients ?? 5000 }),
+        staticClients: new Set(config.clients.map(client => client.client_id)) },
       prune: grants.prune, async close() {
         await itemLease?.revoke().catch(() => {}); state.close(); grants.close(); await browserFetch?.[Symbol.asyncDispose](); await mcpFetch?.[Symbol.asyncDispose]();
       } };

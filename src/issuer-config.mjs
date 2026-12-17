@@ -1,5 +1,10 @@
 // The committed issuer config holds everything public. Each secret comes from
 // its own environment variable (a Worker secret in production).
+
+// The container trusts only this header for the client address. The ingress
+// Worker sets it from Cloudflare's CF-Connecting-IP and drops any client copy.
+export const clientAddressHeader = 'x-collective-client-ip';
+
 export const issuerSecrets = {
   ISSUER_STORAGE_KEY: { path: ['storageKey'] },
   ISSUER_COOKIE_KEYS: { path: ['cookieKeys'], json: true },

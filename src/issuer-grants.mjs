@@ -34,6 +34,7 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
     const destroy = db.prepare('DELETE FROM issuer_grants WHERE model = ? AND key = ?');
     const revoke = db.prepare('DELETE FROM issuer_grants WHERE grant_id = ?');
     const prune = db.prepare('DELETE FROM issuer_grants WHERE expires <= ?');
+    const count = db.prepare(`SELECT count(*) AS n FROM issuer_grants WHERE model = ? AND ${active}`);
     const store = db.prepare(`
       INSERT INTO issuer_grants (model, key, payload, grant_id, uid, user_code, expires, consumed)
       VALUES (?, ?, unhex(?), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))
@@ -81,7 +82,7 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
       async revokeByGrantId(grantId) { await revoke.run(index('grant', grantId)); }
     }
 
-    return { Adapter, prune: () => prune.run(now()), close: () => db.close() };
+    return { Adapter, prune: () => prune.run(now()), count: async model => Number((await count.get(model, now()))?.n ?? 0), close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

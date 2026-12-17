@@ -8,7 +8,7 @@ import { membershipScope } from '../src/group-directory.mjs';
 import { browserServiceRoute } from '../src/issuer-routes.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, mcpDirectoryBinding, rehearsalItemScope, suggestionsReadScope, suggestionsWriteScope } from '../src/mcp-directory-binding.mjs';
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
-import { registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
+import { consentPage, registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 import { issuerConfig } from '../src/issuer-config.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
@@ -50,10 +50,6 @@ function send(res, status, body, contentType = 'text/plain; charset=utf-8') {
     // Keep the Origin on issuer form posts without sending a referrer to the PDS.
     'referrer-policy': contentType.startsWith('text/html') ? 'same-origin' : 'no-referrer' });
   res.end(body);
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 }
 
 async function forward(res, response) {
@@ -129,11 +125,8 @@ async function interaction(req, res, url) {
       if (wantsRehearsal) actions.push('read and add a private rehearsal list item');
       const action = 'Allow Collective to ' + actions.join(', ');
       const client = await provider.Client.find(String(details.params.client_id));
-      const returnHost = URL.parse(String(details.params.redirect_uri ?? ''))?.host ?? 'unknown';
-      return send(res, 200, '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
-        + '<p>App: <strong>' + escapeHtml(client?.clientName ?? 'Unnamed MCP client') + '</strong>. After you approve, you return to <strong>'
-        + escapeHtml(returnHost) + '</strong>. Only continue if you started this connection.</p>'
-        + '<form method="post"><button>' + action + '</button></form>', 'text/html; charset=utf-8');
+      return send(res, 200, consentPage({ client, redirectUri: details.params.redirect_uri, staticClients: registration?.staticClients,
+        action }), 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
     if (wantsJoin || wantsMemberships || wantsClub) {
@@ -219,7 +212,10 @@ const server = createServer(async (req, res) => {
     }
     if (registration && url.pathname === '/reg' && req.method === 'POST') {
       const rejected = await screenRegistration(req, registration);
-      if (rejected) return send(res, 400, JSON.stringify(rejected), 'application/json');
+      if (rejected) {
+        const { status, ...body } = rejected;
+        return send(res, status, JSON.stringify(body), 'application/json');
+      }
     }
     return oidc(req, res);
   } catch {
