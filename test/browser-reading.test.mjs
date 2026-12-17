@@ -107,7 +107,7 @@ test('hosted section renders the approved private thread without write controls'
     { headers: { cookie } }), env);
   const page = await (await read('fixture=member')).text();
   assert.match(page, /Private discussion fixture/);
-  assert.doesNotMatch(page, /Post response|Post reply/);
+  assert.doesNotMatch(page, /<button>Post|Post reply/);
   assert.equal((await read('fixture=outsider')).status, 404);
 });
 

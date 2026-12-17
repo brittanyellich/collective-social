@@ -239,10 +239,10 @@ test('website: members see write controls without a grant; non-members and unsig
   const thread = () => webGet('/groups/' + encodeURIComponent(group) + '/sections/opening').then(response => response.text());
   const suggestions = () => webGet('/groups/' + encodeURIComponent(group) + '/suggestions').then(response => response.text());
   assert.match(await thread(), /Mark section as read/);
-  assert.match(await thread(), /Post response/);
+  assert.match(await thread(), /<button>Post<\/button>/);
   assert.match(await suggestions(), /\/suggestions" method|action="\/groups\/[^"]+\/suggestions"/);
   flags = all(false);
-  assert.doesNotMatch(await thread(), /Mark section as read|Post response/);
+  assert.doesNotMatch(await thread(), /Mark section as read|<button>Post<\/button>/);
   assert.doesNotMatch(await suggestions(), /action="\/groups\/[^"]+\/suggestions"/);
   status = 401;
   const unsigned = await webGet('/groups/' + encodeURIComponent(group) + '/sections/opening');
@@ -333,7 +333,7 @@ test('website: each control is gated by its own flag', async t => {
   });
   flags = { response: { canAsk: true }, progress: { canAsk: false } };
   let html = await webGet('/groups/' + encodeURIComponent(group) + '/sections/opening').then(response => response.text());
-  assert.match(html, /Post response/);
+  assert.match(html, /<button>Post<\/button>/);
   assert.doesNotMatch(html, /Mark section as read/);
   flags = { suggest: { canAsk: false }, withdraw: { canAsk: true } };
   html = await webGet('/groups/' + encodeURIComponent(group) + '/suggestions').then(response => response.text());

@@ -60,7 +60,9 @@ export function atmosphereReader({ actor, query, library }) {
           else incomplete = true;
         }
       }
-      return { reading: readers, members, rosterIncomplete: truncated, incomplete, ...(truncated ? {} : { memberCount: new Set(members).size }) };
+      return { reading: readers, members, profiles: values.filter(({ actor: account }) => groupDid.test(account?.did ?? ''))
+        .map(({ actor: account }) => ({ did: account.did, name: account.displayName ?? account.handle ?? account.did,
+          ...(typeof account.handle === 'string' && { handle: account.handle }) })), rosterIncomplete: truncated, incomplete, ...(truncated ? {} : { memberCount: new Set(members).size }) };
     },
     async spaceRecords(group, space, collection) {
       await requireMember(group);
