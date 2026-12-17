@@ -95,6 +95,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, rehears
             return new Response(null, { status: 501 });
         }
       } catch (error) {
+        if (error?.code === 'invalid_cursor') return Response.json({ error: 'invalid_cursor' }, { status: 400 });
         return new Response(null, { status: error instanceof RequestError ? error.status : 500 });
       }
     },

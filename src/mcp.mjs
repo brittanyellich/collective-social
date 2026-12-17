@@ -2,7 +2,7 @@ import { meetingInput } from './club-meeting.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { groupDid, membershipScope } from './group-directory.mjs';
+import { groupDid, maxDiscoveryCursor, membershipScope } from './group-directory.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { RequestError } from './state.mjs';
@@ -42,8 +42,8 @@ export async function mcp(request, service) {
     return Array.isArray(result) ? { groups: result } : result;
   });
   const discovery = z.object({ query: z.string().trim().max(100).optional(),
-    cursor: z.string().max(512).regex(groupDid).optional() });
-  tool('collective_discover_groups', 'Find publicly discoverable Atmosphere Groups by name, handle, or DID. Follow cursor for more candidates.',
+    cursor: z.string().max(maxDiscoveryCursor).optional() });
+  tool('collective_discover_groups', 'Find publicly discoverable Atmosphere Groups by name, handle, or DID. status is complete only when every candidate was checked; partial lists reasons (deadline, cap, upstream_error, page_limit, cursor_capacity). Pass the returned cursor unchanged to continue.',
     discovery, false, (filters) => service.discoverGroups(filters));
   tool('collective_join_group', 'Join an open public group or request approval as the signed-in person. Confirm the exact group and its join policy first.', group.extend({ confirm: z.literal(true) }), true,
     ({ group: id, confirm }) => service.joinGroup(id, confirm));

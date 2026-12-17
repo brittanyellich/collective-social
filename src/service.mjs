@@ -2,6 +2,7 @@ import { meetingPlan } from './club-meeting.mjs';
 import { books, groups, member, members, podcast, shelves } from './demo.mjs';
 import { bookReview, itemType, reading, shelfType, shelfView } from './bookhive.mjs';
 import { canContribute, listPolicy, listSource } from './group-list.mjs';
+import { invalidCursor } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
 
 const own = (map, key) => Object.hasOwn(map, key) ? map[key] : undefined;
@@ -94,9 +95,10 @@ export function demoService(env, actor) {
   return {
     viewer: () => ({ id: actor.id, name: actor.name }),
     groups: async () => [...await memberships()].map((id) => groups[id]),
-    discoverGroups: ({ query = '' } = {}) => {
+    discoverGroups: ({ query = '', cursor } = {}) => {
+      if (cursor !== undefined) throw new RequestError(400, invalidCursor);
       const item = { id: 'paperback', name: groups.paperback.name, joinPolicy: 'open' };
-      return { groups: [item].filter(group => [group.id, group.name].some(value => value.toLowerCase().includes(query.toLowerCase()))) };
+      return { status: 'complete', groups: [item].filter(group => [group.id, group.name].some(value => value.toLowerCase().includes(query.toLowerCase()))) };
     },
     async joinGroup(id) {
       if (id !== 'paperback') throw new RequestError(404, 'Group unavailable');
@@ -251,7 +253,11 @@ export async function liveService(env, request, channel, resource) {
     if (response.status >= 300 && response.status < 400) {
       throw new RequestError(502, 'Group service request unavailable');
     }
-    if (!response.ok) throw new RequestError(response.status, 'Group service request unavailable');
+    if (!response.ok) {
+      const reason = response.status === 400 && await response.json().catch(() => null);
+      if (reason?.error === 'invalid_cursor') throw new RequestError(400, invalidCursor);
+      throw new RequestError(response.status, 'Group service request unavailable');
+    }
     return response.json();
   }
   const viewer = await call('viewer', []);
