@@ -341,7 +341,7 @@ test('the picker page and suggestion selector render catalog results without new
     const url = new URL(target);
     if (url.origin === 'https://bookhive.buzz') return Response.json({ books: [{ id: hiveId, title: 'Dune', authors: 'Frank Herbert' }] });
     if (url.searchParams.get('view') === 'club-suggestions') return Response.json({ viewer: { id: actor, name: 'Reader' },
-      group: { id: 'did:plc:club', name: 'Club' }, suggestions: [] });
+      group: { id: 'did:plc:club', name: 'Club' }, suggestions: [], canAskSpaceWrite: true });
     return Response.json({ viewer: { id: actor, name: 'Reader' }, shelves: { statuses: [], shelves: [] } });
   });
   const picker = await worker.fetch(new Request('https://collective.test/shelves/add?q=dune&status=wantToRead'), browserEnv);

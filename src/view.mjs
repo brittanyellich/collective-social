@@ -386,11 +386,11 @@ export function suggestionsView(group, data, { status, search } = {}) {
 <p class="lede">Members suggest books for the club's next pick. Stewards can promote a suggestion to the club's list.</p>
 ${status === 'saved' ? '<p role="status">Suggestion saved.</p>' : status === 'withdrawn' ? '<p role="status">Suggestion withdrawn.</p>' : ''}
 <p>Suggestions stay in your own account. Only group members can see them, and they disappear if you leave the group.</p>
-${suggestionPicker(base, search)}
+${data.canAskSpaceWrite ? suggestionPicker(base, search) : ''}
 ${data.suggestions.length ? `<ul class="stack suggestion-list">${data.suggestions.map(row => `<li class="panel">
 ${suggestedItem(row)}
 ${row.note ? `<p>${h(row.note)}</p>` : ''}<p>${row.mine ? 'Suggested by you' : 'Suggested by ' + h(row.actor)}</p>
-${row.mine ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
+${row.mine && data.canAskSpaceWrite ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
 ${data.canPromote && row.item.kind === 'book' && !row.book ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('uri', row.item.uri)}${field('retryId', crypto.randomUUID())}<button>Add to group list</button></form>` : ''}
 </li>`).join('')}</ul>` : '<p>No suggestions yet. Search above to suggest the first one.</p>'}</div>`;
 }
@@ -521,6 +521,31 @@ ${review ? `<p class="prose">${h(review)}</p>` : ''}
 ${own ? `<form method="post" action="${bookLink(book.id)}/review"><label for="stars">Your rating</label>
 <select name="stars" id="stars"><option value="">No rating</option>${Array.from({ length: 10 }, (_, index) => `<option value="${index + 1}"${index + 1 === stars ? ' selected' : ''}>${(index + 1) / 2} stars</option>`).join('')}</select>
 <label for="review">Your review</label><textarea id="review" name="review" maxlength="15000">${h(review)}</textarea><button>Save review</button></form>` : ''}</div></section>`;
+}
+
+// Shown before a member's first write to a club, ahead of their own account's approval page.
+export function spaceConsentView({ group, action }) {
+  const name = group.name || 'this club';
+  const doing = { post: 'post your response', finish: 'mark this section as read', suggest: 'save your suggestion', withdraw: 'withdraw your suggestion' }[action] ?? 'save this';
+  return `<section class="panel stack space-consent"><h1>Allow Collective to save your posts in ${h(name)}</h1>
+<p>To ${h(doing)}, Collective needs one more permission from your account, just for <strong>${h(name)}</strong>:
+<strong>post discussion responses, mark sections as read, and add or withdraw book suggestions</strong> in this club’s private member Space.</p>
+<p>These records stay in your own account and only this club’s members can see them. It doesn’t cover any other club, and it can’t edit or delete your responses.</p>
+<p>You’ll approve this once for this club on your account’s sign-in page, then come straight back with your change saved.</p>
+<div class="actions"><form method="post" action="/club-writes/approve">${field('action', 'continue')}<button>Continue to approve</button></form>
+<form method="post" action="/club-writes/approve">${field('action', 'cancel')}<button class="quiet">Cancel</button></form></div></section>`;
+}
+
+const spaceNotices = {
+  cancelled: ['status', 'Nothing was saved. You can try again whenever you’re ready.'],
+  declined: ['status', 'Nothing was saved because the club permission wasn’t approved.'],
+  'other-account': ['alert', 'Nothing was saved: the approval came from a different account. Sign in to your account’s approval page as yourself, then try again.'],
+  unavailable: ['alert', 'Nothing was saved: your membership or this club’s settings no longer allow it.'],
+  failed: ['alert', 'Nothing was saved. Please try again.'],
+};
+export function spaceNotice(reason) {
+  const notice = spaceNotices[reason];
+  return notice ? `<p role="${notice[0]}">${h(notice[1])}</p>` : '';
 }
 
 export function threadView(group, thread, { readOnly = false, spaceWrites = false, demo = false } = {}) {

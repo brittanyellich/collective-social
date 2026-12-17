@@ -22,7 +22,7 @@ import { catalogReader } from './book-cover.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
 import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
-import { spaceClubSuggestions, suggestionScope } from './space-club-suggestions.mjs';
+import { clubSuggestionCollection, spaceClubSuggestions, suggestionScope } from './space-club-suggestions.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, rehearsalItemScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { RequestError } from './state.mjs';
@@ -237,7 +237,9 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       const suggestionScopes = browserSuggestions ? ['create', 'delete'].map(action => suggestionScope(config.clubSpace.group, action)) : [];
       const browserClientMetadata = { ...clientMetadata, client_id: id, client_name: 'Collective Social',
         redirect_uris: [new URL('/browser/callback', browserUrl).href],
-        scope: [browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }), ...discussionScopes, ...suggestionScopes].join(' '),
+        // No space: scopes here. Each club's write grant is asked for on the first write,
+        // through the separate per-group client below.
+        scope: browserPdsScopes(config.audiences, { readClubSpace: readClubSpace || readClubAgenda, joinAccess: browserJoin }),
         jwks_uri: new URL('/browser/atproto/jwks.json', issuer).href };
       const browserKeys = await Promise.all(config.browserPdsKeyset.map(key => JoseKey.fromJWK(key)));
       if (browserKeys.some(key => keyset.some(mcpKey => mcpKey.kid === key.kid))) {
@@ -438,25 +440,61 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
             return consent.begin(actor, target, { proposal, append: !!current.club?.meeting });
           } };
         }
+        // Per-group member write grant: its own OAuth client and session store, keyed by
+        // group and actor, so the base browser session is never replaced. Sessions from
+        // before this change that still carry the old static scopes keep writing.
+        const memberSpaceScopes = [...discussionScopes, ...suggestionScopes];
+        if (memberSpaceScopes.length) {
+          const callbackPath = '/browser/space-consent/callback';
+          const memberId = new URL('/browser/space-consent/client.json', issuer).href;
+          const memberMetadata = { ...browserClientMetadata, client_id: memberId, client_name: 'Collective Social Club Writes',
+            redirect_uris: [new URL(callbackPath, browserUrl).href], scope: ['atproto', ...memberSpaceScopes].join(' ') };
+          const memberStore = (kind, partition) => oauthStore({ storage: state, secret, clientId: memberId, kind, partition });
+          const memberSessions = memberStore('browser-pds-session', group);
+          const memberClientFor = ({ actor, attempt }) => new NodeOAuthClient({
+            clientMetadata: memberMetadata, keyset: browserKeys, requestLock, fetch: browserFetch,
+            sessionStore: subjectSessionStore(memberSessions, actor), stateStore: memberStore('browser-pds-state', attempt),
+          });
+          const needs = {
+            response: { scope: discussionScopes[0], collection: clubResponseCollection },
+            progress: { scope: discussionScopes[1], collection: clubProgressCollection },
+            suggest: { scope: suggestionScopes[0], collection: clubSuggestionCollection },
+            withdraw: { scope: suggestionScopes[1], collection: clubSuggestionCollection },
+          };
+          const spaceSession = async (actor, scope) => {
+            if (!scope || !groupDid.test(actor ?? '')) return;
+            for (const client of [browserClient, memberClientFor({ actor, attempt: 'service' })]) {
+              try {
+                const session = await client.restore(actor);
+                const token = await session.getTokenInfo();
+                if (session.did === actor && token.sub === actor && scopeList(token.scope).includes(scope)) return session;
+              } catch {
+                // No usable grant from this client.
+              }
+            }
+          };
+          club.spaceWrite = { group, metadata: memberMetadata, scope: memberMetadata.scope,
+            redirectUri: memberMetadata.redirect_uris[0], clientFor: memberClientFor,
+            // Live membership and the Space policy; no write token needed.
+            canAsk: async (actor, target, need) => target === group && !!needs[need]?.scope && await discussionReader.canWriteSpace({
+              actor, group, space: clubSpaceTarget(group, { discussion: discussionSpace }).space, collection: needs[need].collection,
+            }).catch(() => false),
+            has: async (actor, target, need) => target === group && !!await spaceSession(actor, needs[need]?.scope),
+            session: (actor, need) => spaceSession(actor, needs[need]?.scope),
+          };
+        }
         if (browserSuggestions) {
-          club.suggestions = async actor => spaceClubSuggestions({ actor, group, ...discussionReader, catalogBook,
-            session: await browserClient.restore(actor).catch(() => undefined) });
+          club.suggestions = async (actor, action) => spaceClubSuggestions({ actor, group, ...discussionReader, catalogBook,
+            session: action ? await club.spaceWrite.session(actor, action) : undefined });
         }
         if (readClubDiscussion) {
           club.readThread = (actor, group, section, agenda) =>
             spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section);
           if (writeClubDiscussion) {
-            club.canWriteThread = async (actor, target) => {
-              if (target !== group) return false;
-              const session = await browserClient.restore(actor);
-              const token = await session.getTokenInfo();
-              return session.did === actor && token.sub === actor
-                && discussionScopes.every(scope => scopeList(token.scope).includes(scope))
-                && await discussionReader.canWriteSpace({ actor, group, space: clubSpaceTarget(group, { discussion: discussionSpace }).space,
-                  collection: clubResponseCollection });
-            };
             club.writeThread = async ({ actor, group, section, agenda, input, finish }) => {
-              const writer = spaceClubDiscussionWriter({ actor, session: await browserClient.restore(actor),
+              const session = await club.spaceWrite.session(actor, finish ? 'progress' : 'response');
+              if (!session) throw new RequestError(403, 'Member Space approval is required');
+              const writer = spaceClubDiscussionWriter({ actor, session,
                 ...discussionReader, discussion: discussionSpace, readThread: (target, part) => club.readThread(actor, target, part, agenda) });
               return finish ? writer.finishSection(group, section) : writer.post(group, section, input);
             };

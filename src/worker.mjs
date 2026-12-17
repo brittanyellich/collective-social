@@ -15,7 +15,7 @@ import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
-import { bookPickerView, bookView, shelfConsentView, connectView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, threadView, welcome } from './view.mjs';
+import { bookPickerView, bookView, shelfConsentView, connectView, locationFields, groupsView, groupView, groupHubView, groupListsView, groupListSettingsView, h, suggestionsView, home, layout, profileView, shelvesView, signInView, spaceConsentView, spaceNotice, threadView, welcome } from './view.mjs';
 
 export { DemoState } from './state.mjs';
 
@@ -224,6 +224,9 @@ async function handler(request, env) {
   if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit|meeting|discussion)\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
+  if (browser && request.method === 'GET' && url.pathname === '/browser/space-consent/callback') {
+    return browser(request, url.pathname + url.search);
+  }
   if (browser && request.method === 'GET' && url.pathname === '/browser/callback') {
     return browser(request, url.pathname + url.search);
   }
@@ -256,6 +259,23 @@ async function handler(request, env) {
       const intent = await pending.json();
       const page = render('Approve shelf access', shelfConsentView(intent), (await session.json()).viewer, '/shelves');
       // Continue redirects to the reader's own PDS approval page.
+      page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("form-action 'self'", "form-action 'self' https:"));
+      return page;
+    }
+  }
+  if (browser && url.pathname === '/club-writes/approve') {
+    if (request.method === 'POST') {
+      const input = await form(request, z.object({ action: z.enum(['continue', 'cancel']) }));
+      const result = await browser(request, '/browser/space-consent?' + new URLSearchParams(input));
+      return result.status === 401 ? redirect('/') : result.status >= 400 ? redirect('/groups') : result;
+    }
+    if (request.method === 'GET') {
+      const pending = await browser(request, '/browser/space-consent');
+      if (pending.status === 401) return redirect('/');
+      if (!pending.ok) return redirect('/groups');
+      const intent = await pending.json();
+      const page = render('Approve club posting', spaceConsentView(intent), intent.viewer, '/groups');
+      // Continue redirects to the member's own PDS approval page.
       page.headers.set('content-security-policy', page.headers.get('content-security-policy').replace("form-action 'self'", "form-action 'self' https:"));
       return page;
     }
@@ -338,7 +358,7 @@ async function handler(request, env) {
       const deadline = timer(feedDeadline);
       const [profile, reading, shelf] = await Promise.all([within(viewerProfile(data.viewer.id), deadline),
         homeReading(data.viewer.id, data.group, { cache, deadline }), within(readingShelf(data.viewer.id, { cache }), deadline, [])]);
-      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.canWrite === true,
+      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.canAskSpaceWrite === true,
         all: url.searchParams.get('reading') === 'all' }), data.viewer, '/');
     }
     if (view === 'groups') {
@@ -355,8 +375,9 @@ async function handler(request, env) {
       return page;
     }
     if (view === 'shelves') return render('Shelves', shelfNotice(url) + shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
-    if (view === 'club-thread') return render('Discussion', threadView(data.group, data.thread, { readOnly: !data.canWrite, spaceWrites: data.canWrite }), data.viewer, '/groups');
-    if (view === 'club-suggestions') return render('Book suggestions', suggestionsView(data.group, data, { status: url.searchParams.get('suggestion'),
+    if (view === 'club-thread') return render('Discussion', spaceNotice(url.searchParams.get('space')) + threadView(data.group, data.thread,
+      { readOnly: data.canAskSpaceWrite !== true, spaceWrites: data.canAskSpaceWrite === true }), data.viewer, '/groups');
+    if (view === 'club-suggestions') return render('Book suggestions', spaceNotice(url.searchParams.get('space')) + suggestionsView(data.group, data, { status: url.searchParams.get('suggestion'),
       search: url.searchParams.has('q') ? await bookSearch(url) : undefined }), data.viewer, '/groups');
     if (view === 'club-lists') return render('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }), data.viewer, '/groups');
     const lists = data.hasSuggestions ? `<p class="club-link"><a href="/groups/${encodeURIComponent(data.group.id)}/suggestions">Book suggestions</a> · Members suggest books for the next pick.</p>` : '';

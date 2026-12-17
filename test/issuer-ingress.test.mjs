@@ -56,3 +56,20 @@ test('the shelf write routes reach the issuer through both the ingress and the d
   }
   assert.deepEqual(seen, ['/browser/shelves/add', '/browser/shelves/consent']);
 });
+
+test('the per-group club write consent routes reach the issuer exactly', async () => {
+  const { browserServiceRoute } = await import('../src/issuer-routes.mjs');
+  const { seen, env } = fakeIssuer();
+  for (const path of ['/browser/space-consent', '/browser/space-consent/callback']) {
+    assert.ok(browserServiceRoute.test(path), 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 200, 'ingress ' + path);
+  }
+  assert.equal((await ingress.fetch(new Request(origin + '/browser/space-consent/client.json'), env)).status, 200);
+  assert.equal(browserServiceRoute.test('/browser/space-consent/client.json'), false, 'client.json is served by the dispatcher itself');
+  for (const path of ['/browser/space-consentx', '/browser/space-consent/', '/browser/space-consent/callbackx',
+    '/browser/space-consent/begin', '/browser/space-consent/client.jsonx', '/browser/club-space/member/callback']) {
+    assert.equal(browserServiceRoute.test(path), false, 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 404, 'ingress ' + path);
+  }
+  assert.ok(seen.every(path => path.startsWith('/browser/space-consent')));
+});

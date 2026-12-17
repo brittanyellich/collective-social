@@ -11,7 +11,7 @@ test('the Suggestions page shows the merged view, withdraw for own picks and pro
   t.mock.method(globalThis, 'fetch', async target => {
     assert.equal(target.pathname, '/browser/read');
     assert.equal(target.searchParams.get('view'), 'club-suggestions');
-    return Response.json({ viewer: { id: 'did:plc:steward', name: 'Steward' }, group: { id: group, name: 'Club' }, canPromote: true,
+    return Response.json({ viewer: { id: 'did:plc:steward', name: 'Steward' }, group: { id: group, name: 'Club' }, canPromote: true, canAskSpaceWrite: true,
       suggestions: [
         { ref: 'at:space/mine', actor: 'did:plc:steward', mine: true, item: { kind: 'link', url: 'https://example.org/', title: '<b>Mine</b>' }, createdAt: '2026-12-15T00:00:00Z' },
         { ref: 'at:space/theirs', actor: 'did:plc:other', mine: false, item: { kind: 'book', uri: book }, note: 'Great', createdAt: '2026-12-14T00:00:00Z' },
