@@ -250,14 +250,14 @@ const listContribution = policy => policy.kind === 'anyMember' ? 'Any member can
   : policy.kind === 'selectedRoles' ? 'Can add: ' + policy.roles.join(', ')
   : 'Can add: selected members';
 
-export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false, actions = {} } = {}) {
+export function groupHubView(group, { origin, setup = '', hasLists = false, lists = [], hasSuggestions = false, suggestions = [], actions = {} } = {}) {
   const base = groupLink(group.id);
   const club = group.club;
   const section = club?.sections.find(item => item.id === club.current);
   const book = group.list.find(item => item.id === club?.book);
-  const meetings = (club?.meetings ?? (club?.meeting ? [{ meeting: club.meeting, section }] : []))
-    .filter(({ meeting }) => Date.parse(meeting.startsAt) >= Date.now())
-    .slice(0, 3);
+  const next = (club?.meetings ?? (club?.meeting ? [{ meeting: club.meeting, section }] : []))
+    .filter(({ meeting }) => Date.parse(meeting?.startsAt) >= Date.now())
+    .sort((a, b) => Date.parse(a.meeting.startsAt) - Date.parse(b.meeting.startsAt))[0];
   // Faces only from members whose reading we were authorized to read.
   const faces = [...new Map(group.reading.filter(item => item.memberDid).map(item => [item.memberDid, item])).values()].slice(0, 5);
   const count = memberCount(group.memberCount);
@@ -276,12 +276,13 @@ ${setup}
 <div class="group-hub-book">${book ? homeCover('group-hub-cover', book.value.title, book.value.hiveId) : '<span class="group-hub-cover empty" aria-hidden="true"></span>'}
 <div class="group-hub-book-body">${book && section ? `<p class="eyebrow">Reading now</p><h3>${h(book.value.title)}</h3>
 <p>${[section.name, section.range].filter(Boolean).map(h).join(' · ')}</p>` : '<p>No reading assignment is scheduled yet.</p>'}
-${meetings.length ? `<ul class="group-hub-meetups" aria-label="Next meetups">${meetings.map(({ meeting, eventKey }) => `<li class="group-hub-meetup"><a href="${base}/club#reading-schedule">
-<strong>${h(meeting.name)}</strong><time datetime="${h(meeting.startsAt)}">${h(date(meeting.startsAt))}</time></a>
-${meetupWhere(meeting)}
-${eventKey ? `<a href="${base}/meetups/${path(eventKey)}.ics">Add to calendar</a>` : ''}</li>`).join('')}</ul>` : ''}</div>
-<div class="group-hub-book-actions">${actions.schedule ? `<a class="button" href="${base}/club">Schedule a reading</a>` : ''}
-<a class="${actions.schedule ? 'group-hub-secondary' : 'button'}" href="${base}/club">${book && section ? 'Club details' : 'Open book club'}</a></div></div></section>
+${club ? next ? `<div class="group-hub-meetup"><p class="eyebrow">Next meetup</p>
+<strong>${h(next.meeting.name)}</strong><time datetime="${h(next.meeting.startsAt)}">${h(date(next.meeting.startsAt))}</time>
+${meetupWhere(next.meeting)}
+${next.eventKey ? `<a href="${base}/meetups/${path(next.eventKey)}.ics">Add to calendar</a>` : ''}</div>` : '<p class="group-hub-empty">No upcoming meetup yet.</p>' : ''}</div>
+<div class="group-hub-book-actions">${section && group.hasDiscussion ? `<a class="button" href="${threadLink(group.id, section.id)}">Open discussion</a>` : ''}
+${actions.schedule ? `<a class="${section && group.hasDiscussion ? 'group-hub-secondary' : 'button'}" href="${base}/club#schedule-reading">Schedule a reading</a>` : ''}
+${book ? `<a class="group-hub-secondary" href="${base}/club#reading-schedule">Full schedule</a>` : `<a class="${actions.schedule ? 'group-hub-secondary' : 'button'}" href="${base}/club">Open book club</a>`}</div></div></section>
 <section class="group-hub-lists" aria-labelledby="group-hub-lists-title"><div class="group-hub-section-head"><h2 id="group-hub-lists-title">Lists</h2>
 ${actions.newList ? `<a href="${actions.newList === 'settings' ? base + '/settings' : base + '#club-space'}"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New list</a>` : ''}</div>
 ${lists.length || hasSuggestions ? `<div class="group-hub-list-grid">${lists.map(list => `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>${h(list.name)}</h3>
@@ -289,6 +290,7 @@ ${lists.length || hasSuggestions ? `<div class="group-hub-list-grid">${lists.map
 ${list.count ? '' : '<p class="group-hub-empty">This list is empty.</p>'}
 <div class="group-hub-list-actions">${list.canAddLink ? `<a class="button" href="${base}/lists#list-${path(list.id)}">Add a book</a>` : ''}<a href="${base}/lists#list-${path(list.id)}">Open list</a></div></article>`).join('')}
 ${hasSuggestions ? `<article class="group-hub-list"><div class="group-hub-list-head"><div><h3>Book suggestions</h3><p>Ideas for the next book club pick</p></div></div>
+${suggestions.length ? `<ul class="group-hub-suggestions" aria-label="Recent suggestions">${suggestions.slice(0, 3).map(row => `<li>${homeCover('group-hub-read-cover', row.title, row.hiveId)}<span>${h(row.title)}</span></li>`).join('')}</ul>` : ''}
 <div class="group-hub-list-actions">${actions.suggest ? `<a class="button" href="${base}/suggestions#suggest-query">Suggest a book</a>` : ''}<a href="${base}/suggestions">See suggestions</a></div></article>` : ''}</div>` : ''}
 ${!lists.length ? hasLists ? pill('Open group lists', base + '/lists') : '<p>No group lists are available.</p>' : ''}
 </section></div>

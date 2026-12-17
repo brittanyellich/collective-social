@@ -14,7 +14,7 @@ const group = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
 const origin = 'https://browser.test';
 const cookieOf = response => response.headers.getSetCookie().filter(value => !/=;/.test(value)).map(value => value.split(';')[0]);
 
-async function hubData(t, { steward = false, member = true } = {}) {
+async function hubData(t, { steward = false, member = true, suggestions = async () => ({ suggestions: [] }) } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'collective-hub-actions-'));
   const storage = openIssuerStorage(join(directory, 'state.sqlite'));
   t.after(() => { storage.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -24,7 +24,7 @@ async function hubData(t, { steward = false, member = true } = {}) {
   const club = { group, meeting: true, schedule: true, edit: {}, isSteward: async () => steward,
     readLists: async () => ({ canManage: false, lists: [{ id: rehearsalList, name: 'Collective test list', entries: [], policy: { kind: 'anyMember' } },
       { id: 'other', name: 'Other', entries: [], policy: { kind: 'anyMember' } }] }),
-    suggestions: async () => ({ list: async () => ({ suggestions: [] }) }),
+    suggestions: async () => ({ list: suggestions }),
     spaceWrite: { scope: 'atproto', canAsk: async (did, target, need) => member && target === group && need === 'suggest', has: async () => false } };
   const handle = browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'), scope: 'atproto',
     resolveAccountId: async () => actor, club,
@@ -72,7 +72,7 @@ test('a plain member sees only Suggest a book, linking to the existing picker', 
 
 test('a steward sees Schedule a reading, New list and Add a book linking to existing forms', async t => {
   const { html } = await page(t, { canScheduleReading: true, canSeedRehearsal: true, clubSpaceVerifiedAt: '2026-12-01', canAddLink: true });
-  assert.match(html, new RegExp(`href="${hub}/club">Schedule a reading<`));
+  assert.match(html, new RegExp(`href="${hub}/club#schedule-reading">Schedule a reading<`));
   assert.match(html, new RegExp(`href="${hub}#club-space">.*New list<`));
   assert.match(html, new RegExp(`href="${hub}/lists#list-${rehearsalList}">Add a book<`));
   assert.doesNotMatch(html, /Suggest a book/);
@@ -85,4 +85,28 @@ test('list managers get New list pointing at the existing settings form', async 
 
 test('a non-member gets no group page', async t => {
   assert.equal((await page(t, {}, 404)).status, 404);
+});
+
+test('hub suggestion preview: top three from the member read, omitted on failure, none for non-members', async t => {
+  const rows = ['One', 'Two', 'Three', 'Four'].map(title => ({ book: { title, hiveId: 'bk_' + title }, item: { kind: 'book' } }));
+  const ok = await (await hubData(t, { suggestions: async () => ({ suggestions: rows }) })).json();
+  assert.deepEqual(ok.suggestionPreview.map(row => row.title), ['One', 'Two', 'Three']);
+  const failed = await hubData(t, { suggestions: async () => { throw new Error('host down'); } });
+  assert.equal(failed.status, 200);
+  assert.equal((await failed.json()).suggestionPreview, undefined);
+  assert.equal((await hubData(t, { member: false, suggestions: async () => ({ suggestions: rows }) })).status, 404);
+});
+
+test('hub renders the suggestion preview with a link to the full page', async t => {
+  const { html } = await page(t, { suggestionPreview: [{ title: 'Kindred' }, { title: 'Piranesi' }] });
+  assert.match(html, /<ul class="group-hub-suggestions"[^>]*>.*Kindred.*Piranesi/s);
+  assert.match(html, new RegExp(`href="${hub}/suggestions">See suggestions<`));
+  assert.doesNotMatch((await page(t, {})).html, /group-hub-suggestions/);
+});
+
+test('the club page has the schedule-reading anchor the hub links to', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ viewer: { id: actor, name: 'Me' }, groups: [], canScheduleFirstMeeting: true,
+    group: { id: group, name: 'Overcommitted', initials: 'O', list: [], reading: [] } }));
+  const html = await (await worker.fetch(new Request(origin + hub + '/club', { headers: { cookie: 'session=fixture' } }), env)).text();
+  assert.match(html, /<details class="panel" id="schedule-reading">/);
 });

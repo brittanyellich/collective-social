@@ -410,6 +410,7 @@ ${data.canApproveItem ? `<form method="post" action="/browser/club-space/item/be
     }
     if (view === 'group-hub') return render(data.group.name,
       note + groupHubView(data.group, { origin: url.origin, setup, hasLists: data.hasClubLists, lists: data.listSummaries, hasSuggestions: data.hasSuggestions,
+        suggestions: Array.isArray(data.suggestionPreview) ? data.suggestionPreview : [],
         actions: { schedule: data.canScheduleReading === true, suggest: data.spaceWrites?.suggest?.canAsk === true,
           newList: data.canManageLists === true ? 'settings' : data.canSeedRehearsal && data.clubSpaceVerifiedAt ? 'rehearsal' : '' } }),
       data.viewer, '/groups');
@@ -437,7 +438,7 @@ ${data.bookChoices?.length ? `<label>Book from your BookHive shelves <select nam
 <template data-section-template>${sectionRow}</template>
 <button type="button" data-add-section hidden>Add a section</button>
 <button>Approve reading plan</button></form></section>` : '';
-    const firstMeeting = data.canScheduleFirstMeeting && (!data.scheduleSpace || data.group.club) ? `<details class="panel"><summary>${data.group.club?.meeting ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
+    const firstMeeting = data.canScheduleFirstMeeting && (!data.scheduleSpace || data.group.club) ? `<details class="panel" id="schedule-reading"><summary>${data.group.club?.meeting ? 'Schedule another meetup' : 'Schedule the first meetup'}</summary>
 <form method="post" action="/browser/club-space/meeting/begin">
 <input type="hidden" name="group" value="${h(data.group.id)}">
 ${data.group.club ? '' : '<label>BookHive book AT URI <input name="book" required maxlength="768"></label>'}
