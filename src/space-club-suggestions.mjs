@@ -113,9 +113,12 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
         throw new RequestError(404, 'Suggestion unavailable');
       }
       await writer(target, 'delete');
-      if (!await own(ref)) return { withdrawn: true };
+      // Always asked of the member's own PDS: the group index can lag, so its
+      // absence proves nothing. space.deleteRecord is idempotent and answers {}
+      // whether or not the record existed, so only that ack counts.
       const response = await call('deleteRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey: ref.split('/').at(-1) });
-      if (!await own(ref)) return { withdrawn: true };
+      const ack = response?.ok && await response.json().catch(() => null);
+      if (ack && typeof ack === 'object' && !Array.isArray(ack)) return { withdrawn: true };
       throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the withdrawal');
     },
   };
