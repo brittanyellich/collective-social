@@ -115,7 +115,7 @@ export function browserReading({ hosts, preferredGroups = [], knownClubs = new M
     return { groups, summaries, incomplete };
   }
 
-  async function read({ actor, name }, view, id) {
+  async function read({ actor, name }, view, id, { section } = {}) {
     const viewer = { id: actor, name: name || actor };
     if (view === 'shelves' || view === 'profile') {
       const pds = await activePds(actor, resolveIdentity);
@@ -148,11 +148,13 @@ export function browserReading({ hosts, preferredGroups = [], knownClubs = new M
     let reading = [];
     let roster;
     let memberCount;
+    let profiles = [];
     try {
       const result = await selected.reader.reading(selected.summary.id);
       incomplete ||= result.incomplete;
       memberCount = result.memberCount;
       if (!result.rosterIncomplete) roster = result.members;
+      profiles = result.profiles ?? [];
       reading = result.reading.map(item => ({ ...item, book: bookLink(item.book) }));
     } catch (error) {
       if (error.status === 404 && view === 'group') throw error;
@@ -173,7 +175,15 @@ export function browserReading({ hosts, preferredGroups = [], knownClubs = new M
         }
       } catch { incomplete = true; }
     }
-    return { viewer, groups: summaries, group: { ...selected.summary, reading, memberCount: memberCount ?? selected.summary.memberCount, ...club }, incomplete };
+    // A section page lists who finished that section, from progress records over the complete roster only.
+    const named = section && club.club?.sections.some(item => item.id === section);
+    if (view === 'group' && named && sectionProgress && roster) {
+      try {
+        const progress = await sectionProgress({ actor, group: selected.summary.id, section, roster });
+        if (progress) club.club.sectionRoster = { section, total: progress.total, finished: progress.finished, members: [...new Set(roster)] };
+      } catch { incomplete = true; }
+    }
+    return { viewer, groups: summaries, group: { ...selected.summary, reading, ...(named && { memberProfiles: profiles.slice(0, 200) }), memberCount: memberCount ?? selected.summary.memberCount, ...club }, incomplete };
   }
   read.forget = () => shelves.clear();
   return read;

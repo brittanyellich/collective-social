@@ -457,9 +457,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
         }
-        const result = await read(saved, ['club-lists', 'club-thread', 'group-hub'].includes(view) ? 'group' : view, group);
+        const result = await read(saved, ['club-lists', 'club-thread', 'group-hub'].includes(view) ? 'group' : view, group,
+          view === 'club-thread' ? { section: url.searchParams.get('section') } : undefined);
         if (view === 'club-thread') {
-          const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
+          const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group,
+            { reveal: url.searchParams.get('spoilers') === 'show' });
           return Response.json({ viewer: result.viewer, group: result.group, thread,
             ...await spaceWriteFlags(saved.actor, group, ['response', 'progress']) }, { headers: defaults });
         }

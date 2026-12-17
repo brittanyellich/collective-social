@@ -5,7 +5,9 @@ export async function clubSectionProgress({ actor, group, section, roster }, { r
   const members = new Set(roster);
   if (!members.has(actor)) return;
   const { space } = clubSpaceTarget(group, { discussion });
-  const rows = await records({ actor, group, space, collection: clubProgressCollection, field: 'section', equals: section });
+  // Listed unfiltered and matched to the section here: the host's field index can miss records.
+  // A read failure or page-cap overflow throws, so callers show no aggregate rather than a false count.
+  const rows = await records({ actor, group, space, collection: clubProgressCollection });
   const latest = new Map();
   for (const row of rows) {
     if (!members.has(row.repo) || row.uri !== `${space}/${row.repo}/${clubProgressCollection}/${section}`) continue;
