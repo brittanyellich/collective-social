@@ -1,6 +1,8 @@
 import { RequestError } from './state.mjs';
 
 export const defaultRegistrationHosts = ['claude.ai', 'claude.com', 'chatgpt.com'];
+// Exact HTTPS callbacks approved for clients whose hosts are not approved wholesale.
+export const defaultRegistrationRedirects = ['https://agent.meta.ai/api/hatch/oauth/callback'];
 const loopbacks = new Set(['127.0.0.1', '[::1]', 'localhost']);
 const grantTypes = ['authorization_code', 'refresh_token'];
 
@@ -10,7 +12,7 @@ function invalid(message) {
 
 // RFC 7591 registration is open, so accept only public PKCE clients whose
 // redirects return to an approved HTTPS host or to the person's own machine.
-export function registrationMetadata(body, { httpsHosts = defaultRegistrationHosts } = {}) {
+export function registrationMetadata(body, { httpsHosts = defaultRegistrationHosts, httpsRedirects = defaultRegistrationRedirects } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('Expected client metadata');
   const { redirect_uris: uris, token_endpoint_auth_method: auth = 'none', client_name: name } = body;
   if (!Array.isArray(uris) || uris.length < 1 || uris.length > 5) throw invalid('Expected one to five redirect_uris');
@@ -22,6 +24,7 @@ export function registrationMetadata(body, { httpsHosts = defaultRegistrationHos
       native = true;
       return url.href;
     }
+    if (httpsRedirects.includes(value)) return value;
     if (url.protocol === 'https:' && !url.port && httpsHosts.includes(url.hostname)) return url.href;
     throw invalid('redirect_uri must use an approved HTTPS host or a loopback address');
   });
