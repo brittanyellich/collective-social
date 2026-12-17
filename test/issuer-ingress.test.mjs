@@ -91,10 +91,21 @@ test('the owner PDS diagnostic routes reach the issuer exactly', async () => {
   assert.ok(seen.every(path => path.startsWith('/browser/space-diagnostic')));
 });
 
-test('the PDS diagnostic ships switched off', async () => {
+test('the PDS diagnostic is off or a pinned owner window ending within 30 minutes', async () => {
   const { readFile } = await import('node:fs/promises');
+  const { diagnosticOwner, diagnosticPds } = await import('../src/pds-own-diagnostic.mjs');
   const config = JSON.parse(await readFile(new URL('../config/issuer.json', import.meta.url), 'utf8'));
-  assert.equal(config.clubSpace.pdsDiagnostic, undefined);
+  const window = config.clubSpace.pdsDiagnostic;
+  if (window === undefined) return;
+  assert.deepEqual(Object.keys(window).sort(), ['actor', 'enabled', 'pds', 'until']);
+  assert.equal(window.enabled, true);
+  assert.equal(window.actor, diagnosticOwner);
+  assert.equal(window.pds, diagnosticPds);
+  assert.match(window.until, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  // A committed window may already have ended, but never ends more than 30 minutes from now.
+  const until = Date.parse(window.until);
+  assert.equal(new Date(until).toISOString().replace('.000Z', 'Z'), window.until, 'a real calendar time');
+  assert.ok(until <= Date.now() + 30 * 60 * 1000);
 });
 
 test('issuer ingress sets the client address header only from CF-Connecting-IP', async () => {
