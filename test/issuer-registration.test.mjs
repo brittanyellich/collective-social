@@ -14,6 +14,8 @@ const muse = 'https://agent.meta.ai/api/hatch/oauth/callback';
 const claude = 'https://claude.ai/api/mcp/auth_callback';
 const chatgpt = 'https://chatgpt.com/connector_platform_oauth_redirect';
 // GPT Actions callback (developers.openai.com/api/docs/actions/authentication).
+// Used when the AS does not send RFC 9207 iss (developers.openai.com/plugins/build/auth).
+const chatgptCallback = 'https://chatgpt.com/connector/oauth/cb_8f3kQ2xZr7LmN1vT4pYw';
 const chatgptLegacy = 'https://chatgpt.com/aip/g-0123456789abcdef/oauth/callback';
 
 test('registration accepts public PKCE clients with public HTTPS or loopback redirects', () => {
@@ -213,8 +215,9 @@ test('open registration connects Muse, Claude, ChatGPT and loopback clients end 
   assert.equal(metadata.registration_endpoint, 'https://issuer.test/reg');
   assert.deepEqual(metadata.code_challenge_methods_supported, ['S256']);
   assert.equal(metadata.request_uri_parameter_supported, false);
+  assert.equal(metadata.authorization_response_iss_parameter_supported, true);
 
-  for (const [name, redirect, authRedirect = redirect] of [['Muse', muse], ['Claude', claude], ['ChatGPT', chatgpt], ['ChatGPT GPT action', chatgptLegacy],
+  for (const [name, redirect, authRedirect = redirect] of [['Muse', muse], ['Claude', claude], ['ChatGPT', chatgpt], ['ChatGPT callback id', chatgptCallback], ['ChatGPT GPT action', chatgptLegacy],
     ['ChatGPT plugin', 'https://chat.openai.com/aip/plugin-0123/oauth/callback'],
     ['Codex', 'http://127.0.0.1:43210/callback', 'http://127.0.0.1:51234/callback'], ['IPv6 CLI', 'http://[::1]/cb', 'http://[::1]:6000/cb']]) {
     const created = await register({ redirect_uris: [redirect], client_name: name, logo_uri: 'https://evil.test/logo',
@@ -233,6 +236,7 @@ test('open registration connects Muse, Claude, ChatGPT and loopback clients end 
       state: 'xyz', code_challenge: challenge, code_challenge_method: 'S256' });
     assert.equal(result.location?.origin + result.location?.pathname, new URL(authRedirect).origin + new URL(authRedirect).pathname, name);
     assert.equal(result.location.searchParams.get('state'), 'xyz');
+    assert.equal(result.location.searchParams.get('iss'), 'https://issuer.test');
     const code = result.location.searchParams.get('code');
     assert.ok(code, name);
     const exchanged = await token({ grant_type: 'authorization_code', code, redirect_uri: authRedirect, client_id: client.client_id,
