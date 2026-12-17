@@ -50,16 +50,27 @@ function wordmark() {
   return '<a class="wordmark" href="/"><img class="mark" src="/icon-192.png" width="38" height="38" alt=""> Collective</a>';
 }
 
-export function layout(title, body, viewer, current, { standalone = false } = {}) {
+// <details> keeps the menu usable without scripts; account-menu.js adds menu keys and the dialog.
+function accountMenu(viewer, current, { signOut = '/browser/logout', mcpUrl, demo } = {}) {
+  return `<details class="account-menu"><summary class="account" aria-label="Account menu" aria-haspopup="menu" aria-controls="account-menu-items"${current === '/profile' ? ' data-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</summary>
+<div class="account-menu-items" id="account-menu-items" role="menu" aria-label="Account">
+<a role="menuitem" href="/profile"${current === '/profile' ? ' aria-current="page"' : ''}>Profile</a>
+<a role="menuitem" href="/connect" data-connect-agent>Connect your agent</a>
+<form method="post" action="${h(signOut)}"><button role="menuitem">${demo ? 'Switch reader' : 'Sign out'}</button></form></div></details>
+${mcpUrl ? `<dialog class="connect-dialog" id="connect-agent" aria-labelledby="connect-agent-title">${connectAgent(mcpUrl, 'connect-agent-title')}
+<form method="dialog"><button class="quiet">Close</button></form></dialog>` : ''}`;
+}
+
+export function layout(title, body, viewer, current, { standalone = false, account } = {}) {
   const nav = [['/', 'Home'], ['/groups', 'Groups'], ['/shelves', 'Shelves']].map(([href, text]) =>
     `<a href="${href}"${current === href ? ' aria-current="page"' : ''}>${text}</a>`).join('');
   const header = `<header class="site"><div class="bar">${wordmark()}
-${viewer ? `<nav aria-label="Main navigation">${nav}</nav><a class="account" href="/profile" aria-label="Your profile"${current === '/profile' ? ' aria-current="page"' : ''}>${h(viewer.name.slice(0, 1))}${face(viewer.id)}</a>` : ''}</div></header>`;
+${viewer ? `<nav aria-label="Main navigation">${nav}</nav>${accountMenu(viewer, current, account)}` : ''}</div></header>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>
-<body>${standalone ? '' : header}<main${standalone ? ' class="sign-in"' : ''}>${body}</main></body></html>`;
+<body>${standalone ? '' : header}<main${standalone ? ' class="sign-in"' : ''}>${body}</main>${viewer && !standalone ? '<script src="/account-menu.js" defer></script>' : ''}</body></html>`;
 }
 
 export function welcome(demo) {
@@ -305,7 +316,7 @@ ${policyFields(list.policy)}<button>Save contributors</button></form></section>`
 
 const shelfStatuses = ['reading', 'wantToRead', 'finished', 'abandoned'];
 
-export function profileView(viewer, data, { profile, groups = [], shelf, incomplete, mcpUrl } = {}) {
+export function profileView(viewer, data, { profile, groups = [], shelf, incomplete } = {}) {
   const name = profile?.displayName || viewer.name;
   const handle = viewer.name !== viewer.id ? viewer.name : '';
   const selected = shelfStatuses.includes(shelf) ? shelf : 'reading';
@@ -328,16 +339,18 @@ ${books.length ? books.map(card).join('') : '<p>No books on this shelf yet.</p>'
 ${bookListCards(data, true)}</section></div>
 <aside class="panel"><h2>Clubs</h2>${incomplete ? '<p role="status">Some groups are temporarily unavailable.</p>' : ''}
 ${groups.length ? groups.map(group => `<a class="row" href="${h(groupLink(group.id))}">${h(group.name)}</a>`).join('') :
-  incomplete ? '' : '<p>No groups to show yet.</p>'}</aside></div>${mcpUrl ? connectAgent(mcpUrl) : ''}`;
+  incomplete ? '' : '<p>No groups to show yet.</p>'}</aside></div>`;
 }
 
-// Readonly inputs so the URL and command are easy to select and copy without page scripts.
-const connectAgent = mcpUrl => `<section class="panel connect-agent" id="connect-agent" aria-labelledby="connect-agent-title">
-<h2 id="connect-agent-title">Connect your agent</h2>
+const copyField = (id, label, value) => `<div class="copy-field"><span id="${id}-label">${label}</span>
+<div class="copy-row"><code id="${id}" aria-labelledby="${id}-label">${h(value)}</code><button type="button" class="quiet" data-copy="${id}" hidden>Copy</button></div></div>`;
+const connectAgent = (mcpUrl, titleId, level = 2) => `<h${level} id="${titleId}">Connect your agent</h${level}>
 <p>Let an AI agent read your groups and shelves and help with club tasks. It signs in with your account, and you approve what it can do.</p>
-<label>MCP server URL <input readonly value="${h(mcpUrl)}"></label>
-<label>Claude Code <input readonly value="${h(`claude mcp add --transport http collective ${mcpUrl}`)}"></label>
-<p>Other agents: add a remote MCP server with this URL, using Streamable HTTP.</p></section>`;
+${copyField(titleId + '-url', 'MCP server URL', mcpUrl)}
+${copyField(titleId + '-claude', 'Claude Code', `claude mcp add --transport http collective ${mcpUrl}`)}
+<p>Other agents: add a remote MCP server with this URL, using Streamable HTTP.</p><p class="copy-status visually-hidden" role="status" aria-live="polite"></p>`;
+
+export const connectView = mcpUrl => `<section class="panel connect-agent" aria-labelledby="connect-page-title">${connectAgent(mcpUrl, 'connect-page-title', 1)}</section>`;
 
 function bookListCards(data, showEmpty) {
   const bookLists = data.shelves.filter(shelf => shelf.books.length || shelf.unmatched?.length);
@@ -356,8 +369,7 @@ function shelfSections(data) {
 }
 
 export function shelvesView(viewer, data, demo) {
-  return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div>
-${demo ? '<form method="post" action="/sign-out"><button class="quiet">Switch reader</button></form>' : ''}</div>
+  return `<div class="between"><div><h1>${h(viewer.name)}</h1><p>Your BookHive library at a glance</p></div></div>
 ${shelfSections(data)}`;
 }
 export function bookView(book, own) {

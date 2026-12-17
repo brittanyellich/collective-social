@@ -48,7 +48,7 @@ test('avatars only reach public https servers, never follow redirects and stream
 
 test('the profile button shows the signed-in reader’s avatar over their initial', () => {
   const page = layout('Home', '', { id: did, name: 'brittany' }, '/');
-  assert.match(page, new RegExp(`aria-label="Your profile">b<img src="/avatars/${did}" alt=""`));
+  assert.match(page, new RegExp(`aria-controls="account-menu-items">b<img src="/avatars/${did}" alt=""`));
 });
 
 test('a PDS that redirects getBlob falls back to the fixed Bluesky CDN path for the same DID and CID', async () => {

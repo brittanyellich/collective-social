@@ -358,11 +358,12 @@ test('MCP resource advertises club reads only when enabled', async () => {
   assert.match(mcpResource({ ...env, MCP_DISCUSSION: 'true' }).metadata.scopes_supported.join(' '), /collective:club:discussion:read collective:club:discussion:write/);
 });
 
-test('the profile page shows how to connect an agent over MCP', async () => {
-  const { profileView } = await import('../src/view.mjs');
-  const page = profileView({ id: 'did:plc:abc', name: 'maya' }, { statuses: [], shelves: [] }, { mcpUrl: 'https://collectivesocial.app/mcp' });
+test('the account menu dialog shows how to connect an agent over MCP', async () => {
+  const { layout, profileView } = await import('../src/view.mjs');
+  const page = layout('Home', '', { id: 'did:plc:abc', name: 'maya' }, '/', { account: { mcpUrl: 'https://collectivesocial.app/mcp' } });
   assert.match(page, /<h2 id="connect-agent-title">Connect your agent<\/h2>/);
-  assert.match(page, /value="https:\/\/collectivesocial.app\/mcp"/);
-  assert.match(page, /value="claude mcp add --transport http collective https:\/\/collectivesocial.app\/mcp"/);
+  assert.match(page, />https:\/\/collectivesocial.app\/mcp<\/code>/);
+  assert.match(page, />claude mcp add --transport http collective https:\/\/collectivesocial.app\/mcp<\/code>/);
+  assert.match(page, /action="\/browser\/logout"><button role="menuitem">Sign out</);
   assert.doesNotMatch(profileView({ id: 'x', name: 'maya' }, { statuses: [], shelves: [] }), /connect-agent/);
 });

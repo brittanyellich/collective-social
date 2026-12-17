@@ -1049,3 +1049,98 @@ main.sign-in {
 .sign-in-suggestions small {
   color: var(--muted);
 }
+.account-menu {
+  position: relative;
+  flex: none;
+}
+.account-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.account-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.account-menu > summary[data-current] {
+  box-shadow: 0 0 0 3px #fce9df;
+}
+.account-menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+.account-menu-items form {
+  margin: 0;
+}
+.account-menu-items a,
+.account-menu-items button {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.account-menu-items a:hover,
+.account-menu-items button:hover,
+.account-menu-items a[aria-current] {
+  background: #fce9df;
+  color: #8e3219;
+}
+.connect-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.connect-dialog::backdrop {
+  background: rgb(20 24 40 / 45%);
+}
+.connect-dialog form {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0 0;
+}
+.copy-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 14px 0;
+  font-weight: 600;
+}
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-row code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #faf6f0;
+  font-weight: 400;
+  white-space: nowrap;
+  user-select: all;
+}
+.copy-row button {
+  flex: none;
+}
