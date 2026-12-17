@@ -8,6 +8,7 @@ const tick = async (times = 20) => { for (let i = 0; i < times; i += 1) await ne
 
 // Upstream with per-DID gates and a deadline the test fires by hand.
 function slowFixture({ count, gated = [], listFails = false, listings = new Map(), ...options }) {
+  const control = { hangList: false };
   const repos = Array.from({ length: count }, (_, i) => ({ did: did(i) }));
   const gates = new Map(gated.map(id => [id, Promise.withResolvers()]));
   const meta = [];
@@ -27,6 +28,7 @@ function slowFixture({ count, gated = [], listFails = false, listings = new Map(
     fetch: async url => {
       if (url.pathname.endsWith('listRepos')) {
         if (listFails) return new Response('', { status: 503 });
+        if (control.hangList) return new Promise(() => {});
         const after = url.searchParams.get('cursor');
         const limit = Number(url.searchParams.get('limit'));
         const start = after ? repos.findIndex(repo => repo.did === after) + 1 : 0;
@@ -37,7 +39,7 @@ function slowFixture({ count, gated = [], listFails = false, listings = new Map(
       return Response.json({ uri: `at://${repo}/org.atgrp.declaration/self`, value: { $type: 'org.atgrp.declaration' } });
     },
   });
-  return { directory, meta, gates, deadline: () => fire() };
+  return { directory, meta, gates, control, deadline: () => fire() };
 }
 
 test('a cold request verifies at most maxNew candidates and the cursor resumes at the rest', async () => {
@@ -86,4 +88,38 @@ test('a failing listRepos still renders verified configured cards with the incom
   const result = await directory.discoverGroups();
   assert.deepEqual(result.groups.map(group => group.id), [listed]);
   assert.equal(result.incomplete, true);
+});
+
+test('a hanging listRepos still returns warm configured cards with incomplete and a cursor', async () => {
+  const listed = 'did:plc:configured';
+  const { directory, control, deadline } = slowFixture({ count: 0, listings: new Map([[listed, host]]) });
+  await directory.discoverGroups();
+  control.hangList = true;
+  const pending = directory.discoverGroups();
+  await tick();
+  deadline();
+  const result = await pending;
+  assert.deepEqual(result.groups.map(group => group.id), [listed]);
+  assert.equal(result.incomplete, true);
+  assert.ok(result.cursor, 'resumes enumeration on the next page');
+  control.hangList = false;
+  const next = await directory.discoverGroups({ cursor: result.cursor });
+  assert.deepEqual(next.groups, []);
+  assert.equal(next.cursor, undefined);
+});
+
+test('a slow early candidate holds later finished cards for the next page: no repeats, no gaps', async () => {
+  const { directory, meta, gates, deadline } = slowFixture({ count: 4, gated: [did(1)], concurrency: 4 });
+  const pending = directory.discoverGroups();
+  await tick();
+  deadline();
+  const first = await pending;
+  assert.deepEqual(first.groups.map(group => group.id), [did(0)]);
+  assert.equal(first.incomplete, true);
+  gates.get(did(1)).resolve();
+  await tick();
+  const second = await directory.discoverGroups({ cursor: first.cursor });
+  assert.deepEqual(second.groups.map(group => group.id), [did(1), did(2), did(3)]);
+  assert.equal(second.cursor, undefined);
+  assert.equal(meta.length, 4, 'held cards came from cache');
 });

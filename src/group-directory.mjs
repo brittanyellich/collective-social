@@ -159,94 +159,127 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       return { groups: [...results.values()], incomplete };
     },
     // Each request verifies at most maxNew uncached candidates within the
-    // deadline. The cursor resumes at the first unfinished candidate of each
-    // source (page start + skip), so nothing is skipped.
+    // deadline. Configured and indexed candidates start at once, alongside
+    // repo enumeration. The cursor resumes at the first unfinished candidate
+    // of each source (page start + skip), and only cards before it are
+    // returned, so pages neither skip nor repeat.
     async discoverGroups({ query = '', cursor, clubs: clubsOnly = false } = {}) {
       const state = decodeCursor(cursor);
       const first = !cursor;
       const timer = wait(deadline);
       let expired = false;
+      let frozen = false;
       const timeout = timer.promise.then(() => { expired = true; });
       let incomplete = false;
       const sources = [];
+      const seen = new Set();
+      const work = [];
+      let started = 0;
+      let capped = false;
+      let cursorAt = 0;
+      let active = 0;
+      const workers = [];
+      const addSource = source => {
+        sources.push(source);
+        source.results = source.items.map(() => undefined);
+        source.items.forEach((item, position) => {
+          if (!item || seen.has(item[0])) {
+            source.results[position] = { status: 'fulfilled' };
+            return;
+          }
+          seen.add(item[0]);
+          work.push({ source, position, item });
+        });
+      };
+      const worker = async () => {
+        while (cursorAt < work.length && !expired && !frozen) {
+          const job = work[cursorAt];
+          const [did, hint] = job.item;
+          if (!fresh(did, hint)) {
+            if (started >= maxNew) {
+              capped = true;
+              return;
+            }
+            started += 1;
+          }
+          cursorAt += 1;
+          job.source.results[job.position] = await cachedGroup(did, hint).then(value => ({ status: 'fulfilled', value }),
+            reason => ({ status: 'rejected', reason }));
+        }
+      };
+      const drain = () => {
+        while (!capped && active < concurrency && cursorAt + active < work.length) {
+          active += 1;
+          workers.push(worker().finally(() => { active -= 1; }));
+        }
+      };
+      // The repo page being fetched, so a timeout can resume exactly there.
+      let fetching;
+      let enumDone = true;
       try {
         const head = first ? [...(clubsOnly ? knownClubs.keys() : listings.keys())]
           : (Array.isArray(state.p) ? state.p.filter(did => listings.has(did) || knownClubs.has(did)) : []);
-        if (head.length) sources.push({ items: head.map(did => [did]), resume: k => ({ p: head.slice(k) }) });
+        if (head.length) addSource({ items: head.map(did => [did]), resume: k => ({ p: head.slice(k) }) });
         if (!clubsOnly && index && (first || typeof state.i === 'string')) {
           const after = first ? '' : state.i;
           const skip = first ? 0 : Math.max(0, Number(state.is) || 0);
           const page = index.candidates(after || undefined);
           const dids = page.dids.slice(skip);
-          sources.push({ items: dids.map(did => [did]), resume: k => k < dids.length
+          addSource({ items: dids.map(did => [did]), resume: k => k < dids.length
             ? { i: after, is: skip + k } : page.nextCursor ? { i: page.nextCursor } : {} });
         }
+        drain();
+        let enumeration;
         if (!clubsOnly && enumerate && (first || Number.isInteger(state.h))) {
-          let hostIndex = first ? 0 : state.h;
-          let repoCursor = first ? undefined : state.c;
-          let skip = first ? 0 : Math.max(0, Number(state.s) || 0);
-          for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length && !expired; pages += 1) {
-            const host = uniqueHosts[hostIndex];
-            const start = { h: hostIndex, ...(repoCursor && { c: repoCursor }) };
-            let next;
-            try {
-              const result = await Promise.race([
-                xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) }), timeout]);
-              if (expired) {
-                sources.push({ repo: true, items: [], resume: () => ({ ...start, ...(skip && { s: skip }) }) });
-                break;
+          enumDone = false;
+          enumeration = (async () => {
+            let hostIndex = first ? 0 : state.h;
+            let repoCursor = first ? undefined : state.c;
+            let skip = first ? 0 : Math.max(0, Number(state.s) || 0);
+            for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length; pages += 1) {
+              const host = uniqueHosts[hostIndex];
+              const start = { h: hostIndex, ...(repoCursor && { c: repoCursor }) };
+              fetching = { ...start, ...(skip && { s: skip }) };
+              let next;
+              try {
+                const result = await xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) });
+                if (expired || frozen) return;
+                const repos = (result?.repos ?? []).slice(skip);
+                const items = repos.map(repo => repo?.active !== false && groupDid.test(repo?.did)
+                  ? [repo.did, listings.has(repo.did) ? undefined : host] : undefined);
+                const offset = skip;
+                next = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
+                const after = next ? { h: hostIndex, c: next } : hostIndex + 1 < uniqueHosts.length ? { h: hostIndex + 1 } : {};
+                addSource({ repo: true, items, resume: k => k < items.length ? { ...start, s: offset + k } : after });
+                drain();
+              } catch {
+                if (expired || frozen) return;
+                incomplete = true;
               }
-              const repos = (result?.repos ?? []).slice(skip);
-              const items = repos.map(repo => repo?.active !== false && groupDid.test(repo?.did)
-                ? [repo.did, listings.has(repo.did) ? undefined : host] : undefined);
-              const offset = skip;
-              next = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
-              const after = next ? { h: hostIndex, c: next } : hostIndex + 1 < uniqueHosts.length ? { h: hostIndex + 1 } : {};
-              sources.push({ repo: true, items, resume: k => k < items.length ? { ...start, s: offset + k } : after });
-            } catch {
-              incomplete = true;
+              skip = 0;
+              if (next) repoCursor = next;
+              else { hostIndex += 1; repoCursor = undefined; }
             }
-            skip = 0;
-            if (next) repoCursor = next;
-            else { hostIndex += 1; repoCursor = undefined; }
-          }
-          if (!expired && hostIndex < uniqueHosts.length) {
-            sources.push({ repo: true, items: [], resume: () => ({ h: hostIndex, ...(repoCursor && { c: repoCursor }) }) });
-          }
+            fetching = hostIndex < uniqueHosts.length ? { h: hostIndex, ...(repoCursor && { c: repoCursor }) } : undefined;
+            enumDone = true;
+          })();
         }
-
-        const seen = new Set();
-        const work = [];
-        for (const source of sources) {
-          source.results = source.items.map(() => undefined);
-          source.items.forEach((item, position) => {
-            if (!item || seen.has(item[0])) {
-              source.results[position] = { status: 'fulfilled' };
-              return;
-            }
-            seen.add(item[0]);
-            work.push({ source, position, item });
-          });
-        }
-        let started = 0;
-        let cursorAt = 0;
-        const pool = Array.from({ length: Math.min(concurrency, work.length) }, async () => {
-          while (cursorAt < work.length && !expired) {
-            const job = work[cursorAt];
-            const [did, hint] = job.item;
-            if (!fresh(did, hint)) {
-              if (started >= maxNew) return;
-              started += 1;
-            }
-            cursorAt += 1;
-            job.source.results[job.position] = await cachedGroup(did, hint).then(value => ({ status: 'fulfilled', value }),
-              reason => ({ status: 'rejected', reason }));
+        await Promise.race([enumeration, timeout]);
+        drain();
+        await Promise.race([(async () => {
+          for (let settled = 0; settled < workers.length;) {
+            const count = workers.length;
+            await Promise.all(workers);
+            settled = count;
           }
-        });
-        await Promise.race([Promise.all(pool), timeout]);
+        })(), timeout]);
       } finally {
+        frozen = true;
         timer.cancel();
       }
+      // A page still loading (or not yet fetched) resumes after the others.
+      if (fetching) sources.push({ repo: true, items: [], results: [], resume: () => fetching });
+      if (!enumDone) incomplete = true;
 
       const groups = [];
       const next = {};
@@ -254,19 +287,18 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       let cut = false;
       let repoHeld = false;
       for (const source of sources) {
-        const results = source.results ?? [];
+        if (source.repo && repoHeld) continue;
+        const results = source.results;
         const unfinished = results.findIndex(result => !result);
-        // Repo pages are sequential: resume at the first unfinished one.
-        if (!source.repo || !repoHeld) {
-          if (source.repo) for (const key of ['h', 'c', 's']) delete next[key];
-          Object.assign(next, source.resume(unfinished < 0 ? results.length : unfinished));
-        }
+        const done = unfinished < 0 ? results.length : unfinished;
+        if (source.repo) for (const key of ['h', 'c', 's']) delete next[key];
+        Object.assign(next, source.resume(done));
         if (unfinished >= 0) {
           cut = true;
           if (source.repo) repoHeld = true;
         }
-        for (const item of results) {
-          if (!item) continue;
+        // Only the checkpointed prefix; later finished cards wait in cache.
+        for (const item of results.slice(0, done)) {
           if (item.status === 'rejected') {
             incomplete = true;
             continue;
