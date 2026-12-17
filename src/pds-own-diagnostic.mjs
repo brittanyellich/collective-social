@@ -65,7 +65,9 @@ export async function listOwnResponses({ fetchHandler, repo, now = Date.now, lim
       response = await fetchHandler('/xrpc/com.atproto.space.listRecords?' + params, {
         method: 'GET', redirect: 'error', signal: AbortSignal.timeout(Math.max(1, stop - now())),
       });
-    } catch {
+    } catch (error) {
+      // Our own deadline aborting a page is a bounded listing, not an upstream failure.
+      if (error?.name === 'TimeoutError' || now() >= stop) return { outcome: 'partial', reason: 'deadline', count: records.length, records };
       return { outcome: 'upstream', status: 'network' };
     }
     if (!response.ok) {

@@ -76,6 +76,8 @@ test('a hit page bound or the deadline reports partial, not complete', async () 
   const slow = await listOwnResponses({ fetchHandler: async () => { clock += 20_000; return Response.json({ records: [record('a')], cursor: 'c' }); },
     repo: diagnosticOwner, now: () => clock });
   assert.deepEqual([slow.outcome, slow.reason, slow.count], ['partial', 'deadline', 1]);
+  const aborted = await listOwnResponses({ ...pds([{ records: [record('a')], cursor: 'c' }, new DOMException('timed out', 'TimeoutError')]), repo: diagnosticOwner });
+  assert.deepEqual([aborted.outcome, aborted.reason, aborted.count], ['partial', 'deadline', 1]);
 });
 
 test('malformed shapes are reported as malformed, never as zero', async () => {
