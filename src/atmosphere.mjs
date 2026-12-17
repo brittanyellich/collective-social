@@ -53,7 +53,7 @@ export function atmosphereReader({ actor, query, library }) {
           incomplete ||= result.truncated;
           return result.statuses.filter((record) => record.value.status === reading
             && bookReference(record.uri).repo === account.did)
-            .map((book) => ({ member: account.displayName ?? account.handle ?? account.did, memberDid: account.did, book }));
+            .map((book) => ({ member: account.displayName ?? account.handle ?? account.did, memberDid: account.did, ...(typeof account.handle === 'string' && { memberHandle: account.handle }), book }));
         }));
         for (const result of batch) {
           if (result.status === 'fulfilled') readers.push(...result.value);

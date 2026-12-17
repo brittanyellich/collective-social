@@ -2,7 +2,7 @@ import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
 import { avatar } from './avatar.mjs';
 import { handleTypeahead } from './handle-typeahead.mjs';
-import { homeReading, memberReading, readingShelf, viewerProfile } from './follow-reading.mjs';
+import { feedDeadline, homeReading, memberReading, readingShelf, timer, viewerProfile, within } from './follow-reading.mjs';
 import { formLocation, meetingInput } from './club-meeting.mjs';
 
 // Every zone the runtime knows, so the browser's own zone can be preselected.
@@ -262,9 +262,10 @@ async function handler(request, env) {
     const note = data.incomplete ? '<p role="status">Some group or reading data is temporarily unavailable.</p>' : '';
     if (view === 'home') {
       const cache = globalThis.caches?.default;
-      const [profile, reading, shelf] = await Promise.all([viewerProfile(data.viewer.id).catch(() => undefined),
-        homeReading(data.viewer.id, data.group, { cache }), readingShelf(data.viewer.id, { cache })]);
-      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf,
+      const deadline = timer(feedDeadline);
+      const [profile, reading, shelf] = await Promise.all([within(viewerProfile(data.viewer.id), deadline),
+        homeReading(data.viewer.id, data.group, { cache, deadline }), within(readingShelf(data.viewer.id, { cache }), deadline, [])]);
+      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.canWrite === true,
         all: url.searchParams.get('reading') === 'all' }), data.viewer, '/');
     }
     if (view === 'groups') return render('Groups', note + groupsView(data.groups, { setupGroup: data.setupGroup, directory: data.directory, join: url.searchParams.get('join') }), data.viewer, '/groups');

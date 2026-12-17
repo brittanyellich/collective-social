@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../src/worker.mjs';
-import { concurrency, followCacheKey, followReading, follows, homeReading, isRecentReading, maxFollows, maxReaders, memberReading } from '../src/follow-reading.mjs';
-import { home } from '../src/view.mjs';
+import { maxSubrequests, concurrency, followCacheKey, followReading, follows, homeReading, isRecentReading, maxFollows, maxReaders, memberReading } from '../src/follow-reading.mjs';
+import { home, sectionDue } from '../src/view.mjs';
 
 const day = 86_400_000;
 const now = Date.parse('2026-12-16T12:00:00Z');
@@ -107,14 +107,15 @@ const club = { id: 'did:plc:group', name: 'Overcommitted', initials: 'O', descri
   club: { book: 'b1', current: 's1', sections: [{ id: 's1', name: 'Part one' }], completion: { finished: 0, total: 3, viewerFinished: false } } };
 
 test('home leaves out absent values instead of placeholders', () => {
-  const page = home({ id: viewer, name: viewer }, [club], club, { reading: { source: 'members', items: [] } });
+  const page = home({ id: viewer, name: viewer }, [club], club, { reading: { source: 'members', items: [] }, canWrite: true });
   assert.match(page, /Welcome back, did:plc:/);
   assert.doesNotMatch(page, /Next meetup|Due<|\[|undefined|null/);
   assert.match(page, /This section<\/p><p>Part one<\/p>/);
   assert.match(page, /<img src="\/covers\/bk_abc"/);
   assert.match(page, /action="\/groups\/did%3Aplc%3Agroup\/sections\/s1\/finish"><button>Mark section read/);
   assert.match(page, /href="\/groups\/did%3Aplc%3Agroup\/club">Open group/);
-  const finished = home({ id: viewer, name: 'me.test' }, [club], { ...club, club: { ...club.club, completion: { viewerFinished: true } } });
+  assert.doesNotMatch(home({ id: viewer, name: viewer }, [club], club), /Mark section read/);
+  const finished = home({ id: viewer, name: 'me.test' }, [club], { ...club, club: { ...club.club, completion: { viewerFinished: true } } }, { canWrite: true });
   assert.doesNotMatch(finished, /Mark section read/);
   assert.match(finished, /You finished this section/);
   const noProgress = home({ id: viewer, name: 'me.test' }, [club], { ...club, club: { ...club.club, completion: undefined } });
@@ -171,4 +172,73 @@ test('signed-in Home keeps the existing CSP and reads only public follow data', 
   assert.match(body, /<strong>alice.test<\/strong><br>Overcommitted/);
   assert.doesNotMatch(body, /session=x|token/i);
   assert.ok(net.calls.every(url => ['https://public.api.bsky.app', 'https://plc.directory', 'https://pds.example.com'].includes(url.origin)));
+});
+
+// Route-level: worker.fetch with a fake issuer (the viewer's authorized home view) and fake public network.
+async function homeRoute(t, { people = [], shelves = {}, data = {}, wrap = fetch => fetch }) {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const net = network({ people, shelves, profile: { displayName: 'Brittany', handle: 'me.test' } });
+  const slow = wrap(net.fetch);
+  globalThis.fetch = async (input, init) => new URL(input).origin === 'https://issuer.test'
+    ? Response.json({ viewer: { id: viewer, name: 'me.test' }, groups: [club], group: { ...club, reading: group.reading }, ...data })
+    : slow(input, init);
+  const env = { BROWSER_ORIGIN: 'https://collective.test', GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'k', ASSETS: { fetch: () => new Response('') } };
+  const started = Date.now();
+  const response = await worker.fetch(new Request('https://collective.test/', { headers: { cookie: 'session=x' } }), env);
+  return { body: await response.text(), ms: Date.now() - started, net, response };
+}
+const recent = () => new Date(Date.now() - day).toISOString();
+const verifiedGroup = { ...group, reading: [{ member: 'Alice A', memberDid: alice, memberHandle: 'alice.test', book: book(alice, 'Club pick', ago(1)) }] };
+
+test('route: follows come first, with display name and @handle', async t => {
+  const { body } = await homeRoute(t, { people: [{ did: bob, handle: 'bob.test', displayName: 'Bob' }], shelves: { [bob]: [book(bob, 'Followed book', recent())] } });
+  assert.match(body, /What people you follow are reading/);
+  assert.match(body, /<strong>Bob<\/strong> <span class="home-read-handle">@bob.test<\/span><\/p>/);
+  assert.doesNotMatch(body, /Club pick/);
+});
+
+test('route: shared-group members only when no followed reader has recent reading', async t => {
+  const { body } = await homeRoute(t, { people: [{ did: bob, handle: 'bob.test' }], shelves: { [bob]: [book(bob, 'Stale', ago(60))] },
+    data: { group: { ...club, reading: verifiedGroup.reading } } });
+  assert.match(body, /What members are reading/);
+  assert.match(body, /<strong>Alice A<\/strong> <span class="home-read-handle">@alice.test<\/span><br>Overcommitted/);
+  assert.doesNotMatch(body, /Stale/);
+});
+
+test('route: group attribution only for verified roster members', async t => {
+  const { body } = await homeRoute(t, { people: [{ did: alice, handle: 'alice.test' }, { did: bob, handle: 'bob.test' }],
+    shelves: { [alice]: [book(alice, 'Alice read', recent())], [bob]: [book(bob, 'Bob read', recent())] },
+    data: { group: { ...club, reading: verifiedGroup.reading } } });
+  assert.match(body, /<strong>alice.test<\/strong><br>Overcommitted/);
+  assert.match(body, /<strong>bob.test<\/strong><\/p>/);
+});
+
+test('route: no invented meetup, section, due date or cadence; mark-read needs browser writes', async t => {
+  const bare = { id: 'did:plc:group', name: 'Overcommitted', initials: 'O', reading: [], list: [{ id: 'b1', value: { title: 'Pick' } }],
+    club: { book: 'b1', current: 's9', sections: [], meetings: [{ eventKey: 'old', section: { id: 's9' }, meeting: { name: 'Past', startsAt: ago(3) } }], eventKey: 'old', meeting: { name: 'Past', startsAt: ago(3) } } };
+  const { body } = await homeRoute(t, { data: { groups: [bare], group: bare } });
+  assert.doesNotMatch(body, /Next meetup|Due<|This section|Meets |Mark section read|undefined|\[/);
+  const soon = new Date(Date.now() + 2 * day).toISOString();
+  const later = new Date(Date.now() + 9 * day).toISOString();
+  const planned = { ...bare, club: { ...bare.club, current: 's1', eventKey: 'k2', sections: [{ id: 's1', name: 'Part one' }],
+    meetings: [{ eventKey: 'k1', section: { id: 's0' }, meeting: { startsAt: soon } }, { eventKey: 'k2', section: { id: 's1' }, meeting: { startsAt: later } }] } };
+  assert.equal(sectionDue(planned.club), later);
+  assert.equal(sectionDue({ ...planned.club, meetings: planned.club.meetings.slice(0, 1) }), undefined);
+  const writable = await homeRoute(t, { data: { groups: [planned], group: planned, canWrite: true } });
+  assert.match(writable.body, /Mark section read/);
+  const readOnly = await homeRoute(t, { data: { groups: [planned], group: planned, canWrite: false } });
+  assert.doesNotMatch(readOnly.body, /Mark section read/);
+});
+
+test('route: a slow upstream can’t hold Home past the feed deadline, and subrequests stay bounded', async t => {
+  const people = Array.from({ length: 60 }, (_, index) => ({ did: did('s' + 'abcdefghijklmnopqrstuvwxyz'[index % 26].repeat(1 + Math.floor(index / 26))) }));
+  // Every PDS read hangs forever; only the follows list and PLC answer.
+  let calls = 0;
+  const { body, ms } = await homeRoute(t, { people, data: { group: { ...club, reading: verifiedGroup.reading } },
+    wrap: fetch => (input, init) => (calls += 1, new URL(input).origin === 'https://pds.example.com' ? new Promise(() => {}) : fetch(input, init)) });
+  assert.ok(ms < 2500, `took ${ms}ms`);
+  assert.match(body, /What members are reading/);
+  assert.ok(calls <= maxSubrequests && maxSubrequests < 50, `${calls} calls`);
+  assert.equal(maxSubrequests, 28);
 });

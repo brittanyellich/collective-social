@@ -239,6 +239,10 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const canWrite = club.canWriteThread ? await club.canWriteThread(saved.actor, group).catch(() => false) : false;
           return Response.json({ viewer: result.viewer, group: result.group, thread, canWrite }, { headers: defaults });
         }
+        // Home offers mark-read on the same condition as the club thread page.
+        if (view === 'home' && club?.canWriteThread && result.group?.id === club.group && result.group.club) {
+          result.canWrite = await club.canWriteThread(saved.actor, club.group).catch(() => false);
+        }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);
           const canEdit = !!club.edit && await isSteward();

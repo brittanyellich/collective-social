@@ -131,13 +131,20 @@ export function nextMeetup(club) {
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   return upcoming[0] ?? (future(club?.meeting) ? club.meeting : undefined);
 }
+// The due date comes only from the upcoming meetup scheduled for the current section.
+export function sectionDue(club) {
+  const entry = club?.meetings
+    ? club.meetings.find(item => item.section?.id === club.current && (!club.eventKey || item.eventKey === club.eventKey))
+    : club?.meeting && { meeting: club.meeting };
+  return future(entry?.meeting) ? entry.meeting.startsAt : undefined;
+}
 const clubLink = group => groupLink(group.id) + (group.id.startsWith('did:') ? '/club' : '');
 
-function clubCard(group) {
+function clubCard(group, canWrite) {
   const club = group.club;
   const book = group.list?.find(item => item.id === club.book);
   const section = club.sections?.find(({ id }) => id === club.current);
-  const due = club.meeting?.startsAt;
+  const due = sectionDue(club);
   const facts = [section && ['This section', [section.name, section.range].filter(Boolean).join(' · ')], due && ['Due', date(due)]].filter(Boolean);
   const completion = club.completion;
   return `<section class="home-club" aria-labelledby="home-club-title">
@@ -145,7 +152,7 @@ ${book ? homeCover('home-club-cover', book.value.title, book.value.hiveId, 'Book
 <div class="home-club-body"><p class="home-club-eyebrow"><span aria-hidden="true"></span>${h(group.name)}${book ? ' · reading now' : ''}</p>
 <h2 id="home-club-title">${h(book?.value.title ?? section?.name ?? group.name)}</h2>
 ${facts.length ? `<div class="home-club-facts">${facts.map(([name, value]) => `<div><p>${h(name)}</p><p>${h(value)}</p></div>`).join('')}</div>` : ''}
-<div class="home-club-actions">${section && completion && !completion.viewerFinished
+<div class="home-club-actions">${section && canWrite && !completion?.viewerFinished
     ? `<form method="post" action="${threadLink(group.id, section.id)}/finish"><button>Mark section read</button></form>` : ''}
 ${completion?.viewerFinished ? '<p class="home-club-done">You finished this section.</p>' : ''}
 <a class="home-club-open" href="${h(clubLink(group))}">Open group</a></div></div></section>`;
@@ -155,13 +162,13 @@ function readingCard(item) {
   const { title, hiveId } = item.book.value;
   return `<article class="home-read"><a href="${h(bookTarget(item.book))}">${homeCover('home-read-cover', title, hiveId)}<h3>${h(title)}</h3></a>
 <div class="home-read-by"><span class="avatar" aria-hidden="true">${h(Array.from(item.name ?? '?')[0]?.toUpperCase())}${face(item.did)}</span>
-<p><strong>${h(item.name)}</strong>${item.group ? `<br>${h(item.group)}` : ''}</p></div></article>`;
+<p><strong>${h(item.name)}</strong>${item.handle && item.handle !== item.name ? ` <span class="home-read-handle">@${h(item.handle)}</span>` : ''}${item.group ? `<br>${h(item.group)}` : ''}</p></div></article>`;
 }
 
 export const homeLimit = 6;
 
 // reading: { source: 'follows' | 'members', items }. profile: public Bluesky profile, if it loaded.
-export function home(viewer, groups, first, { profile, reading = { items: [] }, shelf = [], all = false } = {}) {
+export function home(viewer, groups, first, { profile, reading = { items: [] }, shelf = [], all = false, canWrite = false } = {}) {
   const handle = profile?.handle || (viewer.name !== viewer.id ? viewer.name : '');
   const name = profile?.displayName || handle || viewer.name;
   const club = first?.club ? first : undefined;
@@ -172,7 +179,7 @@ export function home(viewer, groups, first, { profile, reading = { items: [] }, 
   return `<div class="home"><div class="home-welcome"><div>${handle ? `<p>${h(handle)}</p>` : ''}<h1>Welcome back, ${h(name)}</h1></div>
 ${meetup ? `<p>Next meetup: <strong><time datetime="${h(meetup.startsAt)}">${h(date(meetup.startsAt))}</time></strong></p>` : ''}</div>
 <div class="home-grid"><div class="home-main">
-${club ? clubCard(club) : groups.length ? '' : `<section class="home-empty"><h2>Find your book club</h2><p>Join a group to see its current book, this week’s section and the next meetup here.</p>${pill('Discover clubs', '/groups')}</section>`}
+${club ? clubCard(club, canWrite) : groups.length ? '' : `<section class="home-empty"><h2>Find your book club</h2><p>Join a group to see its current book, this week’s section and the next meetup here.</p>${pill('Discover clubs', '/groups')}</section>`}
 <section class="home-reading" aria-labelledby="home-reading-title"><div class="home-section-head"><h2 id="home-reading-title">${heading}</h2>
 ${!all && reading.items.length > homeLimit ? '<a href="/?reading=all">See all</a>' : ''}</div>
 ${items.length ? `<div class="home-reads">${items.map(readingCard).join('')}</div>`

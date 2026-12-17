@@ -1525,3 +1525,6 @@ a.home-shelves-open {
     padding-inline: 10px;
   }
 }
+.home-read-handle {
+  color: var(--muted);
+}

@@ -6,8 +6,12 @@ import { publicHttpsOrigin, readJson, upstreamFetch } from './upstream.mjs';
 export const appView = 'https://public.api.bsky.app';
 export const maxFollows = 100;
 // Each followed reader costs two subrequests (PLC, then their PDS), so only the first few are read.
-export const maxReaders = 20;
-export const concurrency = 5;
+export const maxReaders = 12;
+export const concurrency = 4;
+// Home never waits longer than this for public reading; whatever finished by then is shown.
+export const feedDeadline = 1500;
+// Worst case per Home view: getProfile + getFollows + 2 per reader + 2 for the viewer's own shelf.
+export const maxSubrequests = 2 + 2 * maxReaders + 2;
 export const recentDays = 30;
 const followTtl = 300;
 const readerTtl = 600;
@@ -74,25 +78,35 @@ export async function readingShelf(did, { fetch = globalThis.fetch, cache } = {}
   return (books ?? []).filter(book => book.value.status === reading);
 }
 
-async function pool(items, size, run) {
+// Resolves to fallback once the deadline passes, so slow upstreams can't hold the page.
+export function within(promise, deadline, fallback) {
+  return Promise.race([Promise.resolve(promise).catch(() => fallback), deadline.then(() => fallback)]);
+}
+export const timer = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.());
+
+// Results fill in as reads finish; no new reads start after the deadline.
+async function pool(items, size, run, deadline) {
   const results = new Array(items.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) {
+  let expired = false;
+  deadline.then(() => { expired = true; });
+  const work = Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length && !expired) {
       const index = next++;
       results[index] = await run(items[index]).catch(() => undefined);
     }
   }));
+  await within(work, deadline);
   return results;
 }
 
 // verified: Map of member DID -> group name, only from the viewer's own authorized group view.
-export async function followReading(viewerDid, { fetch = globalThis.fetch, cache, verified = new Map(), now = Date.now() } = {}) {
-  const people = ((await follows(viewerDid, { fetch, cache }).catch(() => undefined)) ?? [])
+export async function followReading(viewerDid, { fetch = globalThis.fetch, cache, verified = new Map(), now = Date.now(), deadline = timer(feedDeadline) } = {}) {
+  const people = ((await within(follows(viewerDid, { fetch, cache }), deadline)) ?? [])
     .filter(actor => actor.did !== viewerDid).slice(0, maxReaders);
-  const shelves = await pool(people, concurrency, actor => readerBooks(actor.did, { fetch, cache }));
+  const shelves = await pool(people, concurrency, actor => readerBooks(actor.did, { fetch, cache }), deadline);
   return people.flatMap((actor, index) => (shelves[index] ?? []).filter(book => isRecentReading(book.value, now))
-    .slice(0, 2).map(book => ({ name: actor.displayName || actor.handle || actor.did, did: actor.did, book,
+    .slice(0, 2).map(book => ({ name: actor.displayName || actor.handle || actor.did, handle: actor.handle, did: actor.did, book,
       at: Date.parse(book.value.updatedAt ?? book.value.createdAt), ...(verified.has(actor.did) && { group: verified.get(actor.did) }) })))
     .sort((a, b) => b.at - a.at);
 }
@@ -100,7 +114,7 @@ export async function followReading(viewerDid, { fetch = globalThis.fetch, cache
 // Members of the viewer's own group, already returned by their authorized group view.
 export function memberReading(viewerDid, group) {
   return (group?.reading ?? []).filter(item => item.memberDid !== viewerDid)
-    .map(item => ({ name: item.member, did: item.memberDid, book: item.book, group: group.name }));
+    .map(item => ({ name: item.member, ...(item.memberHandle && { handle: item.memberHandle }), did: item.memberDid, book: item.book, group: group.name }));
 }
 
 export const verifiedMembers = group => new Map((group?.reading ?? []).filter(item => item.memberDid).map(item => [item.memberDid, group.name]));
