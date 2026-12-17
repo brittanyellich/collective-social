@@ -40,6 +40,14 @@ test('handle and DID give identical results and services see only the DID', asyn
   assert.deepEqual(svc.seen, [did, did, did]);
 });
 
+test('bare handles up to 253 characters pass schema validation', async () => {
+  const long = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(53)}.example`;
+  assert.equal(long.length, 253);
+  const svc = service({ discover: async () => ({ groups: [{ id: did, handle: long }] }) });
+  assert.equal((await call(svc, long)).isError, undefined);
+  assert.deepEqual(svc.seen, [did]);
+});
+
 test('membership is still checked against the resolved DID', async () => {
   const svc = service({ members: [] });
   const result = await call(svc, handle);

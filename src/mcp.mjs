@@ -18,7 +18,7 @@ export const post = z.object({
 });
 
 const handlePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().regex(/^@[a-zA-Z0-9.-]{1,253}$/))
+const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().regex(/^@?[a-zA-Z0-9.-]{1,253}$/))
   .describe('Group DID (did:plc:…), group handle (overcommitted.example or @overcommitted.example), or demo group key.');
 
 // Handles resolve only through the verified group directory, both ways:
