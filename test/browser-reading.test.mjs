@@ -56,7 +56,7 @@ test('the browser renders BookHive activity only for a current group membership'
   const page = await (await visit('/groups/' + encodeURIComponent(group))).text();
   assert.match(page, /Overcommitted/);
   assert.ok(page.includes(book.value.title));
-  assert.match(page, /1 member · You're a member/);
+  assert.match(page, /<span>1 member<\/span><span class="group-member-chip">You're a member</);
   assert.match(page, /lists#list-suggestions/);
   assert.match(page, /Suggestions/);
   assert.match(page, /\/club#member-reading/);

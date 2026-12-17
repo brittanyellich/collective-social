@@ -116,7 +116,7 @@ test('discover shows joined groups as Joined and links to more groups', () => {
   assert.match(html, /data-policy="joined">Joined</);
   assert.doesNotMatch(html, /Join Mine/);
   assert.match(html, /Request to join New/);
-  assert.match(html, /href="\/groups\?q=sci\+fi&amp;cursor=next">More groups</);
+  assert.match(html, /href="\/groups\?q=sci\+fi&amp;cursor=next">Load more groups</);
 });
 
 test('known Collective clubs dedupe per group and only positive counts are shown', () => {
@@ -145,6 +145,6 @@ test('Has book clubs filter uses the known set with search, and pagination keeps
   assert.deepEqual(filtered.groups.map(group => group.id), ['did:plc:club']);
   assert.equal(calls.list.length, listed);
   const html = groupsView([], { directory: { query: 'club', clubs: true, cursor: 'next', groups: filtered.groups } });
-  assert.match(html, /href="\/groups\?q=club&amp;clubs=1&amp;cursor=next">More groups</);
+  assert.match(html, /href="\/groups\?q=club&amp;clubs=1&amp;cursor=next">Load more groups</);
   assert.match(html, /name="clubs" value="1" aria-describedby="group-club-filter-note" checked/);
 });
