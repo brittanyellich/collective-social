@@ -264,7 +264,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
       if (spaceWrite.scope.split(' ').some(value => !granted.includes(value))) return drop('declined');
       const saved = await current(request);
       if (saved?.actor !== intent.actor) return drop('other-account');
-      if (!await spaceWrite.canAsk(saved.actor, intent.group, spaceNeed(intent))) return spaceDeclined(intent, 'unavailable');
+      if (!await spaceWrite.canAsk(saved.actor, intent.group, spaceNeed(intent))) return drop('unavailable');
       try {
         const next = await runSpaceWrite(saved, intent);
         read?.forget?.();

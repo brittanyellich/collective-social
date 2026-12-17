@@ -186,6 +186,8 @@ test('non-members get no consent and no write, before or after approval', async 
   const done = await later.get('/browser/space-consent/callback?state=x', [laterCookie, cookieOf(go)[0]].join('; '));
   assert.match(done.headers.get('location'), /space=unavailable$/);
   assert.equal(later.state.writes.length, 0);
+  assert.equal(later.state.signOuts, 1, 'the new per-group session is signed out');
+  assert.equal(later.state.grants.size, 0);
   // And before authorization starts.
   const early = fixture(t);
   const earlyCookie = await signIn(early);
