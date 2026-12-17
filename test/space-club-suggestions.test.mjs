@@ -54,7 +54,8 @@ test('members suggest into their own repo, retries keep one record, and they can
   const input = { source: book, note: 'Read this', requestId: 'suggest-0001' };
   const { uri } = await service().suggest(group, input);
   assert.ok(uri.startsWith(`${space}/${actor}/`));
-  assert.deepEqual(await service().suggest(group, input), { uri });
+  assert.deepEqual(await service().suggest(group, input), { uri, saved: true, existing: true, clubIndex: 'confirmed',
+    message: 'Already saved and visible in the club index you read from; nothing new was written.' });
   assert.equal(calls.length, 1);
   await assert.rejects(service().suggest(group, { ...input, note: 'Different' }), { status: 409 });
   assert.equal((await service().list(group)).suggestions.find(row => row.mine).note, 'Read this');

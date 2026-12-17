@@ -3,6 +3,7 @@ import { scopeList } from './scope-list.mjs';
 import { clubSpaceTarget } from './club-space.mjs';
 import { groupDid } from './group-directory.mjs';
 import { listName, listSource, retryId } from './group-list.mjs';
+import { existingAck, writeAck } from './space-club-discussion-write.mjs';
 import { RequestError } from './state.mjs';
 import { catalogHiveId } from './book-cover.mjs';
 
@@ -99,14 +100,19 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
       const existing = await own(uri);
       if (existing) {
         if (!same(existing)) throw new RequestError(409, 'Request already belongs to a different suggestion');
-        return { uri };
+        return existingAck(existing);
       }
       const response = await call('createRecord', { repo: actor, space, collection: clubSuggestionCollection, rkey,
         record: { $type: clubSuggestionCollection, item: source, ...(note && { note }), createdAt: now() } });
       const saved = response?.ok && await response.json().catch(() => null);
-      if (saved?.uri === uri && typeof saved.cid === 'string' && saved.cid) return { uri };
+      if (saved?.uri === uri && typeof saved.cid === 'string' && saved.cid) {
+        return writeAck({ uri, cid: saved.cid, verify: async () => {
+          const row = await own(uri);
+          return row && same(row) ? row : undefined;
+        } });
+      }
       const listed = await own(uri);
-      if (listed && same(listed)) return { uri };
+      if (listed && same(listed)) return existingAck(listed);
       throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the suggestion');
     },
     async withdraw(target, ref) {
