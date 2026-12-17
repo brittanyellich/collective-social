@@ -820,8 +820,20 @@ main.sign-in {
   max-width: min(100%, 25rem);
 }
 
-.group-directory-heading label {
+.group-directory-heading label,
+.group-directory-heading form p {
   grid-column: 1 / -1;
+}
+
+.group-directory-heading form p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.group-club-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .discovered-group {

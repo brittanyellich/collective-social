@@ -268,14 +268,15 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
           try {
             const cursor = (url.searchParams.get('cursor') ?? '').slice(0, 1000) || undefined;
-            const discovered = await directory.discover({ query, cursor });
+            const clubs = url.searchParams.get('clubs') === '1';
+            const discovered = await directory.discover({ query, cursor, clubs });
             const joined = new Set(result.groups?.map(group => group.id));
             const canJoin = directory.canJoin ? await directory.canJoin(saved.actor) : false;
-            result.directory = { ...discovered, query,
+            result.directory = { ...discovered, query, clubs,
               groups: discovered.groups.map(group => joined.has(group.id) ? { ...group, joined: true } : group),
               canJoin, joinNeedsConsent: !!directory.canJoin && !canJoin };
           } catch {
-            result.directory = { groups: [], query, incomplete: true };
+            result.directory = { groups: [], query, clubs: url.searchParams.get('clubs') === '1', incomplete: true };
           }
         }
         const steward = !!club && (view === 'groups' || group === club.group) && await isSteward();

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupDirectory } from '../src/group-directory.mjs';
+import { groupDirectory, knownClubCounts } from '../src/group-directory.mjs';
 import { groupsView } from '../src/view.mjs';
 
 const host = { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' };
 const declared = did => ({ uri: `at://${did}/org.atgrp.declaration/self`, value: { $type: 'org.atgrp.declaration' } });
 
-function fixture({ policies, pages, forged = {}, failing = new Set(), failList = false }) {
+function fixture({ policies, pages, knownClubs, forged = {}, failing = new Set(), failList = false }) {
   const calls = { list: [], meta: [], joins: [], active: 0, peak: 0 };
   let clock = 0;
   const directory = groupDirectory({
-    listings: new Map(), hosts: [host], pageSize: 2, maxPages: 2, now: () => clock,
+    listings: new Map(), hosts: [host], knownClubs, pageSize: 2, maxPages: 2, now: () => clock,
     credential: async () => 'credential',
     readPublicMeta: async (_host, did) => {
       calls.meta.push(did);
@@ -117,4 +117,34 @@ test('discover shows joined groups as Joined and links to more groups', () => {
   assert.doesNotMatch(html, /Join Mine/);
   assert.match(html, /Request to join New/);
   assert.match(html, /href="\/groups\?q=sci\+fi&amp;cursor=next">More groups</);
+});
+
+test('known Collective clubs dedupe per group and only positive counts are shown', () => {
+  const counts = knownClubCounts([{ group: 'did:plc:club', skey: 'book-club' }, { group: 'did:plc:club', skey: 'book-club-schedule' },
+    { group: 'did:plc:club', skey: 'book-club-discussion' }, { group: 'did:plc:club', skey: 'book-club-rehearsal' }, undefined, { group: 'bad' }]);
+  assert.deepEqual([...counts], [['did:plc:club', 1]]);
+  const html = groupsView([], { directory: { query: '', groups: [
+    { id: 'did:plc:club', name: 'Club', joinPolicy: 'open', clubs: 1 },
+    { id: 'did:plc:two', name: 'Two', joinPolicy: 'open', clubs: 2 },
+    { id: 'did:plc:none', name: 'None', joinPolicy: 'open', clubs: 0 },
+  ] } });
+  assert.match(html, />1 book club on Collective</);
+  assert.match(html, />2 book clubs on Collective</);
+  assert.doesNotMatch(html, /0 book club/);
+  assert.match(html, /clubs set up on Collective/);
+});
+
+test('Has book clubs filter uses the known set with search, and pagination keeps both', async () => {
+  const policies = { 'did:plc:club': 'open', 'did:plc:plain': 'open', 'did:plc:other': 'approval' };
+  const { directory, calls } = fixture({ policies, knownClubs: knownClubCounts([{ group: 'did:plc:club' }, { group: 'did:plc:other' }]),
+    pages: { '': { cursor: 'a', repos: [{ did: 'did:plc:club' }, { did: 'did:plc:plain' }] }, a: { repos: [{ did: 'did:plc:other' }] } } });
+  const all = await directory.discoverGroups();
+  assert.deepEqual(all.groups.map(group => [group.id, group.clubs]), [['did:plc:club', 1], ['did:plc:plain', undefined], ['did:plc:other', 1]]);
+  const listed = calls.list.length;
+  const filtered = await directory.discoverGroups({ clubs: true, query: 'club' });
+  assert.deepEqual(filtered.groups.map(group => group.id), ['did:plc:club']);
+  assert.equal(calls.list.length, listed);
+  const html = groupsView([], { directory: { query: 'club', clubs: true, cursor: 'next', groups: filtered.groups } });
+  assert.match(html, /href="\/groups\?q=club&amp;clubs=1&amp;cursor=next">More groups</);
+  assert.match(html, /name="clubs" value="1" aria-describedby="group-club-filter-note" checked/);
 });

@@ -39,10 +39,20 @@ async function mapLimit(items, limit, work) {
   return results;
 }
 
+// Clubs Collective itself configured. Schedule, discussion and rehearsal
+// Spaces all belong to one club per group, so each group counts once.
+export function knownClubCounts(clubSpaces = []) {
+  const counts = new Map();
+  for (const group of new Set(clubSpaces.map(space => space?.group).filter(did => groupDid.test(did ?? '')))) {
+    counts.set(group, 1);
+  }
+  return counts;
+}
+
 // Discovery enumerates repos on the configured Group Hosts only. Each
 // candidate is verified like a listing; joinGroup never trusts the cache.
 export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, readPublicMeta, credential,
-  fetch = globalThis.fetch, enumerate = true, pageSize = 50, maxPages = 2, concurrency = 6, cacheTtl = 60_000, now = Date.now }) {
+  fetch = globalThis.fetch, knownClubs = new Map(), enumerate = true, pageSize = 50, maxPages = 2, concurrency = 6, cacheTtl = 60_000, now = Date.now }) {
   const verified = new Map();
   const uniqueHosts = [...new Map(hosts.map(host => [host.audience, host])).values()];
   async function xrpc(host, method, params, actor, body) {
@@ -106,6 +116,11 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       handle: group.handle, joinPolicy: group.joinPolicy } };
   }
 
+  function withClubs(summary) {
+    const clubs = knownClubs.get(summary.id);
+    return Number.isInteger(clubs) && clubs > 0 ? { ...summary, clubs } : summary;
+  }
+
   return {
     async memberships(grant) {
       if (grant.subjectType !== 'person' || !groupDid.test(grant.actor) || !grant.scopes.includes(membershipScope)) {
@@ -134,18 +149,18 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       }
       return { groups: [...results.values()], incomplete };
     },
-    async discoverGroups({ query = '', cursor } = {}) {
+    async discoverGroups({ query = '', cursor, clubs: clubsOnly = false } = {}) {
       const state = decodeCursor(cursor);
       const first = !cursor;
-      const candidates = new Map(first ? [...listings.keys()].map(did => [did, undefined]) : []);
+      const candidates = new Map(first ? [...(clubsOnly ? knownClubs.keys() : listings.keys())].map(did => [did, undefined]) : []);
       let incomplete = false;
       const next = {};
-      if (first || state.i) {
+      if (!clubsOnly && (first || state.i)) {
         const page = index?.candidates(first ? undefined : state.i) ?? { dids: [] };
         for (const did of page.dids) if (!candidates.has(did)) candidates.set(did, undefined);
         if (page.nextCursor) next.i = page.nextCursor;
       }
-      if (enumerate && (first || state.h !== undefined)) {
+      if (!clubsOnly && enumerate && (first || state.h !== undefined)) {
         let hostIndex = Number.isInteger(state.h) ? state.h : 0;
         let repoCursor = first ? undefined : state.c;
         for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length; pages += 1) {
@@ -174,8 +189,8 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
           incomplete = true;
           continue;
         }
-        const group = item.value?.summary;
-        if (group && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
+        const group = item.value && withClubs(item.value.summary);
+        if (group && (!clubsOnly || group.clubs) && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
           groups.push(group);
         }
       }
