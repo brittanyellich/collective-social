@@ -48,16 +48,22 @@ Publish these as well, all under the same label, publisher and collection, with 
 Space features depend on two separate things. They fail in different ways.
 
 1. **Group Host / Space policy availability.** The Space has to exist on the Group Host with an `org.atgrp.policy`, and the host has to serve `org.atgrp.internal.listSpaceRecords`. Reads are Grain RPCs at the user's OAuth layer and need only an `rpc:org.atgrp.internal.listSpaceRecords?aud=…` scope (`src/pds-service-auth.mjs`, `src/club-space-reader.mjs`). They don't resolve the Space lexicon. So this can be exercised now through a separately scoped, read-only MCP grant.
-2. **Declaration-based OAuth.** Any authorization that requests a `space:app.collectivesocial.group.space?…` scope needs the PDS to resolve the Space type through `_lexicon.group.collectivesocial.app`. This covers:
-   - browser sign-in (`browserPdsScopes` plus discussion and suggestion scopes, `src/pilot-issuer.mjs`);
-   - steward provisioning (`clubSpaceTarget(...).scope`);
-   - Space writes (`com.atproto.space.*`).
+2. **Declaration-based OAuth.** This is narrower than "any `space:` scope". In the reference `@atproto/oauth-provider` 0.30.0 (`dist/lexicon/lexicon-manager.js` lines 19–25 and 127–140), lexicon resolution works like this:
+   - **Explicit `collection=` Space scopes:** resolution is *optional*. A missing declaration doesn't by itself block the grant.
+   - **Collection-less named Space scopes:** resolution is *required*.
+   - **Live Bluesky PDS behavior is unverified.** The hosted PDS may run a different version.
+
+   | Grant | Space scopes | Risk without the declaration |
+   | --- | --- | --- |
+   | Browser sign-in (`browserPdsScopes`, discussion and suggestion scopes in `src/pilot-issuer.mjs`) | All explicit `collection=` (response, progress, suggestion `create`/`delete`) | Not predicted to fail on the reference version |
+   | MCP discussion and suggestion writes (`mcpSpaceWrites`) | Explicit `collection=` | Not predicted to fail on the reference version |
+   | Steward Space setup (`clubSpaceTarget(...).scope`: `read_self`, `manage=create`, **no collection**) | Collection-less | **At risk:** needs the declaration to resolve |
 
 ## Browser (current code)
 
-- `browserSessions` (`src/browser-session.mjs`) sends the full configured metadata scope at authorize. On callback, it rejects the session (`failure('permissions')`) if **any** requested scope is missing. That includes the `space:` scopes whenever club reading, discussion or suggestions are enabled.
-- **So a fresh browser sign-in is not expected to succeed while the declaration is unresolved** and those features are enabled. That includes the RPC-only pages. This runbook does not claim otherwise.
-- Existing browser sessions keep the scopes they were granted. They keep working until their tokens expire or refresh fails. This doesn't test anything about the declaration.
+- `browserSessions` (`src/browser-session.mjs`) sends the full configured metadata scope at authorize. On callback, it rejects the session (`failure('permissions')`) if **any** requested scope is missing. This rule stays.
+- Every Space scope the deployed browser requests is explicit (`collection=`). On the reference provider version, a missing declaration alone **does not predict** a failed fresh sign-in. Whether the live Bluesky PDS behaves the same is unverified. If a sign-in fails with `missing space:…`, that's the signal.
+- Existing browser sessions keep the scopes they were granted. They prove nothing either way.
 
 ## MCP: flows that work with RPC-only scopes
 
@@ -72,7 +78,7 @@ These are the actual tool names in `src/mcp.mjs`. They use `rpc:` and service-au
 - `collective_shelves`, `collective_review` and `collective_add_book`: the member's own BookHive and Popfeed records.
 - `collective_search_list_items`: catalog and podcast search. No Space is involved.
 
-These need declaration-based `space:` OAuth scopes:
+These need `space:` OAuth scopes. Only the collection-less steward setup grant needs the declaration on the reference version:
 
 - `collective_post`
 - `collective_finish_section`
@@ -82,7 +88,7 @@ These need declaration-based `space:` OAuth scopes:
 - `collective_create_group_list`
 - `collective_set_list_contributors`
 - `collective_add_list_item`
-- steward Space provisioning
+- steward Space provisioning (collection-less, **at risk** without the declaration)
 
 `collective_schedule_meeting` with an in-person location shipped in 4076a71, which is included in deploy 4bb4d68. Steward tools for book and bulk sections are still separate, unmerged work and aren't part of this acceptance test.
 
@@ -120,7 +126,9 @@ goat lex resolve app.collectivesocial.group.space
 
 1. Verification commands 1–5 pass.
 2. **Space availability, without the declaration:** a read-only MCP grant with only `rpc:` scopes returns agenda and lists from `collective_group`, and posts from `collective_discussion` and `collective_suggestions`, for a member. If this fails, the problem is the Group Host or Space policy, not the declaration.
-3. **Declaration-based OAuth:** a fresh browser sign-in by a group member completes, meaning the callback finds every requested `space:` scope granted.
+3. **OAuth:**
+   - **Explicit browser scopes:** a fresh browser sign-in by a group member completes, meaning the callback finds every requested `space:` scope granted. Optionally run this before publication too, to learn the live Bluesky behavior for explicit scopes.
+   - **Collection-less steward scope:** a steward setup grant for `book-club` is approved. This is the step that actually depends on the declaration.
 4. In the browser, `/groups/<group>` shows the agenda, discussion and suggestions. Adding a suggestion creates `app.collectivesocial.group.suggestion` in the member's repo inside `book-club-discussion`.
 5. Over MCP with `space:` write scopes:
    - `collective_suggest` succeeds.
