@@ -46,6 +46,12 @@
     "mcpDiscussion": true,
     "mcpDiscussionWrite": true,
     "suggestions": true,
-    "mcpSuggestions": true
+    "mcpSuggestions": true,
+    "discussionDiagnostics": {
+      "actor": "did:plc:4hodhjl2kposuchzvpiviwps",
+      "group": "did:plc:bnq5k43mh4ekjlqsktkzif3c",
+      "section": "section-1",
+      "until": "2026-12-17T05:42:00Z"
+    }
   }
 }
