@@ -60,7 +60,7 @@ test('listing reads every page, follows the trailing full-page cursor and report
 test('the sanitizer keeps only uri, cid, createdAt and section', async () => {
   const result = await listOwnResponses({ ...pds([{ records: [record('3kabc', { text: 'secret words', section: 'opening',
     createdAt: '2026-12-01T00:00:00Z', extra: 'x', reply: { uri: 'at://other' } })] }]), repo: diagnosticOwner });
-  assert.deepEqual(result.records, [{ uri: `at://${diagnosticOwner}/${collection}/3kabc`, cid, createdAt: '2026-12-01T00:00:00Z', section: 'opening' }]);
+  assert.deepEqual(result.records, [{ uri: 'at:space/did:plc:bnq5k43mh4ekjlqsktkzif3c/app.collectivesocial.group.space/book-club-discussion/did:plc:4hodhjl2kposuchzvpiviwps/app.collectivesocial.group.response/3kabc', cid, createdAt: '2026-12-01T00:00:00Z', section: 'opening' }]);
   const html = await renderResult(result).text();
   assert.doesNotMatch(html, /secret words|extra|other/);
   assert.match(html, /exists: true\. count: 1\./);
@@ -121,6 +121,8 @@ function oauth({ sub = diagnosticOwner, iss = diagnosticPds, aud = diagnosticPds
       await sessionStore.set(sub, { token: 'access-token-secret' });
       log.sessionWrites += 1;
       const fake = pds([...list]);
+      log.calls = fake.calls;
+      log.afterExchange?.();
       return { state: saved.appState, session: {
         did: sub,
         getTokenInfo: async () => ({ sub, iss, aud, scope: scope ?? log.scope }),
@@ -247,5 +249,53 @@ test('off, expired or unrelated: every route is 404 and the main session store i
   }
   assert.deepEqual(touched.filter(entry => !entry.endsWith(':get')), [], 'no writes to the browser session or attempt stores');
   assert.equal(fake.log.signedOut, 1);
-  assert.doesNotMatch(logs.join('\n'), /access-token-secret|secret words|at:\/\//);
+  assert.doesNotMatch(logs.join('\n'), /access-token-secret|secret words|at:space|at:\/\//);
+});
+
+test('a window that ends during the token exchange revokes the token without listing', async () => {
+  const client = oauth();
+  const h = harness({ client });
+  const state = h.stateOf(await h.begin());
+  client.log.afterExchange = () => { h.clock.now = Date.parse(on.until) + 1; };
+  const result = await h.callback(state);
+  assert.equal(result.status, 404);
+  assert.match(await result.text(), /window ended/);
+  assert.deepEqual(client.log.calls, []);
+  assert.equal(client.log.signedOut, 1);
+});
+
+test('website forwards the diagnostic routes to the issuer and passes its security headers through', async t => {
+  const { default: worker } = await import('../src/worker.mjs');
+  const web = { BROWSER_ORIGIN: 'https://collective.test', GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'fixture' };
+  const seen = [];
+  const issuerHeaders = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': "default-src 'none'; form-action 'self' https://pds.crate.social; frame-ancestors 'none'; base-uri 'none'" };
+  t.mock.method(globalThis, 'fetch', async (target, init) => {
+    seen.push({ url: String(target), method: init.method, cookie: init.headers.get('cookie'), origin: init.headers.get('origin'),
+      key: init.headers.get('x-collective-service-key') === 'fixture' });
+    return init.method === 'POST'
+      ? new Response(null, { status: 303, headers: { 'cache-control': 'no-store', location: 'https://pds.crate.social/oauth/authorize?x=1' } })
+      : new Response('<p>diag</p>', { headers: issuerHeaders });
+  });
+  const cookie = '__Host-collective-browser=abc';
+  const intro = await worker.fetch(new Request(web.BROWSER_ORIGIN + '/browser/space-diagnostic', { headers: { cookie } }), web);
+  assert.equal(intro.status, 200);
+  for (const [name, value] of Object.entries(issuerHeaders)) assert.equal(intro.headers.get(name), value, name);
+  const begin = await worker.fetch(new Request(web.BROWSER_ORIGIN + '/browser/space-diagnostic/begin',
+    { method: 'POST', headers: { cookie, origin: web.BROWSER_ORIGIN } }), web);
+  assert.equal(begin.status, 303);
+  assert.equal(begin.headers.get('location'), 'https://pds.crate.social/oauth/authorize?x=1');
+  assert.equal(begin.headers.get('cache-control'), 'no-store');
+  const crossSite = await worker.fetch(new Request(web.BROWSER_ORIGIN + '/browser/space-diagnostic/begin',
+    { method: 'POST', headers: { cookie, origin: 'https://evil.test' } }), web);
+  assert.equal(crossSite.status, 403);
+  const callback = await worker.fetch(new Request(web.BROWSER_ORIGIN + '/browser/space-diagnostic/callback?state=s1&iss=https%3A%2F%2Fpds.crate.social&code=c',
+    { headers: { cookie } }), web);
+  assert.equal(callback.status, 200);
+  for (const [name, value] of Object.entries(issuerHeaders)) assert.equal(callback.headers.get(name), value, name);
+  assert.deepEqual(seen, [
+    { url: 'https://issuer.test/browser/space-diagnostic', method: 'GET', cookie, origin: null, key: true },
+    { url: 'https://issuer.test/browser/space-diagnostic/begin', method: 'POST', cookie, origin: web.BROWSER_ORIGIN, key: true },
+    { url: 'https://issuer.test/browser/space-diagnostic/callback?state=s1&iss=https%3A%2F%2Fpds.crate.social&code=c', method: 'GET', cookie, origin: null, key: true },
+  ]);
 });

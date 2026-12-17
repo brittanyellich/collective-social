@@ -46,7 +46,8 @@ function sanitize(record, repo) {
   const createdAt = typeof value.createdAt === 'string' && value.createdAt.length <= 64 && Number.isFinite(Date.parse(value.createdAt))
     ? value.createdAt : undefined;
   const section = typeof value.section === 'string' && value.section.length <= 128 ? value.section : undefined;
-  return { uri: `at://${repo}/${diagnosticCollection}/${record.rkey}`, cid: record.cid, createdAt, section };
+  // The same Space record URI the discussion writer and Group Host index use.
+  return { uri: `${target().space}/${repo}/${diagnosticCollection}/${record.rkey}`, cid: record.cid, createdAt, section };
 }
 
 // Four outcomes, never conflated: complete (all pages, no cursor), partial (bound or
@@ -177,6 +178,8 @@ export function pdsOwnDiagnostic({ config, origin, makeClient, now = Date.now })
         || !scope.split(' ').every(value => scopeList(token.scope).map(granted => decodeURIComponent(granted)).includes(value))) {
         return page('PDS diagnostic: approval rejected', '<p>The approval did not match this account, PDS or permission.</p>', 403);
       }
+      // The window can close during the token exchange; then the token is revoked unread.
+      if (!active()) return page('PDS diagnostic: window ended', '<p>The diagnostic window ended before the listing. Nothing was read, and the approval was revoked.</p>', 404);
       return renderResult(await listOwnResponses({ fetchHandler: (path, init) => session.fetchHandler(path, init), repo: diagnosticOwner, now }));
     } catch {
       return page('PDS diagnostic: approval failed', '<p>The approval could not be completed.</p>', 502);
