@@ -22,6 +22,8 @@ export function upstreamCategory(url, { grainOrigins = [] } = {}) {
   const parsed = URL.parse(String(url));
   if (!parsed) return 'other';
   if (parsed.pathname.endsWith('/com.atproto.server.getServiceAuth')) return 'svcauth';
+  if (parsed.pathname === '/token/introspection') return 'introspect';
+  if (parsed.hostname === 'api.cloudflare.com' && parsed.pathname.includes('/d1/')) return 'store';
   if (grainOrigins.includes(parsed.origin)) return 'grain';
   if (parsed.hostname === 'plc.directory') return 'plc';
   if (parsed.pathname.startsWith('/.well-known/') || parsed.pathname.endsWith('/oauth/token')) return 'oauth';

@@ -14,7 +14,49 @@ export const suggestionsWriteScope = 'collective:club:suggestions:write';
 export const rehearsalItemScope = 'collective:rehearsal:item';
 export const groupHandle = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolveGroupHandle, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions, oauth, authenticate = mcpIntrospection(oauth) }) {
+export const continuationHeader = 'x-collective-continuation';
+export const continuationPattern = /^[A-Za-z0-9_-]{43}$/;
+const continuationTtl = 15_000;
+const maxContinuations = 5000;
+
+async function bearerDigest(authorization) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(authorization ?? ''));
+  return Buffer.from(bytes).toString('base64url');
+}
+
+export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolveGroupHandle, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions, oauth,
+  authenticate = mcpIntrospection(oauth), now = Date.now }) {
+  // One MCP HTTP request makes a viewer call, then (for a group handle) a resolveGroup
+  // call, then its tool call. The viewer call
+  // introspects the token and returns a continuation the tool call may present
+  // instead of introspecting again, once. It is bound to the same bearer token, kept for
+  // at most 15 s (never past the token's expiry), and every new MCP request starts
+  // with a fresh viewer call, so revocation still applies from the next request.
+  const continuations = new Map();
+  async function grantFor(request, operation) {
+    const authorization = request.headers.get('authorization');
+    // Viewer and handle-resolution calls always introspect and leave the continuation
+    // untouched; only the tool call itself may consume it.
+    const id = operation === 'viewer' || operation === 'resolveGroup' ? undefined : request.headers.get(continuationHeader);
+    const saved = continuationPattern.test(id ?? '') && continuations.get(id);
+    if (saved) {
+      // Claimed before any await, so a replay or a concurrent call finds nothing and introspects.
+      continuations.delete(id);
+      if (saved.until > now() && saved.digest === await bearerDigest(authorization) && saved.until > now()) return saved.grant;
+    }
+    return authenticate(authorization);
+  }
+  async function continuation(request, grant) {
+    const until = Math.min(now() + continuationTtl, Number.isInteger(grant.expiresAt) ? grant.expiresAt * 1000 : 0);
+    if (until <= now()) return;
+    const digest = await bearerDigest(request.headers.get('authorization'));
+    // Prune, cap and insert with no await in between, so concurrent viewers can't overshoot.
+    for (const [key, entry] of continuations) if (entry.until <= now()) continuations.delete(key);
+    while (continuations.size >= maxContinuations) continuations.delete(continuations.keys().next().value);
+    const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    continuations.set(id, { grant, until, digest });
+    return id;
+  }
   const adapter = directory ?? groupDirectory({
     ...groups,
     credential: pdsServiceAuth({
@@ -28,11 +70,13 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolve
       if (request.method !== 'POST' || new URL(request.url).pathname !== '/collective'
         || request.headers.get('x-collective-channel') !== 'mcp') return new Response(null, { status: 404 });
       try {
-        const grant = await authenticate(request.headers.get('authorization'));
+        const body = await request.json().catch(() => undefined);
+        const grant = await grantFor(request, body?.operation);
         if (grant?.subjectType !== 'person' || !grant.scopes.includes('collective:mcp')) {
           return new Response(null, { status: 401 });
         }
-        const { operation, args } = await request.json();
+        if (body === undefined) return new Response(null, { status: 500 });
+        const { operation, args } = body;
         const allowedAgenda = clubAgenda && grant.scopes.includes(clubAgendaScope);
         const allowedLists = rehearsalLists && grant.scopes.includes(rehearsalItemScope);
         if (['groupLists', 'readGroupList', 'addGroupListItem'].includes(operation)) {
@@ -68,6 +112,7 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolve
           case 'viewer': {
             const service = allowedLists ? await rehearsalLists(grant) : undefined;
             const discussion = allowedDiscussion ? await clubDiscussion(grant) : undefined;
+            const id = await continuation(request, grant);
             return Response.json({ id: grant.actor, ...(service && { groupLists: true }),
               ...(allowedDiscussionWrite && discussion?.finishSection && { finishSection: true }),
               ...(allowedDiscussionWrite && discussion?.post && { discussionSpoilers: true }),
@@ -80,7 +125,8 @@ export function mcpDirectoryBinding({ directory, groups, pdsOAuthClient, resolve
                 ...(allowedSuggestions ? ['collective_suggestions'] : []),
                 ...(allowedSuggestionWrite ? ['collective_suggest', 'collective_withdraw_suggestion'] : []),
                 ...(service ? ['collective_group_lists', 'collective_group_list'] : []),
-                ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] });
+                ...(service?.addGroupListItem ? ['collective_add_list_item'] : [])] },
+              { headers: id ? { [continuationHeader]: id } : {} });
           }
           case 'group':
             if (!allowedAgenda) return new Response(null, { status: 403 });

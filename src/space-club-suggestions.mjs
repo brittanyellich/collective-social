@@ -36,8 +36,10 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
 
   async function writer(target, action) {
     await member(target);
-    if (!session || session.did !== actor) throw denied();
-    const token = await session.getTokenInfo();
+    // session may be a pending restore, started alongside the membership read.
+    const current = await session;
+    if (!current || current.did !== actor) throw denied();
+    const token = await current.getTokenInfo();
     if (token.sub !== actor || !scopeList(token.scope).includes(suggestionScope(group, action))
       || !await canWriteSpace({ actor, group, space, collection: clubSuggestionCollection })) throw denied();
   }
@@ -49,7 +51,7 @@ export function spaceClubSuggestions({ actor, group, session, membership, member
 
   async function call(method, body) {
     try {
-      return await session.fetchHandler('/xrpc/com.atproto.space.' + method, {
+      return await (await session).fetchHandler('/xrpc/com.atproto.space.' + method, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
         headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });

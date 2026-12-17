@@ -51,6 +51,6 @@ export function mcpIntrospection({
       || !/^bearer$/i.test(result.token_type)
       || result.cnf !== undefined || result.subject_type !== 'person'
       || typeof result.sub !== 'string' || !groupDid.test(result.sub) || typeof result.scope !== 'string') return;
-    return { actor: result.sub, subjectType: 'person', scopes: result.scope.split(' ').filter(Boolean) };
+    return { actor: result.sub, subjectType: 'person', scopes: result.scope.split(' ').filter(Boolean), expiresAt: result.exp };
   };
 }

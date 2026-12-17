@@ -30,7 +30,7 @@ test('introspects a pinned, revocable MCP access token and rejects mismatched gr
   assert.equal(await authenticate('DPoP opaque-token'), undefined);
   assert.equal(calls, 0);
   assert.deepEqual(await authenticate('Bearer opaque-token'), {
-    actor: 'did:plc:reader', subjectType: 'person', scopes: ['collective:mcp', 'collective:groups:join'],
+    actor: 'did:plc:reader', subjectType: 'person', scopes: ['collective:mcp', 'collective:groups:join'], expiresAt: 61,
   });
   for (const invalid of [
     { active: false }, { aud: issuer }, { aud: [resource, issuer] }, { exp: 60 },

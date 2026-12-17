@@ -75,7 +75,7 @@ function demoActor(request, channel) {
 // Server-Timing for signed-in pages: the issuer round trip plus the issuer's own
 // upstream breakdown (category names and durations only).
 const pageTimings = new WeakMap();
-const timingNames = new Set(['grain', 'svcauth', 'pds', 'plc', 'oauth', 'other', 'read']);
+const timingNames = new Set(['grain', 'svcauth', 'pds', 'plc', 'oauth', 'introspect', 'store', 'other', 'read']);
 // Only known category names with whole-number durations and call counts pass through.
 function allowedTimings(header) {
   return (header ?? '').split(',').map(entry => entry.trim()).filter(entry => {
@@ -464,7 +464,9 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     const actor = demo ? demoActor(request, channel) : undefined;
     service = demo ? actor && demoService(env, actor) :
       (!isMcp || /^Bearer [A-Za-z0-9._~+/-]+=*$/i.test(request.headers.get('authorization') ?? ''))
-      && await liveService(env, request, channel, resource);
+      && await liveService(env, request, channel, resource, { timing: isMcp ? (ms, header) => {
+        pageTimings.get(request)?.push(`issuer;dur=${Math.round(ms)}`, ...allowedTimings(header));
+      } : undefined });
   } catch (error) {
     if (!(error instanceof RequestError) || error.status !== 401) throw error;
   }
