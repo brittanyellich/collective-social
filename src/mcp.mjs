@@ -42,8 +42,8 @@ export async function mcp(request, service) {
     return Array.isArray(result) ? { groups: result } : result;
   });
   const discovery = z.object({ query: z.string().trim().max(100).optional(),
-    cursor: z.string().max(512).regex(groupDid).optional() });
-  tool('collective_discover_groups', 'Find publicly discoverable Atmosphere Groups by name, handle, or DID. Follow cursor for more candidates.',
+    cursor: z.string().max(2048).optional() });
+  tool('collective_discover_groups', 'Find publicly discoverable Atmosphere Groups by name, handle, or DID. status is complete only when every candidate was checked; partial lists reasons (deadline, cap, upstream_error, page_limit). Pass the returned cursor unchanged to continue.',
     discovery, false, (filters) => service.discoverGroups(filters));
   tool('collective_join_group', 'Join an open public group or request approval as the signed-in person. Confirm the exact group and its join policy first.', group.extend({ confirm: z.literal(true) }), true,
     ({ group: id, confirm }) => service.joinGroup(id, confirm));

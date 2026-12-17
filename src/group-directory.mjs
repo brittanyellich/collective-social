@@ -18,13 +18,30 @@ export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 // identity is a person with no standing in the listed groups.
 const listRepos = 'com.atproto.sync.listRepos';
 
-const encodeCursor = state => Buffer.from(JSON.stringify(state)).toString('base64url');
-function decodeCursor(cursor) {
-  if (!cursor) return {};
-  try {
-    const state = JSON.parse(Buffer.from(cursor, 'base64url').toString());
-    return state && typeof state === 'object' ? state : {};
-  } catch { return {}; }
+// Cursors are opaque to callers but carry only resume positions, so a
+// malformed or altered one is rejected instead of silently restarting.
+const cursorVersion = 1;
+export const discoveryCursor = /^[A-Za-z0-9_-]{1,2048}$/;
+export const invalidCursor = 'Invalid discovery cursor; start again without a cursor';
+const encodeCursor = state => Buffer.from(JSON.stringify({ v: cursorVersion, ...state })).toString('base64url');
+const count = value => value === undefined || (Number.isSafeInteger(value) && value >= 0);
+const text = value => value === undefined || (typeof value === 'string' && value.length > 0 && value.length <= 512);
+function decodeCursor(cursor, hostCount) {
+  if (cursor === undefined) return;
+  const reject = () => { throw Object.assign(new RequestError(400, invalidCursor), { code: 'invalid_cursor' }); };
+  if (typeof cursor !== 'string' || !discoveryCursor.test(cursor)) reject();
+  let state;
+  try { state = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { reject(); }
+  if (!state || typeof state !== 'object' || Array.isArray(state) || state.v !== cursorVersion) reject();
+  if (Object.keys(state).some(key => !['v', 'p', 'i', 'is', 'h', 'c', 's'].includes(key))) reject();
+  if (state.p !== undefined && (!Array.isArray(state.p) || !state.p.length || state.p.length > 500
+    || state.p.some(did => typeof did !== 'string' || !groupDid.test(did)))) reject();
+  if (state.i !== undefined && (typeof state.i !== 'string' || state.i.length > 512)) reject();
+  if (!count(state.is) || (state.is !== undefined && state.i === undefined)) reject();
+  if (state.h !== undefined && (!Number.isSafeInteger(state.h) || state.h < 0 || state.h >= hostCount)) reject();
+  if (!text(state.c) || !count(state.s) || ((state.c !== undefined || state.s !== undefined) && state.h === undefined)) reject();
+  if (encodeCursor(Object.fromEntries(Object.entries(state).filter(([key]) => key !== 'v'))) !== cursor) reject();
+  return state;
 }
 
 const defaultWait = ms => {
@@ -165,8 +182,9 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
     // of each source (page start + skip), and only cards before it are
     // returned, so pages neither skip nor repeat.
     async discoverGroups({ query = '', cursor, clubs: clubsOnly = false } = {}) {
-      const state = decodeCursor(cursor);
-      const first = !cursor;
+      const first = cursor === undefined;
+      const state = decodeCursor(cursor, uniqueHosts.length) ?? {};
+      const reasons = new Set();
       const timer = wait(deadline);
       let expired = false;
       let frozen = false;
@@ -199,6 +217,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
           if (!fresh(did, hint)) {
             if (started >= maxNew) {
               capped = true;
+              reasons.add('cap');
               return;
             }
             started += 1;
@@ -257,6 +276,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
               } catch {
                 if (expired || frozen) return;
                 incomplete = true;
+                reasons.add('upstream_error');
               }
               skip = 0;
               if (next) repoCursor = next;
@@ -303,6 +323,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
         for (const item of results.slice(0, done)) {
           if (item.status === 'rejected') {
             incomplete = true;
+            reasons.add('upstream_error');
             continue;
           }
           const group = item.value && withClubs(item.value.summary);
@@ -311,9 +332,13 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
           }
         }
       }
+      if (expired) reasons.add('deadline');
       if (cut || expired) incomplete = true;
       if (Array.isArray(next.p) && !next.p.length) delete next.p;
-      return { groups, ...(Object.keys(next).length && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
+      const more = Object.keys(next).length > 0;
+      if (more && !reasons.size) reasons.add('page_limit');
+      return { groups, status: reasons.size ? 'partial' : 'complete', ...(reasons.size && { reasons: [...reasons] }),
+        ...(more && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
     },
     // Typeahead reads only summaries Discover already verified and cached,
     // so it never contacts a Group Host and never suggests people.
