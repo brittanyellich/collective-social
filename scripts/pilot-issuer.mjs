@@ -10,6 +10,7 @@ import { registrationFormActions, screenRegistration } from '../src/issuer-regis
 import { issuerConfig } from '../src/issuer-config.mjs';
 import { issuerInteraction } from '../src/issuer-interaction.mjs';
 import { issuerAsset } from '../src/issuer-pages.mjs';
+import { timedFetch, withTimings } from '../src/server-timing.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
@@ -28,12 +29,14 @@ const index = config.publicGroupIndex ? openGroupIndex(config.groupIndexFilename
 const warn = (message) => process.stderr.write(message + '\n');
 const stopIndex = index && syncGroupIndex(index, { warn });
 const seedIndex = index?.seed().catch(() => warn('Public group samples unavailable'));
+const grainOrigins = [...Object.values(config.groups.listings), ...(config.groups.hosts ?? [])].map(host => host.origin);
+const bindingFetch = timedFetch(globalThis.fetch, { grainOrigins });
 const groupBinding = mcpDirectoryBinding({
-  groups: { index, readPublicMeta: publicGroupMeta(), directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
+  groups: { index, readPublicMeta: publicGroupMeta(), fetch: bindingFetch, directoryActor: config.groups.directoryActor, hosts: config.groups.hosts, listings: new Map(Object.entries(config.groups.listings)) },
   pdsOAuthClient, resolveGroupHandle, rehearsalLists, clubAgenda, clubDiscussion, clubSuggestions,
   oauth: {
     issuer: issuer.origin, resource: resource.href, endpoint: new URL('/token/introspection', issuer).href,
-    clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret,
+    clientId: config.introspection.client_id, clientSecret: config.introspection.client_secret, fetch: bindingFetch,
   },
 });
 
@@ -97,7 +100,11 @@ const server = createServer(async (req, res) => {
       if (supplied.length !== callerKey.length || !timingSafeEqual(supplied, callerKey)) return send(res, 404, 'Not found');
       const request = new Request(url, { method: req.method, headers: req.headers,
         ...(req.method === 'POST' && { body: req, duplex: 'half' }) });
-      return forward(res, await groupBinding.fetch(request));
+      // Category names, call counts and durations only, for the Worker's Server-Timing.
+      const { response, header } = await withTimings(() => groupBinding.fetch(request));
+      const timed = new Response(response.body, response);
+      timed.headers.set('server-timing', header);
+      return forward(res, timed);
     }
     if (url.pathname === '/atproto/callback') {
       return forward(res, await bridge.callback(new Request(url, { method: req.method, headers: req.headers })));

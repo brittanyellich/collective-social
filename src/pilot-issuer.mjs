@@ -37,6 +37,7 @@ import { browserSessions } from './browser-session.mjs';
 import { JoseKey, NodeOAuthClient } from '@atproto/oauth-client-node';
 import { Provider } from 'oidc-provider';
 import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
+import { mcpClubServices } from './mcp-club.mjs';
 import { openIssuerD1 } from './issuer-d1.mjs';
 import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
@@ -97,7 +98,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
   const clientId = new URL('/atproto/client.json', issuer).href;
   const interactionPath = (id) => '/interaction/' + id;
   const secret = Buffer.from(config.storageKey, 'base64');
-  const database = config.d1 && await openIssuerD1({ ...config.d1, token: process.env.COLLECTIVE_ISSUER_D1_TOKEN });
+  const database = config.d1 && await openIssuerD1({ ...config.d1, token: process.env.COLLECTIVE_ISSUER_D1_TOKEN }, timedFetch(globalThis.fetch));
   const state = database ? issuerStorage(database) : openIssuerStorage(config.filename);
   let grants;
   let browserFetch;
@@ -195,45 +196,15 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
     if (mcpClub) {
       const schedule = config.clubSpace.setupScheduleSpace === true;
       const { group } = config.clubSpace;
-      mcpFetch = createSafeFetch({ allowImplicitRedirect: true });
-      const reader = clubSpaceReader({ group, host: mcpClub, schedule, readAgenda: true, fetch: mcpFetch,
-        credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
-      const readBook = async ({ uri }) => {
-        const { repo } = bookReference(uri);
-        const library = await browserBookHive(repo, { fetch: mcpFetch,
-          resolveIdentity: did => lookupClients.get(null).identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) }) });
-        return library.book(uri);
-      };
-      clubAgenda = ({ actor, group: target }) => {
-        if (target !== group) throw new RequestError(404, 'Group unavailable');
-        return spaceClubAgenda({ actor, ...reader, schedule, readBook })(target);
-      };
-      const memberReader = (mcpDiscussion || mcpSuggestions) && clubSpaceReader({ group, host: mcpClub, discussion: true, fetch: mcpFetch,
-        credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
-      if (mcpSuggestions) {
-        clubSuggestions = async ({ actor }) => spaceClubSuggestions({ actor, group, ...memberReader, catalogBook,
-          session: await lookupClients.get('club').restore(actor).catch(() => undefined) });
-      }
-      if (mcpDiscussion) {
-        const discussionReader = clubSpaceReader({ group, host: mcpClub, discussion: true, fetch: mcpFetch,
-          credential: pdsServiceAuth({ oauthClient: pdsOAuthClient, audiences: config.audiences, readMembers: true, readClubSpace: true }) });
-        // Per call: the thread rechecks live membership, and writes recheck the
-        // member's own PDS grant and the discussion Space policy.
-        clubDiscussion = ({ actor }) => {
-          const readAgenda = target => clubAgenda({ actor, group: target });
-          const thread = (target, section) => {
-            if (target !== group) throw new RequestError(404, 'Group unavailable');
-            return spaceClubDiscussion({ actor, readAgenda, ...discussionReader, discussion: true })(target, section);
-          };
-          if (!mcpDiscussionWrite) return { thread };
-          const writer = async () => spaceClubDiscussionWriter({ actor, session: await lookupClients.get('club').restore(actor)
-              .catch(() => { throw new RequestError(403, 'Member Space approval is required'); }),
-            ...discussionReader, discussion: true, readThread: thread });
-          return { thread,
-            post: async (target, section, input) => (await writer()).post(target, section, input),
-            finishSection: async (target, section) => (await writer()).finishSection(target, section) };
-        };
-      }
+      const safeMcpFetch = createSafeFetch({ allowImplicitRedirect: true });
+      const grainOrigin = { grainOrigins: [mcpClub.origin] };
+      mcpFetch = Object.assign(timedFetch(safeMcpFetch, grainOrigin), { [Symbol.asyncDispose]: () => safeMcpFetch[Symbol.asyncDispose]?.() });
+      const resolveIdentity = did => lookupClients.get(null).identityResolver.resolve(did, { signal: AbortSignal.timeout(5000) });
+      const services = mcpClubServices({ group, host: mcpClub, schedule, audiences: config.audiences, fetch: mcpFetch,
+        clientFor: partition => lookupClients.get(partition), catalogBook,
+        readBook: async ({ uri }) => (await browserBookHive(bookReference(uri).repo, { fetch: mcpFetch, resolveIdentity })).book(uri),
+        discussion: mcpDiscussion, discussionWrite: mcpDiscussionWrite, suggestions: mcpSuggestions });
+      ({ clubAgenda, clubDiscussion, clubSuggestions } = services);
     }
     let browser;
     if (config.browserOrigin) {

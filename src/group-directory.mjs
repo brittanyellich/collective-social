@@ -161,9 +161,9 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       if (grant.subjectType !== 'person' || !groupDid.test(grant.actor) || !grant.scopes.includes(membershipScope)) {
         throw new RequestError(403, 'Group membership consent required');
       }
-      const results = new Map();
-      let incomplete = false;
-      for (const host of uniqueHosts) {
+      // Hosts are read in parallel; results merge in host order, as when read one by one.
+      const perHost = await Promise.all(uniqueHosts.map(async host => {
+        const groups = [];
         let cursor;
         try {
           for (let page = 0; page < 10; page += 1) {
@@ -171,16 +171,22 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
               { actor: grant.actor, limit: 100, ...(cursor && { cursor }) }, grant.actor);
             for (const group of result.groups) {
               if (groupDid.test(group.did) && !group.deactivated) {
-                results.set(group.did, { id: group.did, name: group.displayName || group.handle, handle: group.handle });
+                groups.push({ id: group.did, name: group.displayName || group.handle, handle: group.handle });
               }
             }
             cursor = result.cursor;
             if (!cursor) break;
           }
-          if (cursor) incomplete = true;
+          return { groups, incomplete: !!cursor };
         } catch {
-          incomplete = true;
+          return { groups, incomplete: true };
         }
+      }));
+      const results = new Map();
+      let incomplete = false;
+      for (const host of perHost) {
+        for (const group of host.groups) results.set(group.id, group);
+        if (host.incomplete) incomplete = true;
       }
       return { groups: [...results.values()], incomplete };
     },

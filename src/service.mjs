@@ -228,7 +228,7 @@ export function demoService(env, actor) {
 
 // A service binding is the only route from the public app to a production
 // Atmosphere Groups adapter. The adapter owns membership, OAuth and PDS writes.
-export async function liveService(env, request, channel, resource) {
+export async function liveService(env, request, channel, resource, { timing } = {}) {
   const remote = env.GROUPS_ORIGIN && URL.parse(env.GROUPS_ORIGIN);
   const useRemote = channel === 'mcp' && remote?.protocol === 'https:'
     && remote.origin === env.GROUPS_ORIGIN && env.GROUPS_SERVICE_KEY;
@@ -244,12 +244,14 @@ export async function liveService(env, request, channel, resource) {
     const cookies = request.headers.get('cookie');
     if (cookies) headers.set('cookie', cookies);
   }
-  async function call(operation, args) {
+  async function call(operation, args, received) {
     const body = JSON.stringify({ operation, args });
+    const started = performance.now();
     const response = env.GROUPS
       ? await env.GROUPS.fetch('https://groups.internal/collective', { method: 'POST', headers, body })
       : await fetch(new URL('/collective', remote), { method: 'POST', body, redirect: 'manual',
         headers: { ...Object.fromEntries(headers), 'x-collective-service-key': env.GROUPS_SERVICE_KEY } });
+    timing?.(performance.now() - started, response.headers.get('server-timing'));
     if (response.status >= 300 && response.status < 400) {
       throw new RequestError(502, 'Group service request unavailable');
     }
@@ -258,9 +260,14 @@ export async function liveService(env, request, channel, resource) {
       if (reason?.error === 'invalid_cursor') throw new RequestError(400, invalidCursor);
       throw new RequestError(response.status, 'Group service request unavailable');
     }
+    received?.(response);
     return response.json();
   }
-  const viewer = await call('viewer', []);
+  const viewer = await call('viewer', [], response => {
+    // Lets this request's tool call reuse the viewer call's token check.
+    const id = channel === 'mcp' && response.headers.get('x-collective-continuation');
+    if (id && /^[A-Za-z0-9_-]{43}$/.test(id)) headers.set('x-collective-continuation', id);
+  });
   const lists = viewer.groupLists === true ? ['groupLists', 'readGroupList', 'addGroupListItem'] : [];
   const discussion = viewer.finishSection === true ? ['finishSection'] : [];
   const suggestions = viewer.mcpTools?.includes('collective_suggestions') ? ['suggestions', 'suggest', 'withdrawSuggestion'] : [];

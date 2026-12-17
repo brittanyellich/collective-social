@@ -53,3 +53,17 @@ export function scopedPdsSessions({ clientFor, jwks }) {
     },
   };
 }
+
+// One MCP call's view of the scoped clients: each actor's stored session is restored
+// at most once per partition for the call, then shared by its Group Host reads. Build
+// a new one for every call so the next call restores (and rechecks) it again.
+export function requestScopedClients(clientFor) {
+  const restored = new Map();
+  return partition => ({
+    restore(actor) {
+      const key = JSON.stringify([partition, actor]);
+      if (!restored.has(key)) restored.set(key, clientFor(partition).restore(actor));
+      return restored.get(key);
+    },
+  });
+}

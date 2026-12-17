@@ -52,8 +52,12 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
       return new Map(rows.filter(row => row.repo === group && row.uri?.startsWith(prefix))
         .map(row => [row.uri.slice(prefix.length), row.value]));
     }
+    // After the live membership check, both collections are read together. A failed
+    // calendar read only matters once a plan needs it, as when it was read second.
+    const events = own(calendarEvent);
+    events.catch(() => {});
     const plans = await own(agendaCollection);
-    return readAgenda(plans, own);
+    return readAgenda(plans, events);
   };
 
   function bookFor(reference) {
@@ -68,7 +72,7 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
     return value;
   }
 
-  async function readAgenda(plans, own) {
+  async function readAgenda(plans, eventsRead) {
     const parsedPlan = plans.has(readingPlanKey) ? readingPlanRecord.safeParse(plans.get(readingPlanKey)) : undefined;
     if (parsedPlan && !parsedPlan.success) throw new RequestError(502, 'Club reading plan is invalid');
     const plan = parsedPlan?.data;
@@ -77,7 +81,7 @@ export function spaceClubAgenda({ actor, membership, records, readBook, schedule
     if (!plan && !first) return { list: [] };
     const reference = plan?.book ?? first.data.book;
     try { bookReference(reference.uri); } catch { throw new RequestError(502, 'Club book reference is invalid'); }
-    const [book, events] = await Promise.all([bookFor(reference), own(calendarEvent)]);
+    const [book, events] = await Promise.all([bookFor(reference), eventsRead]);
     if (book?.uri !== reference.uri || book.cid !== reference.cid || book.value?.$type !== bookType
       || typeof book.value.title !== 'string' || typeof book.value.authors !== 'string') {
       throw new RequestError(502, 'Assigned BookHive edition is unavailable');

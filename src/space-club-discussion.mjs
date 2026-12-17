@@ -63,21 +63,24 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records, di
   return async function thread(group, sectionId, { reveal = false, diagnose = false } = {}) {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
-    const { club } = await readAgenda(group);
-    const section = club?.sections.find(item => item.id === sectionId);
-    if (!section) throw new RequestError(404, 'Section unavailable');
     const { space } = clubSpaceTarget(group, { discussion });
     const context = { actor, group, space };
+    const progressUri = `${space}/${actor}/${clubProgressCollection}/${sectionId}`;
     // Responses are matched to the section here, not by the host's field filter:
     // records the host's field index misses would otherwise never be listed. This
     // reads every section's responses under the reader's 10 pages x 100 cap;
     // past it the reader throws (502) and the page shows its error, never a partial list.
-    const [rows, progressRows] = await Promise.all([
+    // These start alongside the agenda, after the membership check above; an agenda
+    // or section failure is still the error the caller sees.
+    const spaceReads = Promise.all([
       records({ ...context, collection: clubResponseCollection }),
-      records({ ...context, collection: clubProgressCollection,
-        uri: `${space}/${actor}/${clubProgressCollection}/${section.id}` }),
+      records({ ...context, collection: clubProgressCollection, uri: progressUri }),
     ]);
-    const progressUri = `${space}/${actor}/${clubProgressCollection}/${section.id}`;
+    spaceReads.catch(() => {});
+    const { club } = await readAgenda(group);
+    const section = club?.sections.find(item => item.id === sectionId);
+    if (!section) throw new RequestError(404, 'Section unavailable');
+    const [rows, progressRows] = await spaceReads;
     const progressValue = sectionProgressRecord.safeParse(progressRows.find(row => row.repo === actor && row.uri === progressUri)?.value);
     const finished = progressValue.success && progressValue.data.finished && progressValue.data.section === section.id;
     const responses = rows.flatMap(row => {
