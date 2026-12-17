@@ -74,3 +74,14 @@ test('menu script uses text nodes, not innerHTML', () => {
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML/);
   assert.match(script, /navigator\.clipboard\.writeText/);
 });
+
+test('setup page and account dialog share a read-first onboarding and reconnect path', async () => {
+  for (const [path, options] of [['/connect', {}], ['/profile', { headers: maya }]]) {
+    const body = await (await request(path, options)).text();
+    assert.ok(body.includes('codex mcp add collective --url http://127.0.0.1:8787/mcp'));
+    assert.ok(body.includes('codex mcp login collective'));
+    assert.ok(body.includes('collective_discover_groups'));
+    assert.ok(body.includes('avoid submitting a duplicate'));
+    assert.doesNotMatch(body, /read your groups and shelves/);
+  }
+});

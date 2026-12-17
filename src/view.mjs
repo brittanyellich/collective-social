@@ -479,10 +479,16 @@ ${groups.length ? groups.map(group => `<a class="row" href="${h(groupLink(group.
 const copyField = (id, label, value) => `<div class="copy-field"><span id="${id}-label">${label}</span>
 <div class="copy-row"><code id="${id}" aria-labelledby="${id}-label">${h(value)}</code><button type="button" class="quiet" data-copy="${id}" hidden>Copy</button></div></div>`;
 const connectAgent = (mcpUrl, titleId, level = 2) => `<h${level} id="${titleId}">Connect your agent</h${level}>
-<p>Let an AI agent read your groups and shelves and help with club tasks. It signs in with your account, and you approve what it can do.</p>
+<p>Add Collective as a remote MCP server using Streamable HTTP. Sign in with your AT Protocol account and choose what your agent can do.</p>
 ${copyField(titleId + '-url', 'MCP server URL', mcpUrl)}
 ${copyField(titleId + '-claude', 'Claude Code', `claude mcp add --transport http collective ${mcpUrl}`)}
-<p>Other agents: add a remote MCP server with this URL, using Streamable HTTP.</p><p class="copy-status visually-hidden" role="status" aria-live="polite"></p>`;
+${copyField(titleId + '-codex', 'Codex CLI', `codex mcp add collective --url ${mcpUrl}`)}
+<p>Start with a read. Ask your agent, “Find my book club by name with <code>collective_discover_groups</code>. Don’t join or post.” Private clubs may be absent from public search.</p>
+<details><summary>Permissions and reconnecting</summary>
+<p>Choose the intended club when prompted. Reading discussions, posting and suggesting books have separate permissions. If a tool is missing, check the account and permissions before reconnecting.</p>
+<p>Your client can renew access automatically. If it asks you to sign in again, reconnect the existing server. In Codex, run <code>codex mcp login collective</code> if you used the name above. Then repeat the read.</p>
+<p>After posting or suggesting a book, check the discussion or suggestions again. A save can reach your account before the club lists it. Keep the original receipt and avoid submitting a duplicate.</p>
+</details><p class="copy-status visually-hidden" role="status" aria-live="polite"></p>`;
 
 export const connectView = mcpUrl => `<section class="panel connect-agent" aria-labelledby="connect-page-title">${connectAgent(mcpUrl, 'connect-page-title', 1)}</section>`;
 
