@@ -31,6 +31,9 @@ test('llms.txt names the MCP URL, DCR endpoint, metadata and all 8 scopes as req
   assert.match(body, /1 hour.*30 days unused and 90 days/);
   assert.equal((await fetch('https://other.test/llms.txt')).status, 404);
   assert.equal((await worker.fetch(new Request(base + '/llms.txt'), { COLLECTIVE_DEMO: 'true' })).status, 404);
+  const pathIssuer = await (await worker.fetch(new Request(base + '/llms.txt'), { ...env, MCP_ISSUER: 'https://auth.collective.test/oauth', MCP_REHEARSAL: 'true' })).text();
+  assert.match(pathIssuer, /POST https:\/\/auth\.collective\.test\/oauth\/reg\./);
+  assert.match(pathIssuer, /^- `collective:rehearsal:item` \(optional\):/m);
 });
 
 test('protected-resource metadata is served at the root alias and the /mcp path, identically', async () => {

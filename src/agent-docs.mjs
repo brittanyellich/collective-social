@@ -1,6 +1,6 @@
 import { h } from './view.mjs';
 import { membershipScope } from './group-directory.mjs';
-import { clubAgendaScope, discussionReadScope, discussionWriteScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
+import { clubAgendaScope, discussionReadScope, discussionWriteScope, rehearsalItemScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
 import { accessTtl, refreshAbsolute, refreshIdle } from './issuer-refresh.mjs';
 
 // One source for every "For agents" surface: the homepage block, /llms.txt, the
@@ -18,6 +18,7 @@ const scopeInfo = {
   [discussionWriteScope]: { what: 'Post to a discussion and mark a section finished. Needs the discussion read scope too.' },
   [suggestionsReadScope]: { what: 'Read book suggestions (collective_suggestions).' },
   [suggestionsWriteScope]: { what: 'Suggest and withdraw books. Needs the suggestions read scope too.' },
+  [rehearsalItemScope]: { what: 'Read and add to private group lists (collective_group_lists, collective_group_list, collective_add_list_item).' },
 };
 
 const days = seconds => seconds / 86_400;
@@ -34,8 +35,8 @@ export function agentFacts(resource, issuer) {
   const mcp = resource.metadata.resource;
   const metadataRoot = new URL('/.well-known/oauth-protected-resource', resource.origin).href;
   return {
-    mcp, issuer, registration: new URL('/reg', issuer).href, metadataPath: resource.metadataUrl, metadataRoot,
-    scopes: resource.metadata.scopes_supported.filter(name => scopeInfo[name]).map(name => ({ name, ...scopeInfo[name] })),
+    mcp, issuer, registration: issuer.replace(/\/$/, '') + '/reg', metadataPath: resource.metadataUrl, metadataRoot,
+    scopes: resource.metadata.scopes_supported.map(name => ({ name, ...(scopeInfo[name] ?? { what: 'See the tool descriptions.' }) })),
   };
 }
 
