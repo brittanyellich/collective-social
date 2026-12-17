@@ -26,7 +26,7 @@
       "client_id": "collective-mcp-pilot",
       "redirect_uris": ["http://127.0.0.1:55172/callback"],
       "token_endpoint_auth_method": "none",
-      "grant_types": ["authorization_code"],
+      "grant_types": ["authorization_code", "refresh_token"],
       "response_types": ["code"]
     }
   ],

@@ -31,6 +31,7 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
     const findUid = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND uid = ? AND ${active}`);
     const findCode = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND user_code = ? AND ${active}`);
     const consume = db.prepare(`UPDATE issuer_grants SET consumed = COALESCE(consumed, ?) WHERE model = ? AND key = ? AND ${active}`);
+    const release = db.prepare('UPDATE issuer_grants SET consumed = NULL WHERE model = ? AND key = ?');
     const destroy = db.prepare('DELETE FROM issuer_grants WHERE model = ? AND key = ?');
     const revoke = db.prepare('DELETE FROM issuer_grants WHERE grant_id = ?');
     const prune = db.prepare('DELETE FROM issuer_grants WHERE expires <= ?');
@@ -78,6 +79,8 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
       async findByUid(uid) { return decode(await findUid.get(this.model, index('uid', uid), now())); }
       async findByUserCode(code) { return decode(await findCode.get(this.model, index('code', code), now())); }
       async consume(id) { await consume.run(seconds(), this.model, index(this.model, id), now()); }
+      // Undoes a rotation whose successor could not be stored.
+      async release(id) { await release.run(this.model, index(this.model, id)); }
       async destroy(id) { await destroy.run(this.model, index(this.model, id)); }
       async revokeByGrantId(grantId) { await revoke.run(index('grant', grantId)); }
     }

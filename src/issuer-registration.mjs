@@ -131,7 +131,7 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, char => `&#${char.
 
 // MCP consent copy. Dynamically registered clients choose their own names, so
 // label them unverified and always show where the code will be sent.
-export function consentPage({ client, redirectUri, staticClients, action }) {
+export function consentPage({ client, redirectUri, staticClients, action, durable = false }) {
   const url = URL.parse(String(redirectUri ?? ''));
   const local = url?.protocol === 'http:' && loopbacks.has(url.hostname);
   const host = url?.host ?? 'unknown';
@@ -142,5 +142,6 @@ export function consentPage({ client, redirectUri, staticClients, action }) {
   const destination = local ? 'an app on this device (<strong>' + escapeHtml(host) + '</strong>)' : '<strong>' + escapeHtml(host) + '</strong>';
   return '<!doctype html><title>Collective Social consent</title><h1>Connect your MCP client</h1>'
     + '<p>' + app + ' After you approve, you return to ' + destination + '. Only continue if you started this connection.</p>'
+    + (durable ? '<p>The app stays connected until you disconnect it, or until it goes unused for 30 days, and for 90 days at most. It gets no more access than listed here.</p>' : '')
     + '<form method="post"><button>' + escapeHtml(action) + '</button></form>';
 }

@@ -40,6 +40,7 @@ import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
 import { openIssuerD1 } from './issuer-d1.mjs';
 import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
+import { refreshAdapter, refreshConfiguration, refreshRecovery } from './issuer-refresh.mjs';
 import { groupDid, groupDirectory, knownClubCounts, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
@@ -150,7 +151,8 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       completed: store('mcp-pds-completed'), clientFor, interactionPath,
     });
     const provider = new Provider(issuer.origin, {
-      adapter: grants.Adapter, jwks: config.issuerJwks, cookies: { keys: config.cookieKeys },
+      ...refreshConfiguration(),
+      adapter: refreshAdapter(grants.Adapter), jwks: config.issuerJwks, cookies: { keys: config.cookieKeys },
       clients: [...config.clients, { ...config.introspection, grant_types: [], response_types: [], redirect_uris: [] }],
       pkce: { required: () => true },
       interactions: { url: (_ctx, interaction) => interactionPath(interaction.uid) },
@@ -171,6 +173,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       extraTokenClaims: (_ctx, token) => token.accountId ? { subject_type: 'person' } : {},
     });
     provider.proxy = config.trustProxy === true;
+    provider.use(refreshRecovery(provider));
     async function resolveAccountId(input) {
       const value = input?.trim();
       if (!value || value.length > 512) return;

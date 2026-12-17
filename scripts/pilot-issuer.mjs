@@ -10,6 +10,7 @@ import { clubAgendaScope, discussionReadScope, discussionWriteScope, mcpDirector
 import { groupPdsScopes } from '../src/pds-service-auth.mjs';
 import { consentPage, registrationFormActions, screenRegistration } from '../src/issuer-registration.mjs';
 import { issuerConfig } from '../src/issuer-config.mjs';
+import { applyConsent, refreshCapable } from '../src/issuer-refresh.mjs';
 
 const configPath = process.env.COLLECTIVE_ISSUER_CONFIG;
 const configJSON = process.env.COLLECTIVE_ISSUER_CONFIG_JSON;
@@ -126,7 +127,7 @@ async function interaction(req, res, url) {
       const action = 'Allow Collective to ' + actions.join(', ');
       const client = await provider.Client.find(String(details.params.client_id));
       return send(res, 200, consentPage({ client, redirectUri: details.params.redirect_uri, staticClients: registration?.staticClients,
-        action }), 'text/html; charset=utf-8');
+        action, durable: refreshCapable(client) }), 'text/html; charset=utf-8');
     }
     if (!resumed) await form(req);
     if (wantsJoin || wantsMemberships || wantsClub) {
@@ -144,7 +145,7 @@ async function interaction(req, res, url) {
       ...(wantsSuggestions ? [suggestionsReadScope] : []), ...(wantsSuggestionWrite ? [suggestionsWriteScope] : []),
       ...(wantsRehearsal ? [rehearsalItemScope] : [])].includes(scope));
     if (!grant || grantScopes.length !== pendingScopes.length) return send(res, 400, 'Unsupported consent scope');
-    if (grantScopes.length) grant.addResourceScope(resource.href, grantScopes.join(' '));
+    applyConsent(grant, { resource: resource.href, scopes: grantScopes, client: await provider.Client.find(String(details.params.client_id)), requested: scopes });
     const grantId = await grant.save();
     return provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
   }

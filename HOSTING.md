@@ -160,6 +160,20 @@ database on shutdown. This adapter encrypts provider payloads, hashes lookup
 keys, and removes tokens for the revoked grant. Issue browser and MCP grants
 separately so revoking one does not revoke the other.
 
+MCP refresh tokens (`src/issuer-refresh.mjs`): clients whose `grant_types`
+include `refresh_token` (static clients that list it, and registered clients,
+which get it by default) receive a refresh token once the person consents. The
+consent step adds `offline_access` to the grant next to the approved scopes, so
+clients don't have to request it or send `prompt=consent`; the consent page says
+the app stays connected. Access tokens last at most an hour and never past the
+family's deadline. Refresh tokens rotate on every use, expire after 30 idle
+days, and stop 90 days after the first code exchange whatever the rotation.
+A duplicate use by the same client within 30 seconds gets `invalid_grant`
+without revoking; later reuse revokes the whole grant. Refresh is bound to the
+client, resource and original scopes. `/token/revocation` revokes the family.
+If storage fails the token request returns `server_error` with no tokens, and a
+failed rotation releases the old refresh token so the client can retry.
+
 ### Run the Node issuer
 
 Run `npm ci`, then `COLLECTIVE_ISSUER_CONFIG=/private/path/issuer.json npm run
