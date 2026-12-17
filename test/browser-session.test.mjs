@@ -130,7 +130,8 @@ test('browser session survives restart, checks upstream access, and clears at lo
       { headers: { cookie: browserCookie } }));
     const groupsData = await groups.json();
     assert.deepEqual(groupsData.setupGroup, { id: group, name: 'Book club' });
-    assert.deepEqual(groupsData.directory.groups, [{ id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }]);
+    assert.deepEqual(groupsData.directory.groups, [{ id: group, name: 'My group', joinPolicy: 'open', joined: true },
+      { id: 'did:plc:public', name: 'Science club', joinPolicy: 'approval' }]);
     assert.equal(groupsData.directory.joinNeedsConsent, true);
     const join = (headers) => second.handle(new Request(origin + '/browser/group-join', {
       method: 'POST', headers, body: new URLSearchParams({ group: 'did:plc:public', policy: 'approval' }),

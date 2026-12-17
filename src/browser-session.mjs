@@ -267,10 +267,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'groups' && directory) {
           const query = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
           try {
-            const discovered = await directory.discover({ query });
+            const cursor = (url.searchParams.get('cursor') ?? '').slice(0, 1000) || undefined;
+            const discovered = await directory.discover({ query, cursor });
             const joined = new Set(result.groups?.map(group => group.id));
             const canJoin = directory.canJoin ? await directory.canJoin(saved.actor) : false;
-            result.directory = { ...discovered, query, groups: discovered.groups.filter(group => !joined.has(group.id)),
+            result.directory = { ...discovered, query,
+              groups: discovered.groups.map(group => joined.has(group.id) ? { ...group, joined: true } : group),
               canJoin, joinNeedsConsent: !!directory.canJoin && !canJoin };
           } catch {
             result.directory = { groups: [], query, incomplete: true };

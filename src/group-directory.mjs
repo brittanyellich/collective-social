@@ -15,7 +15,36 @@ export const groupDid = /^did:[a-z0-9]+:[A-Za-z0-9.:%_-]+$/;
 // Listings are operator-approved DIDs mapped to previously verified hosts.
 // credential() mints method-specific service auth for that host. Its directory
 // identity is a person with no standing in the listed groups.
-export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, readPublicMeta, credential, fetch = globalThis.fetch }) {
+const listRepos = 'com.atproto.sync.listRepos';
+
+const encodeCursor = state => Buffer.from(JSON.stringify(state)).toString('base64url');
+function decodeCursor(cursor) {
+  if (!cursor) return {};
+  try {
+    const state = JSON.parse(Buffer.from(cursor, 'base64url').toString());
+    return state && typeof state === 'object' ? state : {};
+  } catch { return {}; }
+}
+
+async function mapLimit(items, limit, work) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]).then(value => ({ status: 'fulfilled', value }),
+        reason => ({ status: 'rejected', reason }));
+    }
+  }));
+  return results;
+}
+
+// Discovery enumerates repos on the configured Group Hosts only. Each
+// candidate is verified like a listing; joinGroup never trusts the cache.
+export function groupDirectory({ listings, hosts = [...listings.values()], index, directoryActor, readPublicMeta, credential,
+  fetch = globalThis.fetch, enumerate = true, pageSize = 50, maxPages = 2, concurrency = 6, cacheTtl = 60_000, now = Date.now }) {
+  const verified = new Map();
+  const uniqueHosts = [...new Map(hosts.map(host => [host.audience, host])).values()];
   async function xrpc(host, method, params, actor, body) {
     const url = new URL(`/xrpc/${method}`, host.origin);
     url.search = new URLSearchParams(params);
@@ -39,10 +68,27 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
     return response.json();
   }
 
-  async function publicGroup(did) {
+  async function publicGroup(did, hint) {
     if (!groupDid.test(did)) return;
-    const host = listings.get(did) ?? await index?.hostFor(did, hosts);
-    if (!host) return;
+    const host = listings.get(did) ?? hint ?? await index?.hostFor(did, hosts);
+    if (host) return verifyOn(host, did);
+    if (!enumerate) return;
+    for (const candidate of uniqueHosts) {
+      const listed = await verifyOn(candidate, did);
+      if (listed) return listed;
+    }
+  }
+
+  async function cachedGroup(did, hint) {
+    const hit = verified.get(did);
+    if (hit && hit.expires > now() && (!hint || !hit.value || hit.value.host.audience === hint.audience)) return hit.value;
+    const value = await publicGroup(did, hint);
+    verified.set(did, { value, expires: now() + cacheTtl });
+    if (verified.size > 2000) verified.delete(verified.keys().next().value);
+    return value;
+  }
+
+  async function verifyOn(host, did) {
     const record = await xrpc(host, 'com.atproto.repo.getRecord', { repo: did, collection: declaration, rkey: 'self' });
     if (record?.uri !== `at://${did}/${declaration}/self` || record.value?.$type !== declaration) return;
     let group;
@@ -67,8 +113,7 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       }
       const results = new Map();
       let incomplete = false;
-      const uniqueHosts = new Map(hosts.map(host => [host.audience, host]));
-      for (const host of uniqueHosts.values()) {
+      for (const host of uniqueHosts) {
         let cursor;
         try {
           for (let page = 0; page < 10; page += 1) {
@@ -90,26 +135,51 @@ export function groupDirectory({ listings, hosts = [...listings.values()], index
       return { groups: [...results.values()], incomplete };
     },
     async discoverGroups({ query = '', cursor } = {}) {
-      const page = index?.candidates(cursor) ?? { dids: [] };
-      const candidates = [...new Set([...(cursor ? [] : listings.keys()),
-        ...page.dids.filter(did => !listings.has(did))])];
-      const groups = [];
+      const state = decodeCursor(cursor);
+      const first = !cursor;
+      const candidates = new Map(first ? [...listings.keys()].map(did => [did, undefined]) : []);
       let incomplete = false;
-      const search = query.trim().toLowerCase();
-      for (let offset = 0; offset < candidates.length; offset += 6) {
-        const summaries = await Promise.allSettled(candidates.slice(offset, offset + 6).map(publicGroup));
-        for (const item of summaries) {
-          if (item.status === 'rejected') {
+      const next = {};
+      if (first || state.i) {
+        const page = index?.candidates(first ? undefined : state.i) ?? { dids: [] };
+        for (const did of page.dids) if (!candidates.has(did)) candidates.set(did, undefined);
+        if (page.nextCursor) next.i = page.nextCursor;
+      }
+      if (enumerate && (first || state.h !== undefined)) {
+        let hostIndex = Number.isInteger(state.h) ? state.h : 0;
+        let repoCursor = first ? undefined : state.c;
+        for (let pages = 0; pages < maxPages && hostIndex < uniqueHosts.length; pages += 1) {
+          const host = uniqueHosts[hostIndex];
+          try {
+            const result = await xrpc(host, listRepos, { limit: pageSize, ...(repoCursor && { cursor: repoCursor }) });
+            for (const repo of result?.repos ?? []) {
+              if (repo?.active !== false && groupDid.test(repo?.did) && !candidates.has(repo.did)) {
+                candidates.set(repo.did, listings.has(repo.did) ? undefined : host);
+              }
+            }
+            repoCursor = typeof result?.cursor === 'string' && result.repos?.length ? result.cursor : undefined;
+          } catch {
             incomplete = true;
-            continue;
+            repoCursor = undefined;
           }
-          const group = item.value?.summary;
-          if (group && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
-            groups.push(group);
-          }
+          if (!repoCursor) hostIndex += 1;
+        }
+        if (hostIndex < uniqueHosts.length) Object.assign(next, { h: hostIndex, ...(repoCursor && { c: repoCursor }) });
+      }
+      const groups = [];
+      const search = query.trim().toLowerCase();
+      const summaries = await mapLimit([...candidates], concurrency, ([did, hint]) => cachedGroup(did, hint));
+      for (const item of summaries) {
+        if (item.status === 'rejected') {
+          incomplete = true;
+          continue;
+        }
+        const group = item.value?.summary;
+        if (group && [group.id, group.name, group.handle].some(value => value?.toLowerCase().includes(search))) {
+          groups.push(group);
         }
       }
-      return { groups, ...(page.nextCursor && { cursor: page.nextCursor }), ...(incomplete && { incomplete }) };
+      return { groups, ...(Object.keys(next).length && { cursor: encodeCursor(next) }), ...(incomplete && { incomplete }) };
     },
     async joinGroup(grant, did, confirmed, expectedPolicy) {
       if (confirmed !== true || grant.subjectType !== 'person' || !groupDid.test(grant.actor)
