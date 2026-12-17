@@ -220,3 +220,40 @@ test('MCP discussion is opt-in, needs the discussion Space and asks the member P
     await write.close();
   }
 });
+
+test('the owner PDS diagnostic has its own read_self client, pinned to the Overcommitted club', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'collective-diag-issuer-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const input = join(directory, 'input.json');
+  const output = join(directory, 'issuer.json');
+  const group = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
+  writeFileSync(input, JSON.stringify({
+    issuer: 'https://issuer.test', worker: 'https://mcp.test', browser: 'https://browser.test',
+    clientCallback: 'http://127.0.0.1:55172/callback', filename: join(directory, 'issuer.sqlite'),
+    listings: { [group]: { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } },
+  }));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/init-mcp-preview.mjs', import.meta.url)), input, output]);
+  const config = JSON.parse(readFileSync(output, 'utf8'));
+  config.clubSpace = { group };
+  const off = await createPilotIssuer(config);
+  try {
+    assert.equal(off.browser.pdsDiagnostic, undefined);
+  } finally {
+    await off.close();
+  }
+  config.clubSpace.pdsDiagnostic = { enabled: false };
+  const issuer = await createPilotIssuer(config);
+  try {
+    const { pdsDiagnostic, metadata } = issuer.browser;
+    assert.equal(pdsDiagnostic.active(), false);
+    assert.equal(pdsDiagnostic.metadata.client_id, 'https://issuer.test/browser/space-diagnostic/client.json');
+    assert.deepEqual(pdsDiagnostic.metadata.redirect_uris, ['https://browser.test/browser/space-diagnostic/callback']);
+    assert.deepEqual(pdsDiagnostic.metadata.grant_types, ['authorization_code']);
+    assert.equal(pdsDiagnostic.metadata.scope, 'atproto space:app.collectivesocial.group.space?authority=did:plc:bnq5k43mh4ekjlqsktkzif3c&skey=book-club-discussion&collection=app.collectivesocial.group.response&action=read_self');
+    assert.notEqual(pdsDiagnostic.metadata.client_id, metadata.client_id);
+  } finally {
+    await issuer.close();
+  }
+  await assert.rejects(createPilotIssuer({ ...config, clubSpace: { group: 'did:plc:group', pdsDiagnostic: { enabled: false } },
+    groups: { listings: { 'did:plc:group': { origin: 'https://host.test', audience: 'did:web:host.test#atgrp' } } } }), /pinned to the Overcommitted club/);
+});

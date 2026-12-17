@@ -84,6 +84,9 @@ const server = createServer(async (req, res) => {
     if (browser?.club?.meeting && req.method === 'GET' && url.pathname === '/browser/club-space/meeting/client.json') {
       return send(res, 200, JSON.stringify(browser.club.meeting.metadata), 'application/json');
     }
+    if (browser?.pdsDiagnostic?.active() && req.method === 'GET' && url.pathname === '/browser/space-diagnostic/client.json') {
+      return send(res, 200, JSON.stringify(browser.pdsDiagnostic.metadata), 'application/json');
+    }
     if (browser?.club?.spaceWrite && req.method === 'GET' && url.pathname === '/browser/space-consent/client.json') {
       return send(res, 200, JSON.stringify(browser.club.spaceWrite.metadata), 'application/json');
     }

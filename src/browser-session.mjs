@@ -34,7 +34,7 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory, shelf }) {
+export function browserSessions({ origin, attempts, sessions, resolveAccountId, clientFor, client, scope = 'atproto', read, club, directory, shelf, pdsDiagnostic }) {
   // One shelf write at a time per reader, so a double submit can't create two records.
   const shelfLocks = new Map();
   async function writeShelf(actor, session, intent) {
@@ -311,6 +311,12 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (saved.pendingShelf) return declined(saved, url.searchParams.has('error') ? 'declined' : 'failed', error);
         return failure(url.searchParams.has('error') ? 'denied' : 'callback', error);
       }
+    }
+    if (pdsDiagnostic && /^\/browser\/space-diagnostic(\/(begin|callback))?$/.test(url.pathname)) {
+      if (!pdsDiagnostic.active()) return new Response(null, { status: 404, headers: defaults });
+      const id = cookie(request, sessionName);
+      const saved = id && await current(request);
+      return pdsDiagnostic.handle(request, saved && { actor: saved.actor, browserSession: hash(id) });
     }
     if (request.method === 'GET' && url.pathname === '/browser/session') {
       const saved = await current(request);

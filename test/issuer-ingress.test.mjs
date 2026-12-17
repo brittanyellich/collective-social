@@ -74,6 +74,29 @@ test('the per-group club write consent routes reach the issuer exactly', async (
   assert.ok(seen.every(path => path.startsWith('/browser/space-consent')));
 });
 
+test('the owner PDS diagnostic routes reach the issuer exactly', async () => {
+  const { browserServiceRoute } = await import('../src/issuer-routes.mjs');
+  const { seen, env } = fakeIssuer();
+  for (const path of ['/browser/space-diagnostic', '/browser/space-diagnostic/begin', '/browser/space-diagnostic/callback']) {
+    assert.ok(browserServiceRoute.test(path), 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 200, 'ingress ' + path);
+  }
+  assert.equal((await ingress.fetch(new Request(origin + '/browser/space-diagnostic/client.json'), env)).status, 200);
+  assert.equal(browserServiceRoute.test('/browser/space-diagnostic/client.json'), false, 'client.json is served by the dispatcher itself');
+  for (const path of ['/browser/space-diagnosticx', '/browser/space-diagnostic/', '/browser/space-diagnostic/callbackx',
+    '/browser/space-diagnostic/jwks.json', '/browser/space-diagnostic/client.jsonx']) {
+    assert.equal(browserServiceRoute.test(path), false, 'dispatcher ' + path);
+    assert.equal((await ingress.fetch(new Request(origin + path), env)).status, 404, 'ingress ' + path);
+  }
+  assert.ok(seen.every(path => path.startsWith('/browser/space-diagnostic')));
+});
+
+test('the PDS diagnostic ships switched off', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const config = JSON.parse(await readFile(new URL('../config/issuer.json', import.meta.url), 'utf8'));
+  assert.equal(config.clubSpace.pdsDiagnostic, undefined);
+});
+
 test('issuer ingress sets the client address header only from CF-Connecting-IP', async () => {
   const headers = [];
   const env = { ISSUER: { getByName: () => ({ fetch: async request => { headers.push(request.headers); return new Response('ok'); } }) } };
