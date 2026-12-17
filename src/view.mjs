@@ -612,24 +612,30 @@ export function threadView(group, thread, { readOnly = false, spaceWrites = fals
   const total = thread.posts.length + hidden;
   const empty = total === 0;
   const viewerName = viewer?.name ?? viewer?.id;
-  const composer = (parent = '') => `<form class="${parent ? 'thread-reply-form' : 'thread-composer'}" method="post" action="${action}">${field('requestId', crypto.randomUUID())}
+  let replyIndex = 0;
+  const composer = (parent = '') => { const id = parent ? `reply-${replyIndex += 1}` : 'thread-response'; return `<form class="${parent ? 'thread-reply-form' : 'thread-composer'}" method="post" action="${action}">${field('requestId', crypto.randomUUID())}
 ${parent ? field('parent', parent) : ''}${parent ? '' : `<span class="avatar thread-avatar" aria-hidden="true">${initial(viewerName)}${viewer ? face(viewer.id) : ''}</span>`}
-<div class="thread-composer-body"><label for="${parent ? 'reply-' + h(parent.split('/').at(-1)) : 'thread-response'}" class="visually-hidden">${parent ? 'Reply' : 'Your response'}</label>
-<textarea id="${parent ? 'reply-' + h(parent.split('/').at(-1)) : 'thread-response'}" name="text" required maxlength="2000" rows="${parent ? 2 : 3}" placeholder="${parent ? 'Write a reply' : `Share a thought, a quote or a question about ${h(about)}`}"></textarea>
+<div class="thread-composer-body"><label for="${id}" class="visually-hidden">${parent ? 'Reply' : 'Your response'}</label>
+<textarea id="${id}" name="text" required maxlength="2000" rows="${parent ? 2 : 3}" placeholder="${parent ? 'Write a reply' : `Share a thought, a quote or a question about ${h(about)}`}"></textarea>
 <div class="thread-composer-actions">${(spaceWrites || demo) ? '<label class="thread-spoiler-toggle"><input type="checkbox" name="spoiler"> Hide as a spoiler</label>' : '<span></span>'}
-<button>${parent ? 'Post reply' : 'Post'}</button></div></div></form>`;
+<button>${parent ? 'Post reply' : 'Post'}</button></div></div></form>`; };
   const byline = post => {
     const who = person(post.actor);
     return `<span class="avatar thread-avatar" aria-hidden="true">${initial(who.name)}${face(post.actor)}</span>
 <div class="thread-post-body"><p class="thread-byline"><strong>${h(who.name)}</strong>${who.handle ? ` <span>@${h(who.handle)}</span>` : ''}${post.actor === viewer?.id ? ' <span>(you)</span>' : ''}${Number.isFinite(Date.parse(post.createdAt)) ? ` · <time datetime="${h(post.createdAt)}" title="${h(date(post.createdAt))}">${h(relative(post.createdAt, now))}</time>` : ''}${post.spoiler ? ' · <span class="thread-spoiler-tag">Spoiler</span>' : ''}</p>
 <p class="prose">${h(post.text)}</p>`;
   };
+  // Replies are validated against the default (unrevealed) thread, so a spoiler root shown only
+  // through "Show anyway" can't take a reply until the viewer has finished the section.
+  const revealedOnly = post => post.spoiler && !thread.finished && post.actor !== viewer?.id;
   const card = post => {
     const children = replies(post.ref);
+    const count = children.length ? ` <span>· ${plural(children.length, 'reply', 'replies')}</span>` : '';
     return `<article class="thread-post">${byline(post)}
 ${children.length ? `<div class="thread-replies">${children.map(reply => `<div class="thread-reply">${byline(reply)}</div></div>`).join('')}</div>` : ''}
 ${readOnly ? (children.length ? `<p class="thread-post-meta">${plural(children.length, 'reply', 'replies')}</p>` : '')
-    : `<details class="thread-reply-toggle"><summary>Reply${children.length ? ` <span>· ${plural(children.length, 'reply', 'replies')}</span>` : ''}</summary>${composer(post.ref)}</details>`}</div></article>`;
+    : revealedOnly(post) ? `<p class="thread-post-meta">Mark this section read to reply${children.length ? ` · ${plural(children.length, 'reply', 'replies')}` : ''}</p>`
+      : `<details class="thread-reply-toggle"><summary>Reply${count}</summary>${composer(post.ref)}</details>`}</div></article>`;
   };
   const roster = club?.sectionRoster?.section === section.id ? club.sectionRoster : undefined;
   const finishedSet = new Set(roster?.finished ?? []);
