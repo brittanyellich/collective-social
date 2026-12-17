@@ -17,6 +17,51 @@ export const post = z.object({
   requestId: z.string().regex(/^[a-zA-Z0-9_-]{8,128}$/),
 });
 
+const handlePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const groupInput = z.string().max(512).regex(groupDid).or(key).or(z.string().regex(/^@[a-zA-Z0-9.-]{1,253}$/))
+  .describe('Group DID (did:plc:…), group handle (overcommitted.example or @overcommitted.example), or demo group key.');
+
+// Handles resolve only through the verified group directory, both ways:
+// handle → DID, then that DID's verified handle must equal the input.
+// Callers receive the canonical DID; nothing downstream sees the handle.
+export async function resolveGroupInput(service, input, { maxPages = 3 } = {}) {
+  if (groupDid.test(input) || (!input.startsWith('@') && !input.includes('.'))) return input;
+  const handle = input.replace(/^@/, '').toLowerCase();
+  if (handle.length > 253 || !handlePattern.test(handle)) throw new RequestError(400, 'Invalid group handle');
+  if (typeof service.discoverGroups !== 'function') throw new RequestError(503, 'Group handle resolver unavailable');
+  async function search(query, match) {
+    const found = new Map();
+    let cursor;
+    let incomplete = false;
+    for (let page = 0; page < maxPages; page += 1) {
+      let result;
+      try {
+        result = await service.discoverGroups({ query, ...(cursor && { cursor }) });
+      } catch {
+        throw new RequestError(503, 'Group handle resolver unavailable');
+      }
+      if (!result || !Array.isArray(result.groups)) throw new RequestError(503, 'Group handle resolver unavailable');
+      for (const group of result.groups) {
+        if (typeof group?.id === 'string' && groupDid.test(group.id) && match(group)) found.set(group.id, group);
+      }
+      incomplete = result.incomplete === true;
+      cursor = result.cursor;
+      if (!cursor) break;
+    }
+    return { found: [...found.values()], incomplete: incomplete || Boolean(cursor) };
+  }
+  const forward = await search(handle, group => group.handle?.toLowerCase() === handle);
+  if (forward.found.length > 1) throw new RequestError(409, 'Group handle is ambiguous');
+  if (!forward.found.length) {
+    throw forward.incomplete ? new RequestError(503, 'Group handle resolver unavailable') : new RequestError(404, 'Group handle not found');
+  }
+  const did = forward.found[0].id;
+  const reverse = await search(did, group => group.id === did);
+  if (!reverse.found.length && reverse.incomplete) throw new RequestError(503, 'Group handle resolver unavailable');
+  if (reverse.found[0]?.handle?.toLowerCase() !== handle) throw new RequestError(409, 'Group handle does not match the verified group');
+  return did;
+}
+
 export async function mcp(request, service) {
   const server = new McpServer({ name: 'collective-social', version: '0.1.0' });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -28,14 +73,15 @@ export async function mcp(request, service) {
       annotations: { readOnlyHint: !writes, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
     async (fields) => {
       try {
-        const result = await run(fields);
+        const result = await run(typeof fields?.group === 'string'
+          ? { ...fields, group: await resolveGroupInput(service, fields.group) } : fields);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) {
         return { isError: true, content: [{ type: 'text', text: error instanceof RequestError ? error.message : 'Request unavailable' }] };
       }
     });
   }
-  const group = z.object({ group: key.or(z.string().max(512).regex(groupDid)) });
+  const group = z.object({ group: groupInput });
   const section = group.extend({ section: key });
   tool('collective_groups', 'List the groups available to the authorized member.', z.object({}), false, async () => {
     const result = await service.groups();
