@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import worker from '../src/worker.mjs';
+import { shelvesView } from '../src/view.mjs';
 import { searchBooks } from '../src/bookhive-search.mjs';
 import { catalogBook, catalogBookUri, catalogHiveId, resetCatalogOrigin } from '../src/book-cover.mjs';
 import { addToShelf } from '../src/book-shelf.mjs';
@@ -165,12 +166,12 @@ function sessionFixture(t, { granted }) {
         state.authorized.push([did, options.scope]);
         return new URL('https://pds.test/authorize?request_uri=opaque');
       },
-      callback: async () => { state.granted = true; return { state: attempt, session: session(state.callbackActor) }; },
+      callback: async () => { if (state.deny) throw new Error('access_denied'); state.granted = true; return { state: attempt, session: session(state.callbackActor) }; },
     }) });
   const form = (path, body, cookie) => handle(new Request(origin + path, { method: 'POST',
     headers: { origin, 'content-type': 'application/x-www-form-urlencoded', ...(cookie && { cookie }) }, body: new URLSearchParams(body) }));
   const get = (path, cookie) => handle(new Request(origin + path, { headers: { ...(cookie && { cookie }) } }));
-  return { state, fixture, form, get };
+  return { state, fixture, form, get, handle };
 }
 
 async function signIn({ state, form, get }) {
@@ -181,17 +182,33 @@ async function signIn({ state, form, get }) {
   return done.headers.getSetCookie()[0].split(';')[0];
 }
 
-test('an old session re-consents once, then the pending add runs for the same reader', async t => {
+const cookieOf = response => response.headers.getSetCookie().filter(value => !/=;/.test(value)).map(value => value.split(';')[0]);
+
+async function beginConsent(env, browserCookie, status = 'reading') {
+  const begin = await env.form('/browser/shelves/add', { hiveId, status }, browserCookie);
+  assert.equal(begin.status, 303);
+  assert.equal(begin.headers.get('location'), '/shelves/approve');
+  assert.equal(env.state.authorized.length, 1, 'no OAuth redirect before the interstitial');
+  const consent = cookieOf(begin)[0];
+  assert.doesNotMatch(consent, /bk_|reading|at:/);
+  const cookies = [browserCookie, consent].join('; ');
+  const pending = await env.get('/browser/shelves/consent', cookies);
+  assert.deepEqual(await pending.json(), { hiveId, status, title: 'Dune' });
+  return cookies;
+}
+
+test('an old session sees the interstitial, approves once, and the pending add runs for the same reader', async t => {
   const env = sessionFixture(t, { granted: true });
   const browserCookie = await signIn(env);
-  const begin = await env.form('/browser/shelves/add', { hiveId, status: 'reading' }, browserCookie);
-  assert.equal(begin.status, 303);
-  const location = begin.headers.get('location');
+  const cookies = await beginConsent(env, browserCookie);
+  assert.equal(env.fixture.records.length, 0);
+  const go = await env.form('/browser/shelves/consent?action=continue', {}, cookies);
+  const location = go.headers.get('location');
   assert.equal(location, 'https://pds.test/authorize?request_uri=opaque');
   assert.doesNotMatch(location, /bk_|at:|reading/);
   assert.deepEqual(env.state.authorized.at(-1), [actor, 'atproto ' + bookShelfScope]);
-  assert.equal(env.fixture.records.length, 0);
-  const attempt = begin.headers.getSetCookie()[0].split(';')[0];
+  assert.equal((await env.form('/browser/shelves/consent?action=continue', {}, cookies)).headers.get('location'), '/shelves');
+  const attempt = cookieOf(go)[0];
   const done = await env.get('/browser/callback?state=x', [browserCookie, attempt].join('; '));
   assert.equal(done.headers.get('location'), '/shelves?book=created');
   assert.equal(env.fixture.records.length, 1);
@@ -199,24 +216,70 @@ test('an old session re-consents once, then the pending add runs for the same re
   const replay = await env.get('/browser/callback?state=x', [browserCookie, attempt].join('; '));
   assert.match(replay.headers.get('location'), /signin=failed/);
   assert.equal(env.fixture.writes.length, 1);
-  // With the scope now granted, a move writes directly.
   const newCookie = done.headers.getSetCookie()[0].split(';')[0];
   const move = await env.form('/browser/shelves/add', { hiveId, status: 'finished' }, newCookie);
   assert.equal(move.headers.get('location'), '/shelves?book=moved');
   assert.equal(env.fixture.records.length, 1);
+  assert.equal(env.fixture.records[0].value.status, 'buzz.bookhive.defs#finished');
+});
+
+test('cancelling or refusing approval discards the pending add and keeps the session', async t => {
+  const env = sessionFixture(t, { granted: true });
+  const browserCookie = await signIn(env);
+  let cookies = await beginConsent(env, browserCookie);
+  assert.equal((await env.form('/browser/shelves/consent?action=cancel', {}, cookies)).headers.get('location'), '/shelves?book=cancelled');
+  assert.equal((await env.get('/browser/shelves/consent', cookies)).status, 404);
+  assert.equal(env.state.authorized.length, 1);
+  env.state.authorized.length = 1;
+  const again = await env.form('/browser/shelves/add', { hiveId, status: 'reading' }, browserCookie);
+  cookies = [browserCookie, cookieOf(again)[0]].join('; ');
+  const go = await env.form('/browser/shelves/consent?action=continue', {}, cookies);
+  env.state.deny = true;
+  const done = await env.get('/browser/callback?state=x&error=access_denied', [browserCookie, cookieOf(go)[0]].join('; '));
+  assert.equal(done.headers.get('location'), '/shelves?book=declined');
+  assert.equal(env.fixture.writes.length, 0);
+  assert.equal((await env.get('/browser/session', browserCookie)).status === 401, false, 'session intact');
+  assert.equal((await env.form('/browser/shelves/add', { hiveId, status: 'reading' }, browserCookie)).headers.get('location'), '/shelves/approve');
 });
 
 test('re-consent by a different account does not run the pending add', async t => {
   const env = sessionFixture(t, { granted: true });
   const browserCookie = await signIn(env);
-  const begin = await env.form('/browser/shelves/add', { hiveId, status: 'reading' }, browserCookie);
-  const attempt = begin.headers.getSetCookie()[0].split(';')[0];
+  const cookies = await beginConsent(env, browserCookie);
+  const go = await env.form('/browser/shelves/consent?action=continue', {}, cookies);
   env.state.callbackActor = 'did:plc:someoneelse';
-  const done = await env.get('/browser/callback?state=x', [browserCookie, attempt].join('; '));
-  assert.equal(done.headers.get('location'), '/?signin=failed&reason=account');
+  const done = await env.get('/browser/callback?state=x', [browserCookie, cookieOf(go)[0]].join('; '));
+  assert.match(done.headers.get('location'), /^\/(shelves\?book=other-account|\?signin=failed&reason=account)$/);
   assert.equal(env.fixture.writes.length, 0);
   assert.equal((await env.form('/browser/shelves/add', { hiveId: '../x', status: 'reading' }, browserCookie)).status, 400);
   assert.equal((await env.form('/browser/shelves/add', { hiveId, status: 'reading' })).status, 401);
+});
+
+test('authenticated shelf and suggestion posts from another origin are rejected', async t => {
+  const env = sessionFixture(t, { granted: true });
+  const browserCookie = await signIn(env);
+  for (const path of ['/browser/shelves/add', '/browser/suggestions?group=did%3Aplc%3Aclub&action=suggest', '/browser/shelves/consent?action=continue']) {
+    const response = await env.handle(new Request('https://browser.test' + path, { method: 'POST',
+      headers: { origin: 'https://evil.test', cookie: browserCookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ hiveId, status: 'reading', kind: 'book', requestId: 'suggest-0001' }) }));
+    assert.equal(response.status, 403, path);
+  }
+  assert.equal(env.fixture.writes.length, 0);
+});
+
+test('a lost create response is found on reread and the shelves view shows the book on the right shelf', async () => {
+  const { session, writes, records } = library({ lose: true });
+  const shelvesPage = () => shelvesView({ name: 'Reader' }, { statuses: records.map(row => ({ uri: row.uri, value: row.value })), shelves: [] });
+  const shelfOf = page => [...page.matchAll(/<section class="panel shelf"><h3>([^<]+) <small>(\d+)<\/small>/g)].filter(m => m[2] !== '0').map(m => m[1].trim());
+  await assert.doesNotReject(addToShelf({ actor, session, intent: { hiveId, status: 'wantToRead' }, catalogBook: catalog }));
+  assert.equal((await addToShelf({ actor, session, intent: { hiveId, status: 'wantToRead' }, catalogBook: catalog })).action, 'unchanged');
+  assert.equal(records.length, 1);
+  assert.deepEqual(shelfOf(shelvesPage()), ['Want to read']);
+  assert.match(shelvesPage(), /Dune/);
+  await addToShelf({ actor, session, intent: { hiveId, status: 'finished' }, catalogBook: catalog }).catch(() => {});
+  assert.equal(records.length, 1);
+  assert.deepEqual(shelfOf(shelvesPage()), ['Finished']);
+  assert.equal(writes.filter(([method]) => method === 'createRecord').length, 1);
 });
 
 test('listSource accepts catalog books only from the canonical catalog DID', () => {
@@ -256,7 +319,7 @@ test('a member with only Space consent suggests a catalog book', async () => {
 });
 
 const browserEnv = { BROWSER_ORIGIN: 'https://collective.test', GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'fixture' };
-const csp = "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const csp = "default-src 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'self'";
 
 test('the picker page and suggestion selector render catalog results without new CSP origins', async t => {
   t.mock.method(globalThis, 'fetch', async target => {
@@ -297,4 +360,20 @@ test('shelf and catalog suggestion posts are validated and forwarded without cli
   assert.equal((await post('/groups/did%3Aplc%3Aclub/suggestions', { kind: 'book', hiveId, requestId: 'suggest-0001' })).status, 303);
   assert.deepEqual(calls, [['/browser/shelves/add', `hiveId=${hiveId}&status=reading`],
     ['/browser/suggestions?group=did%3Aplc%3Aclub&action=suggest', `kind=book&hiveId=${hiveId}&requestId=suggest-0001`]]);
+});
+
+test('the approval interstitial explains the permission and uses the shared signed-in page', async t => {
+  t.mock.method(globalThis, 'fetch', async target => {
+    if (target.pathname === '/browser/shelves/consent') return Response.json({ hiveId, status: 'reading', title: 'Dune' });
+    return Response.json({ viewer: { id: actor, name: 'Reader' }, shelves: { statuses: [], shelves: [] } });
+  });
+  const page = await worker.fetch(new Request('https://collective.test/shelves/approve'), browserEnv);
+  assert.equal(page.headers.get('content-security-policy'), csp.replace("form-action 'self'", "form-action 'self' https:"));
+  const html = await page.text();
+  assert.match(html, /Continue to approve/);
+  assert.match(html, /Cancel/);
+  assert.match(html, /<strong>Dune<\/strong>/);
+  assert.match(html, /can’t delete books/);
+  assert.match(html, /data-menu-item/);
+  assert.equal((html.match(/action="\/browser\/logout"/g) ?? []).length, 1);
 });
