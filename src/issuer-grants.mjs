@@ -13,6 +13,14 @@ export const issuerGrantSchema = `
   CREATE INDEX IF NOT EXISTS issuer_grant_expiry ON issuer_grants (expires);
 `;
 
+// Thrown when another request already claimed a one-time artifact.
+export class ConsumeConflict extends Error {
+  constructor() {
+    super('Already consumed');
+    this.name = 'ConsumeConflict';
+  }
+}
+
 export function openIssuerGrants({ filename, database, secret, issuer, now = Date.now }) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32 || !issuer) {
     throw new TypeError('Expected issuer and 32-byte storage secret');
@@ -30,7 +38,8 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
     const find = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND key = ? AND ${active}`);
     const findUid = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND uid = ? AND ${active}`);
     const findCode = db.prepare(`SELECT model, key, hex(payload) AS payload, consumed FROM issuer_grants WHERE model = ? AND user_code = ? AND ${active}`);
-    const consume = db.prepare(`UPDATE issuer_grants SET consumed = COALESCE(consumed, ?) WHERE model = ? AND key = ? AND ${active}`);
+    // One-time claim: only the request that flips consumed from NULL wins.
+    const consume = db.prepare(`UPDATE issuer_grants SET consumed = ? WHERE model = ? AND key = ? AND consumed IS NULL AND ${active}`);
     const release = db.prepare('UPDATE issuer_grants SET consumed = NULL WHERE model = ? AND key = ?');
     const destroy = db.prepare('DELETE FROM issuer_grants WHERE model = ? AND key = ?');
     const revoke = db.prepare('DELETE FROM issuer_grants WHERE grant_id = ?');
@@ -78,7 +87,10 @@ export function openIssuerGrants({ filename, database, secret, issuer, now = Dat
       async find(id) { return decode(await find.get(this.model, index(this.model, id), now())); }
       async findByUid(uid) { return decode(await findUid.get(this.model, index('uid', uid), now())); }
       async findByUserCode(code) { return decode(await findCode.get(this.model, index('code', code), now())); }
-      async consume(id) { await consume.run(seconds(), this.model, index(this.model, id), now()); }
+      async consume(id) {
+        const result = await consume.run(seconds(), this.model, index(this.model, id), now());
+        if (Number(result?.changes) !== 1) throw new ConsumeConflict();
+      }
       // Undoes a rotation whose successor could not be stored.
       async release(id) { await release.run(this.model, index(this.model, id)); }
       async destroy(id) { await destroy.run(this.model, index(this.model, id)); }

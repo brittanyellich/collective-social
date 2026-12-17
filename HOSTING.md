@@ -160,19 +160,25 @@ database on shutdown. This adapter encrypts provider payloads, hashes lookup
 keys, and removes tokens for the revoked grant. Issue browser and MCP grants
 separately so revoking one does not revoke the other.
 
-MCP refresh tokens (`src/issuer-refresh.mjs`): clients whose `grant_types`
-include `refresh_token` (static clients that list it, and registered clients,
-which get it by default) receive a refresh token once the person consents. The
-consent step adds `offline_access` to the grant next to the approved scopes, so
-clients don't have to request it or send `prompt=consent`; the consent page says
-the app stays connected. Access tokens last at most an hour and never past the
-family's deadline. Refresh tokens rotate on every use, expire after 30 idle
-days, and stop 90 days after the first code exchange whatever the rotation.
-A duplicate use by the same client within 30 seconds gets `invalid_grant`
-without revoking; later reuse revokes the whole grant. Refresh is bound to the
-client, resource and original scopes. `/token/revocation` revokes the family.
-If storage fails the token request returns `server_error` with no tokens, and a
-failed rotation releases the old refresh token so the client can retry.
+MCP refresh tokens (`src/issuer-refresh.mjs`): every MCP connection is
+durable or fails. Clients must allow `refresh_token`: registration refuses
+others, the issuer won't start with a static client lacking it, and
+authorization and code exchange return `unauthorized_client`. The consent step
+(`src/issuer-interaction.mjs`) adds `offline_access` to the grant next to the
+approved scopes, so clients don't have to request it or send
+`prompt=consent`; the consent page says the app stays connected. A grant from
+before this change, without `offline_access`, gets a fresh consent page rather
+than a silent code, and a code exchange without it returns `invalid_grant`.
+Access tokens last at most an hour and never past the family's deadline.
+Refresh tokens rotate on every use, expire after 30 idle days, and stop 90
+days after the first code exchange whatever the rotation. Each use is an
+atomic one-time claim in storage: a concurrent loser, or a duplicate by the
+same client within 30 seconds, gets `503 temporarily_unavailable` with
+`Retry-After` and revokes nothing; later reuse revokes the whole grant.
+Refresh is bound to the client, resource and original scopes.
+`/token/revocation` revokes the family. If storage fails the token request
+returns `server_error` with no tokens; a failed rotation drops what it stored
+and then releases its own claim so the client can retry.
 
 ### Run the Node issuer
 

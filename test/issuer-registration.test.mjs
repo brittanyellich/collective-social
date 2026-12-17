@@ -26,7 +26,8 @@ test('registration accepts public PKCE clients with public HTTPS or loopback red
   for (const uri of [muse, chatgpt, 'https://mcp.example.org/oauth/callback?x=1']) {
     assert.deepEqual(registrationMetadata({ redirect_uris: [uri] }).redirect_uris, [uri]);
   }
-  const local = registrationMetadata({ redirect_uris: ['http://127.0.0.1:53682/callback'], grant_types: ['authorization_code'],
+  assert.throws(() => registrationMetadata({ redirect_uris: [muse], grant_types: ['authorization_code'] }), /refresh_token/);
+  const local = registrationMetadata({ redirect_uris: ['http://127.0.0.1:53682/callback'], grant_types: ['refresh_token', 'authorization_code'],
     scope: 'openid', jwks_uri: 'https://evil.test/jwks', logo_uri: 'https://evil.test/logo', sector_identifier_uri: 'https://evil.test/s',
     request_uris: ['https://evil.test/r'], client_uri: 'https://evil.test', policy_uri: 'https://evil.test/p' });
   assert.equal(local.application_type, 'native');
@@ -146,6 +147,7 @@ async function startIssuer(t, registration, overrides = {}) {
       }
       const grant = new issuer.provider.Grant({ accountId: 'did:plc:alice', clientId: details.params.client_id });
       grant.addResourceScope(issuer.resource.href, mcpScope);
+      grant.addOIDCScope('offline_access');
       return issuer.provider.interactionFinished(req, res, { consent: { grantId: await grant.save() } }, { mergeWithLastSubmission: true });
     }
     if (req.url === '/reg' && req.method === 'POST') {

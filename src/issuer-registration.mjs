@@ -40,8 +40,8 @@ export function registrationMetadata(body, { policy = 'open', httpsHosts = defau
   });
   if (auth !== 'none') throw invalid('Only public clients with PKCE can register');
   const grants = body.grant_types ?? grantTypes;
-  if (!Array.isArray(grants) || !grants.includes('authorization_code') || grants.some(grant => !grantTypes.includes(grant))) {
-    throw invalid('Only authorization_code and refresh_token grants are supported');
+  if (!Array.isArray(grants) || grantTypes.some(grant => !grants.includes(grant)) || grants.some(grant => !grantTypes.includes(grant))) {
+    throw invalid('Clients must use the authorization_code and refresh_token grants');
   }
   const responses = body.response_types ?? ['code'];
   if (!Array.isArray(responses) || responses.length !== 1 || responses[0] !== 'code') throw invalid('Only the code response type is supported');

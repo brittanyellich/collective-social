@@ -40,7 +40,7 @@ import { scopedPdsSessions, sessionPartition } from './issuer-pds-sessions.mjs';
 import { openIssuerD1 } from './issuer-d1.mjs';
 import { issuerStorage, openIssuerStorage } from './issuer-storage.mjs';
 import { openIssuerGrants } from './issuer-grants.mjs';
-import { refreshAdapter, refreshConfiguration, refreshRecovery } from './issuer-refresh.mjs';
+import { assertRefreshClients, refreshAdapter, refreshAuthorization, refreshConfiguration, refreshRecovery } from './issuer-refresh.mjs';
 import { groupDid, groupDirectory, knownClubCounts, membershipScope } from './group-directory.mjs';
 import { publicGroupMeta } from './public-group-meta.mjs';
 import { mcpIssuerBridge } from './mcp-issuer-bridge.mjs';
@@ -52,7 +52,7 @@ import { browserPdsScopes, groupPdsScopes, pdsServiceAuth } from './pds-service-
 export const mcpScope = 'collective:mcp';
 export const joinScope = 'collective:groups:join';
 
-export async function createPilotIssuer(config, { isSteward: stewardCheck, catalogBook = catalogReader() } = {}) {
+export async function createPilotIssuer(config, { isSteward: stewardCheck, catalogBook = catalogReader(), grantDatabase } = {}) {
   const issuer = new URL(config.issuer);
   const resource = new URL(config.resource);
   if (issuer.protocol !== 'https:' || issuer.href !== issuer.origin + '/'
@@ -62,6 +62,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
   if (!config.clients?.length || !config.cookieKeys?.length || !config.issuerJwks?.keys?.length
     || !config.pdsKeyset?.length || !config.introspection?.client_id || !config.introspection?.client_secret
     || !config.audiences?.length) throw new TypeError('Incomplete pilot issuer configuration');
+  assertRefreshClients(config.clients);
   const clubHost = config.clubSpace && config.groups?.listings?.[config.clubSpace.group];
   const mcpClub = config.clubSpace?.mcpRead === true && config.clubSpace.readAgenda === true
     && (config.clubSpace.setupScheduleSpace === true || config.clubSpace.rehearsal !== true) ? clubHost : undefined;
@@ -109,7 +110,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
   const itemPilot = config.clubSpace?.rehearsal === true && config.clubSpace?.readLists === true
     && config.clubSpace?.writeItems === true;
   try {
-    grants = openIssuerGrants({ filename: config.filename, database, secret, issuer: issuer.origin });
+    grants = openIssuerGrants({ filename: config.filename, database: grantDatabase ?? database, secret, issuer: issuer.origin });
     const store = (kind, partition) => oauthStore({ storage: state, secret, clientId, kind, partition });
     const clientMetadata = {
       client_id: clientId, application_type: 'web', client_name: 'Collective Social MCP',
@@ -173,6 +174,7 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
       extraTokenClaims: (_ctx, token) => token.accountId ? { subject_type: 'person' } : {},
     });
     provider.proxy = config.trustProxy === true;
+    provider.use(refreshAuthorization(provider));
     provider.use(refreshRecovery(provider));
     async function resolveAccountId(input) {
       const value = input?.trim();
