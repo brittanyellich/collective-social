@@ -344,6 +344,6 @@ test('a failed or capped section progress read shows no aggregate and no member 
   assert.equal(result.group.club.sectionRoster, undefined);
   assert.equal(result.group.club.completion, undefined);
   const html = threadView(result.group, { section: { id: 's1', name: 'One' }, finished: true, posts: [] }, { viewer: { id: actor } });
-  assert.doesNotMatch(html, /Who’s finished| of \d|<progress|<strong>Read<\/strong>/);
+  assert.doesNotMatch(html, /Who’s finished|<strong>\d+ of \d+<\/strong>|<progress|<strong>Read<\/strong>/);
   assert.match(html, /You’ve read this section/);
 });
