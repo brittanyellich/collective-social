@@ -69,3 +69,38 @@ test('discussion-Space writes go to book-club-discussion and the reader lets mem
     session: { ...session, getTokenInfo: async () => ({ sub: actor, scope: createDiscussionScope(group, clubResponseCollection) }) } });
   await assert.rejects(old.post(group, 'opening', { text: 'Hello', requestId: 'discussion-space-2' }), { status: 403 });
 });
+
+test('write diagnostics compare own-PDS and Group Host copies with redacted fields only', async () => {
+  const { clubSpaceTarget } = await import('../src/club-space.mjs');
+  const group = 'did:plc:club';
+  const actor = 'did:plc:reader';
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  const saved = new Map();
+  const session = { did: actor, getTokenInfo: async () => ({ sub: actor,
+    scope: createDiscussionScope(group, clubResponseCollection, { discussion: true }) }), async fetchHandler(path, init) {
+    if (path.startsWith('/xrpc/com.atproto.space.getRecord?')) {
+      const q = new URLSearchParams(path.split('?')[1]);
+      assert.equal(init.method, 'GET');
+      assert.deepEqual([q.get('space'), q.get('repo'), q.get('collection')], [space, actor, clubResponseCollection]);
+      const uri = `${space}/${actor}/${clubResponseCollection}/${q.get('rkey')}`;
+      return saved.has(uri) ? Response.json({ uri, cid: 'bafyx', value: saved.get(uri) }) : new Response(null, { status: 404 });
+    }
+    const { collection, rkey, record } = JSON.parse(init.body);
+    const uri = `${space}/${actor}/${collection}/${rkey}`;
+    saved.set(uri, record);
+    return Response.json({ uri, cid: 'bafyx' });
+  } };
+  const events = [];
+  // A Group Host index that has not picked up the member's record.
+  const writer = spaceClubDiscussionWriter({ actor, session, discussion: true, diagnose: event => events.push(event),
+    canWriteSpace: async () => true, readThread: async () => ({ posts: [] }), records: async () => [] });
+  await writer.post(group, 'section-1', { text: 'Secret words', requestId: 'diag-0001' });
+  assert.deepEqual(events, [{ phase: 'discussion-write', collection: clubResponseCollection, verifiedBy: 'pds-ack',
+    ownStatus: 200, ownRecordFound: true, ownUriCanonicalMatch: true, ownCidMatch: true, ownSectionMatch: true,
+    grainRowsTotal: 0, grainRowFound: false, grainOwnRows: 0 }]);
+  assert.doesNotMatch(JSON.stringify(events), /Secret|at:space|did:plc/);
+  // Diagnostics never fail the write.
+  const broken = spaceClubDiscussionWriter({ actor, session, discussion: true, diagnose: () => { throw new Error('x'); },
+    canWriteSpace: async () => true, readThread: async () => ({ posts: [] }), records: async () => [] });
+  assert.ok((await broken.post(group, 'section-1', { text: 'Again', requestId: 'diag-0002' })).uri);
+});

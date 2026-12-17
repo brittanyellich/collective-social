@@ -93,3 +93,26 @@ test('existing responses appear for their author and members without relying on 
   }
   assert.ok(queries.every(query => query.space === space && !query.field));
 });
+
+test('read diagnostics count only the viewer own rows by rejection reason, without bodies or URIs', async () => {
+  const group = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
+  const actor = 'did:plc:author';
+  const { space } = clubSpaceTarget(group, { discussion: true });
+  const value = { $type: clubResponseCollection, section: 'section-1', text: 'Private', createdAt: '2026-12-15T18:00:00.000Z' };
+  const rows = [
+    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/ok`, value },
+    { repo: actor, uri: `ats://${group}/x/${actor}/${clubResponseCollection}/bad`, value },
+    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/sec`, value: { ...value, section: 'section-2' } },
+    { repo: actor, uri: `${space}/${actor}/${clubResponseCollection}/schema`, value: { ...value, createdAt: 'nope' } },
+    { repo: 'did:plc:other', uri: `${space}/did:plc:other/${clubResponseCollection}/x`, value },
+  ];
+  const events = [];
+  const thread = spaceClubDiscussion({ actor, discussion: true, diagnose: event => events.push(event),
+    membership: async () => ({ did: actor }),
+    readAgenda: async () => ({ club: { sections: [{ id: 'section-1', name: 'One' }] } }),
+    records: async ({ collection }) => collection === clubResponseCollection ? rows : [] });
+  await thread(group, 'section-1');
+  assert.deepEqual(events, [{ phase: 'discussion-read', rowsTotal: 5, ownRowsTotal: 4, ownAccepted: 1,
+    rejected: { uriPrefix: 1, rkey: 0, segments: 0, schema: 1, section: 1 } }]);
+  assert.doesNotMatch(JSON.stringify(events), /Private|did:plc|at:space/);
+});

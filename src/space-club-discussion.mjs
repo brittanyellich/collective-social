@@ -11,7 +11,7 @@ const response = z.object({ $type: z.literal(clubResponseCollection), section: z
 export const sectionProgressRecord = z.object({ $type: z.literal(clubProgressCollection), section: z.string(), finished: z.boolean(),
   updatedAt: z.iso.datetime({ offset: true }) });
 
-export function spaceClubDiscussion({ actor, membership, readAgenda, records, discussion = false }) {
+export function spaceClubDiscussion({ actor, membership, readAgenda, records, discussion = false, diagnose }) {
   return async function thread(group, sectionId, { reveal = false } = {}) {
     if (!groupDid.test(actor ?? '') || !groupDid.test(group ?? '')
       || (await membership({ actor, group }))?.did !== actor) throw new RequestError(404, 'Group unavailable');
@@ -43,6 +43,24 @@ export function spaceClubDiscussion({ actor, membership, readAgenda, records, di
       const { text, createdAt, parent, spoiler } = parsed.data;
       return [{ ref: row.uri, actor: row.repo, name: row.repo, text, createdAt, parent, spoiler }];
     });
+    if (diagnose) {
+      // Diagnostics only, for the viewer's own rows: counts per rejection reason, no bodies or URIs.
+      const rejected = { uriPrefix: 0, rkey: 0, segments: 0, schema: 0, section: 0 };
+      const own = rows.filter(row => row.repo === actor);
+      for (const row of own) {
+        const parts = row.uri?.split('/') ?? [];
+        const parsed = response.safeParse(row.value);
+        if (!row.uri?.startsWith(`${space}/${row.repo}/${clubResponseCollection}/`)) rejected.uriPrefix += 1;
+        else if (!/^[A-Za-z0-9._~-]{1,128}$/.test(parts.at(-1))) rejected.rkey += 1;
+        else if (parts.length !== 7) rejected.segments += 1;
+        else if (!parsed.success) rejected.schema += 1;
+        else if (parsed.data.section !== section.id) rejected.section += 1;
+      }
+      try {
+        diagnose({ phase: 'discussion-read', rowsTotal: rows.length, ownRowsTotal: own.length,
+          ownAccepted: responses.filter(row => row.actor === actor).length, rejected });
+      } catch {}
+    }
     // reveal is an explicit member opt-in; membership and the section were both checked above.
     const visible = row => !row.spoiler || finished || reveal || row.actor === actor;
     const roots = new Set(responses.filter(row => !row.parent && visible(row)).map(row => row.ref));

@@ -17,7 +17,7 @@ export function createDiscussionScope(group, collection, { discussion = false } 
 // Member content is written to the member's own PDS. The caller supplies an
 // authenticated member session and a fresh membership/Space-policy check.
 export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readThread, records, discussion = false,
-  now = () => new Date().toISOString() }) {
+  now = () => new Date().toISOString(), diagnose }) {
   async function create(group, collection, key, value, equal) {
     const { space } = clubSpaceTarget(group, { discussion });
     if (!groupDid.test(actor ?? '') || session.did !== actor) throw new RequestError(403, 'Member Space approval is required');
@@ -36,7 +36,10 @@ export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readT
     }
 
     const previous = await read();
-    if (previous) return { uri };
+    if (previous) {
+      await probeWrite({ diagnose, session, records, actor, group, space, collection, key, uri, value, verifiedBy: 'existing' });
+      return { uri };
+    }
     let response;
     try {
       response = await session.fetchHandler('/xrpc/com.atproto.space.createRecord', {
@@ -49,9 +52,15 @@ export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readT
     }
     if (response?.ok) {
       const saved = await response.json().catch(() => null);
-      if (saved?.uri === uri && typeof saved.cid === 'string' && saved.cid) return { uri };
+      if (saved?.uri === uri && typeof saved.cid === 'string' && saved.cid) {
+        await probeWrite({ diagnose, session, records, actor, group, space, collection, key, uri, value, cid: saved.cid, verifiedBy: 'pds-ack' });
+        return { uri };
+      }
     }
-    if (await read()) return { uri };
+    if (await read()) {
+      await probeWrite({ diagnose, session, records, actor, group, space, collection, key, uri, value, verifiedBy: 'index' });
+      return { uri };
+    }
     throw new RequestError([401, 403].includes(response?.status) ? 403 : 502, 'Could not verify the member Space write');
   }
 
@@ -77,4 +86,33 @@ export function spaceClubDiscussionWriter({ actor, session, canWriteSpace, readT
       }, value => value.section === section && value.text === text && value.parent === parent && !!value.spoiler === !!spoiler);
     },
   };
+}
+
+// Diagnostics only: after a verified write, compare the member's own PDS copy with the
+// Group Host index. Counts and booleans only; never bodies, URIs or tokens. Never throws.
+async function probeWrite({ diagnose, session, records, actor, group, space, collection, key, uri, value, cid, verifiedBy }) {
+  if (!diagnose) return;
+  const out = { phase: 'discussion-write', collection, verifiedBy };
+  try {
+    const query = new URLSearchParams({ space, repo: actor, collection, rkey: key });
+    const response = await session.fetchHandler('/xrpc/com.atproto.space.getRecord?' + query, {
+      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(3000) });
+    out.ownStatus = response.status;
+    const own = response.ok ? await response.json().catch(() => null) : null;
+    out.ownRecordFound = !!own?.value;
+    out.ownUriCanonicalMatch = own?.uri === uri;
+    if (cid) out.ownCidMatch = own?.cid === cid;
+    out.ownSectionMatch = own?.value?.section === value.section;
+  } catch {
+    out.ownStatus = 'error';
+  }
+  try {
+    const rows = await records({ actor, group, space, collection, uri });
+    out.grainRowsTotal = rows.length;
+    out.grainRowFound = rows.some(row => row.uri === uri && row.repo === actor);
+    out.grainOwnRows = rows.filter(row => row.repo === actor).length;
+  } catch (error) {
+    out.grainStatus = error?.status ?? 'error';
+  }
+  try { diagnose(out); } catch {}
 }

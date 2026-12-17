@@ -496,13 +496,16 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
             session: action ? await club.spaceWrite.session(actor, action) : undefined });
         }
         if (readClubDiscussion) {
+          // Opt-in redacted diagnostics (counts and booleans only) for the discussion read/write gap.
+          const diagnose = config.clubSpace?.discussionDiagnostics === true
+            ? fields => console.log('club discussion diagnostic', JSON.stringify(fields)) : undefined;
           club.readThread = (actor, group, section, agenda, options) =>
-            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section, options);
+            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace, diagnose })(group, section, options);
           if (writeClubDiscussion) {
             club.writeThread = async ({ actor, group, section, agenda, input, finish }) => {
               const session = await club.spaceWrite.session(actor, finish ? 'progress' : 'response');
               if (!session) throw new RequestError(403, 'Member Space approval is required');
-              const writer = spaceClubDiscussionWriter({ actor, session,
+              const writer = spaceClubDiscussionWriter({ actor, session, diagnose,
                 ...discussionReader, discussion: discussionSpace, readThread: (target, part) => club.readThread(actor, target, part, agenda) });
               return finish ? writer.finishSection(group, section) : writer.post(group, section, input);
             };
