@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { clientAddressHeader, containerEnv } from './issuer-config.mjs';
+import { diagnosticHeader, parseDiagnostic } from './discussion-diagnostic.mjs';
 
 const port = 4400;
 const origin = 'https://auth.collectivesocial.app';
@@ -9,6 +10,19 @@ const issuerPath = /^\/(?:\.well-known\/(?:openid-configuration|oauth-authorizat
 // Without an inactivity timeout, Cloudflare stops a raw ctx.container seconds after
 // its Durable Object goes idle, so every request (and every keep-warm ping) cold-starts it.
 const inactivityTimeout = 15 * 60 * 1000;
+
+// Container stdout is not in this Worker's tail (no container observability is
+// configured), so the container hands redacted diagnostics here. Only the allowlisted
+// shape is logged, and the header never reaches the client.
+export function stripDiagnostic(response) {
+  const raw = response.headers.get(diagnosticHeader);
+  if (raw === null) return response;
+  const diagnostic = parseDiagnostic(raw);
+  console.log('club discussion diagnostic', diagnostic ? JSON.stringify(diagnostic) : 'rejected');
+  const headers = new Headers(response.headers);
+  headers.delete(diagnosticHeader);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 
 export class CollectiveIssuer extends DurableObject {
   ready;
@@ -61,7 +75,7 @@ export class CollectiveIssuer extends DurableObject {
       await this.ready;
       const { pathname, search } = new URL(request.url);
       const url = new URL(pathname + search, containerOrigin);
-      return await container.getTcpPort(port).fetch(new Request(url, new Request(request, { headers })));
+      return stripDiagnostic(await container.getTcpPort(port).fetch(new Request(url, new Request(request, { headers }))));
     } catch (error) {
       this.ready = undefined;
       console.error('Issuer container request failed', error instanceof Error ? error.message : 'unknown');

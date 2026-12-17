@@ -21,7 +21,7 @@ import { bookReference } from './bookhive.mjs';
 import { catalogReader } from './book-cover.mjs';
 import { editRehearsalList, rehearsalListEditScopes } from './rehearsal-list-editor.mjs';
 import { createDiscussionScope, spaceClubDiscussionWriter } from './space-club-discussion-write.mjs';
-import { clubProgressCollection, clubResponseCollection, spaceClubDiscussion } from './space-club-discussion.mjs';
+import { clubProgressCollection, clubResponseCollection, discussionDiagnosticsActive, spaceClubDiscussion } from './space-club-discussion.mjs';
 import { clubSuggestionCollection, spaceClubSuggestions, suggestionScope } from './space-club-suggestions.mjs';
 import { spaceClubAgenda } from './space-club-agenda.mjs';
 import { clubAgendaScope, discussionReadScope, discussionWriteScope, rehearsalItemScope, suggestionsReadScope, suggestionsWriteScope } from './mcp-directory-binding.mjs';
@@ -496,8 +496,9 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
             session: action ? await club.spaceWrite.session(actor, action) : undefined });
         }
         if (readClubDiscussion) {
-          club.readThread = (actor, group, section, agenda, options) =>
-            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section, options);
+          club.readThread = (actor, group, section, agenda, options = {}) =>
+            spaceClubDiscussion({ actor, readAgenda: async () => agenda, ...discussionReader, discussion: discussionSpace })(group, section, {
+              ...options, diagnose: discussionDiagnosticsActive(config.clubSpace?.discussionDiagnostics, { actor, group, section }) });
           if (writeClubDiscussion) {
             club.writeThread = async ({ actor, group, section, agenda, input, finish }) => {
               const session = await club.spaceWrite.session(actor, finish ? 'progress' : 'response');
