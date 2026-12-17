@@ -358,7 +358,7 @@ async function handler(request, env) {
       const deadline = timer(feedDeadline);
       const [profile, reading, shelf] = await Promise.all([within(viewerProfile(data.viewer.id), deadline),
         homeReading(data.viewer.id, data.group, { cache, deadline }), within(readingShelf(data.viewer.id, { cache }), deadline, [])]);
-      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.canAskSpaceWrite === true,
+      return render('Home', note + home(data.viewer, data.groups, data.group, { profile, reading, shelf, canWrite: data.spaceWrites?.progress?.canAsk === true,
         all: url.searchParams.get('reading') === 'all' }), data.viewer, '/');
     }
     if (view === 'groups') {
@@ -376,7 +376,8 @@ async function handler(request, env) {
     }
     if (view === 'shelves') return render('Shelves', shelfNotice(url) + shelvesView(data.viewer, data.shelves, false), data.viewer, '/shelves');
     if (view === 'club-thread') return render('Discussion', spaceNotice(url.searchParams.get('space')) + threadView(data.group, data.thread,
-      { readOnly: data.canAskSpaceWrite !== true, spaceWrites: data.canAskSpaceWrite === true }), data.viewer, '/groups');
+      { readOnly: data.spaceWrites?.response?.canAsk !== true, spaceWrites: data.spaceWrites?.response?.canAsk === true,
+        canFinish: data.spaceWrites?.progress?.canAsk === true }), data.viewer, '/groups');
     if (view === 'club-suggestions') return render('Book suggestions', spaceNotice(url.searchParams.get('space')) + suggestionsView(data.group, data, { status: url.searchParams.get('suggestion'),
       search: url.searchParams.has('q') ? await bookSearch(url) : undefined }), data.viewer, '/groups');
     if (view === 'club-lists') return render('Group lists', groupListsView(data.group, data.groupLists, { readOnly: true, editStatus: url.searchParams.get('list-edit') }), data.viewer, '/groups');

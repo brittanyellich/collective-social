@@ -386,11 +386,11 @@ export function suggestionsView(group, data, { status, search } = {}) {
 <p class="lede">Members suggest books for the club's next pick. Stewards can promote a suggestion to the club's list.</p>
 ${status === 'saved' ? '<p role="status">Suggestion saved.</p>' : status === 'withdrawn' ? '<p role="status">Suggestion withdrawn.</p>' : ''}
 <p>Suggestions stay in your own account. Only group members can see them, and they disappear if you leave the group.</p>
-${data.canAskSpaceWrite ? suggestionPicker(base, search) : ''}
+${data.spaceWrites?.suggest?.canAsk ? suggestionPicker(base, search) : ''}
 ${data.suggestions.length ? `<ul class="stack suggestion-list">${data.suggestions.map(row => `<li class="panel">
 ${suggestedItem(row)}
 ${row.note ? `<p>${h(row.note)}</p>` : ''}<p>${row.mine ? 'Suggested by you' : 'Suggested by ' + h(row.actor)}</p>
-${row.mine && data.canAskSpaceWrite ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
+${row.mine && data.spaceWrites?.withdraw?.canAsk ? `<form method="post" action="${base}/suggestions/withdraw">${field('ref', row.ref)}<button class="quiet">Withdraw</button></form>` : ''}
 ${data.canPromote && row.item.kind === 'book' && !row.book ? `<form method="post" action="/browser/club-space/edit/begin">${field('group', group.id)}${field('action', 'add')}${field('uri', row.item.uri)}${field('retryId', crypto.randomUUID())}<button>Add to group list</button></form>` : ''}
 </li>`).join('')}</ul>` : '<p>No suggestions yet. Search above to suggest the first one.</p>'}</div>`;
 }
@@ -548,7 +548,7 @@ export function spaceNotice(reason) {
   return notice ? `<p role="${notice[0]}">${h(notice[1])}</p>` : '';
 }
 
-export function threadView(group, thread, { readOnly = false, spaceWrites = false, demo = false } = {}) {
+export function threadView(group, thread, { readOnly = false, spaceWrites = false, canFinish = spaceWrites, demo = false } = {}) {
   const action = threadLink(group.id, thread.section.id);
   const form = (parent = '') => `<form method="post" action="${action}">${field('requestId', crypto.randomUUID())}
 ${parent ? field('parent', parent) : ''}<label>${parent ? 'Reply' : 'Your response'}<textarea name="text" required maxlength="2000"></textarea></label>
@@ -558,7 +558,7 @@ ${(spaceWrites || demo) ? '<label><input type="checkbox" name="spoiler"> Contain
   return `<a href="${groupLink(group.id)}">← ${h(group.name)}</a><p class="eyebrow">${h(thread.section.range)}</p>
 <h1>${h(thread.section.name)}</h1><h2>Discussion</h2>
 ${thread.hiddenSpoilers ? '<p>Some posts are hidden until you finish this section.</p>' : ''}
-${spaceWrites && !thread.finished ? `<form method="post" action="${action}/finish"><button>Mark section as read</button></form>` : ''}
+${canFinish && !thread.finished ? `<form method="post" action="${action}/finish"><button>Mark section as read</button></form>` : ''}
 ${demo && !thread.finished ? `<form method="post" action="/section-progress/${path(group.id)}/${path(thread.section.id)}"><button>Mark section as read</button></form>` : ''}
 ${thread.posts.filter((post) => !post.parent).map((post) => `<article class="panel compact">${body(post)}
 ${thread.posts.filter(({ parent }) => parent === post.ref).map((reply) => `<blockquote>${body(reply)}</blockquote>`).join('')}

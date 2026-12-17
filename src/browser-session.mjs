@@ -97,11 +97,18 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
 
   // canAskSpaceWrite: a current member the Space policy lets write, so the controls show.
   // hasSpaceWrite: a granted write session (per-group or older static scope), so writes go straight through.
-  async function spaceWriteFlags(actor, group, need) {
-    if (!spaceWrite) return { canAskSpaceWrite: false, hasSpaceWrite: false };
-    const [canAskSpaceWrite, hasSpaceWrite] = await Promise.all([spaceWrite.canAsk(actor, group, need).catch(() => false),
-      spaceWrite.has(actor, group, need).catch(() => false)]);
-    return { canAskSpaceWrite, hasSpaceWrite: canAskSpaceWrite && hasSpaceWrite };
+  // Derived per control: each write needs its own scope, so a session holding only
+  // some of the older static scopes asks only for what's missing.
+  async function spaceWriteFlags(actor, group, needs) {
+    const entries = await Promise.all(needs.map(async need => {
+      if (!spaceWrite) return [need, { canAsk: false, has: false }];
+      const [canAsk, has] = await Promise.all([spaceWrite.canAsk(actor, group, need).catch(() => false),
+        spaceWrite.has(actor, group, need).catch(() => false)]);
+      return [need, { canAsk, has: canAsk && has }];
+    }));
+    const spaceWrites = Object.fromEntries(entries);
+    return { spaceWrites, canAskSpaceWrite: entries.some(([, flag]) => flag.canAsk),
+      hasSpaceWrite: entries.length > 0 && entries.every(([, flag]) => flag.has) };
   }
 
   async function current(request) {
@@ -445,7 +452,7 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
           // Stewards promote book picks into the group-owned list with the existing list-edit approval.
           const canPromote = !!club.edit && await isSteward();
           return Response.json({ viewer: result.viewer, group: result.group, ...suggestions, canPromote,
-            ...await spaceWriteFlags(saved.actor, group, 'suggest') }, { headers: defaults });
+            ...await spaceWriteFlags(saved.actor, group, ['suggest', 'withdraw']) }, { headers: defaults });
         }
         if (view === 'club-thread' && (!club?.readThread || group !== club.group)) {
           return new Response(null, { status: 404, headers: defaults });
@@ -454,11 +461,11 @@ export function browserSessions({ origin, attempts, sessions, resolveAccountId, 
         if (view === 'club-thread') {
           const thread = await club.readThread(saved.actor, group, url.searchParams.get('section'), result.group);
           return Response.json({ viewer: result.viewer, group: result.group, thread,
-            ...await spaceWriteFlags(saved.actor, group, 'response') }, { headers: defaults });
+            ...await spaceWriteFlags(saved.actor, group, ['response', 'progress']) }, { headers: defaults });
         }
         // Home offers mark-read on the same condition as the club thread page.
-        if (view === 'home' && result.group?.id === club?.group && result.group.club) {
-          Object.assign(result, await spaceWriteFlags(saved.actor, club.group, 'progress'));
+        if (view === 'home' && club?.spaceWrite && result.group?.club && result.group.id === club.group) {
+          Object.assign(result, await spaceWriteFlags(saved.actor, club.group, ['progress']));
         }
         if (view === 'club-lists') {
           const lists = await club.readLists(saved.actor, group);

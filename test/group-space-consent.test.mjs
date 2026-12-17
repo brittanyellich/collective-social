@@ -21,7 +21,7 @@ const groupScopes = [
 ];
 const groupScope = ['atproto', ...groupScopes].join(' ');
 
-function fixture(t, { legacy = false, member = true } = {}) {
+function fixture(t, { legacy = false, member = true, noClub = false, noGroup = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'collective-space-consent-'));
   const storage = openIssuerStorage(join(directory, 'state.sqlite'));
   t.after(() => { storage.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -36,7 +36,7 @@ function fixture(t, { legacy = false, member = true } = {}) {
     spaceWrite: {
       scope: groupScope, redirectUri: origin + '/browser/space-consent/callback',
       canAsk: async (did, target) => { state.canAsks += 1; return target === group && did === actor && state.member; },
-      has: async (did, target) => target === group && (state.legacy || state.grants.has(did)),
+      has: async (did, target, need) => target === group && (state.legacy === true || !!state.legacy?.has?.(need) || state.grants.has(did)),
       clientFor: ({ actor: did, attempt }) => ({
         authorize: async (who, options) => {
           state.authorized.push([who, options.scope, options.redirect_uri]);
@@ -56,19 +56,19 @@ function fixture(t, { legacy = false, member = true } = {}) {
       }),
     },
     writeThread: async ({ actor: did, group: target, section, input, finish }) => {
-      if (!state.legacy && !state.grants.has(did)) throw Object.assign(new Error('no grant'), { status: 403 });
+      if (state.legacy !== true && !state.legacy?.has?.(finish ? 'progress' : 'response') && !state.grants.has(did)) throw Object.assign(new Error('no grant'), { status: 403 });
       state.writes.push(['thread', did, target, section, finish, input.requestId]);
     },
-    suggestions: async (did, action) => ({
+    suggestions: async (did, action) => ({ list: async () => ({ suggestions: [] }),
       suggest: async (target, input) => state.writes.push(['suggest', did, target, input.requestId, action]),
       withdraw: async (target, ref) => state.writes.push(['withdraw', did, target, ref, action]),
     }),
     readThread: async () => ({ posts: [] }),
   };
   const handle = browserSessions({ origin, attempts: store('browser-attempt'), sessions: store('browser-session'),
-    scope: 'atproto', resolveAccountId: async () => actor, club,
-    read: Object.assign(async (_saved, _view, target) => ({ viewer: { id: actor, name: 'reader.test' },
-      group: { id: target ?? group, name: 'Overcommitted', club: {} } }), { forget() {} }),
+    scope: 'atproto', resolveAccountId: async () => actor, club: noClub ? undefined : club,
+    read: Object.assign(async (_saved, _view, target) => ({ viewer: { id: actor, name: 'reader.test' }, groups: [],
+      ...(!noGroup && { group: { id: target ?? group, name: 'Overcommitted', club: {} } }) }), { forget() {} }),
     client: { restore: async did => base(did), revoke: async () => {} },
     clientFor: ({ attempt }) => ({ authorize: async () => new URL('https://pds.test/login'),
       callback: async () => ({ state: attempt, session: base(actor) }) }) });
@@ -211,18 +211,23 @@ test('read views split canAskSpaceWrite from hasSpaceWrite', async t => {
   const env = fixture(t);
   const browserCookie = await signIn(env);
   const thread = async () => (await env.get('/browser/read?view=club-thread&group=' + group + '&section=opening', browserCookie)).json();
-  assert.deepEqual([(await thread()).canAskSpaceWrite, (await thread()).hasSpaceWrite], [true, false]);
+  assert.deepEqual((await thread()).spaceWrites, { response: { canAsk: true, has: false }, progress: { canAsk: true, has: false } });
+  env.state.legacy = new Set(['response']);
+  assert.deepEqual((await thread()).spaceWrites, { response: { canAsk: true, has: true }, progress: { canAsk: true, has: false } });
+  assert.equal((await thread()).hasSpaceWrite, false);
   env.state.legacy = true;
   assert.equal((await thread()).hasSpaceWrite, true);
   env.state.member = false;
-  assert.deepEqual([(await thread()).canAskSpaceWrite, (await thread()).hasSpaceWrite], [false, false]);
+  const none = await thread();
+  assert.deepEqual([none.canAskSpaceWrite, none.hasSpaceWrite, none.spaceWrites.response.canAsk, none.spaceWrites.progress.canAsk], [false, false, false, false]);
 });
 
 const web = { BROWSER_ORIGIN: 'https://collective.test', GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'fixture' };
 const webGet = path => worker.fetch(new Request(web.BROWSER_ORIGIN + path), web);
 
 test('website: members see write controls without a grant; non-members and unsigned viewers see none', async t => {
-  let flags = { canAskSpaceWrite: true, hasSpaceWrite: false };
+  const all = canAsk => ({ spaceWrites: Object.fromEntries(['response', 'progress', 'suggest', 'withdraw'].map(need => [need, { canAsk, has: false }])) });
+  let flags = all(true);
   let status = 200;
   t.mock.method(globalThis, 'fetch', async target => {
     if (status !== 200) return new Response(null, { status });
@@ -236,7 +241,7 @@ test('website: members see write controls without a grant; non-members and unsig
   assert.match(await thread(), /Mark section as read/);
   assert.match(await thread(), /Post response/);
   assert.match(await suggestions(), /\/suggestions" method|action="\/groups\/[^"]+\/suggestions"/);
-  flags = { canAskSpaceWrite: false, hasSpaceWrite: false };
+  flags = all(false);
   assert.doesNotMatch(await thread(), /Mark section as read|Post response/);
   assert.doesNotMatch(await suggestions(), /action="\/groups\/[^"]+\/suggestions"/);
   status = 401;
@@ -301,4 +306,53 @@ test('issuer: base browser scope has no space: scopes; the per-group client asks
   } finally {
     await issuer.close();
   }
+});
+
+test('a session holding only some legacy scopes writes what it holds and asks consent for the rest', async t => {
+  const env = fixture(t, { legacy: new Set(['response', 'suggest']) });
+  const browserCookie = await signIn(env);
+  assert.equal((await env.form(discussion(), post, browserCookie)).headers.get('location'), '/groups/' + encodeURIComponent(group) + '/sections/opening');
+  assert.equal((await env.form(discussion('finish'), {}, browserCookie)).headers.get('location'), '/club-writes/approve');
+  assert.match((await env.form('/browser/suggestions?' + new URLSearchParams({ group, action: 'suggest' }),
+    { kind: 'link', url: 'https://example.org/', title: 'Ex', requestId: 'suggest-0003' }, browserCookie)).headers.get('location'), /suggestion=saved$/);
+  assert.equal((await env.form('/browser/suggestions?' + new URLSearchParams({ group, action: 'withdraw' }), { ref: 'x' }, browserCookie))
+    .headers.get('location'), '/club-writes/approve');
+  assert.equal(env.state.writes.length, 2);
+  assert.equal(env.state.authorized.length, 0);
+  const suggestions = await (await env.get('/browser/read?view=club-suggestions&group=' + group, browserCookie)).json();
+  assert.deepEqual(suggestions.spaceWrites, { suggest: { canAsk: true, has: true }, withdraw: { canAsk: true, has: false } });
+});
+
+test('website: each control is gated by its own flag', async t => {
+  let flags;
+  t.mock.method(globalThis, 'fetch', async target => {
+    const view = target.searchParams.get('view');
+    const base = { viewer: { id: actor, name: 'reader.test' }, group: { id: group, name: 'Overcommitted' }, spaceWrites: flags };
+    if (view === 'club-thread') return Response.json({ ...base, thread: { section: { id: 'opening', name: 'Opening', range: 'pp 1–20' }, posts: [] } });
+    return Response.json({ ...base, suggestions: [{ ref: 'at:space/mine', actor, mine: true, item: { kind: 'link', url: 'https://example.org/', title: 'Mine' }, createdAt: '2026-12-15T00:00:00Z' }] });
+  });
+  flags = { response: { canAsk: true }, progress: { canAsk: false } };
+  let html = await webGet('/groups/' + encodeURIComponent(group) + '/sections/opening').then(response => response.text());
+  assert.match(html, /Post response/);
+  assert.doesNotMatch(html, /Mark section as read/);
+  flags = { suggest: { canAsk: false }, withdraw: { canAsk: true } };
+  html = await webGet('/groups/' + encodeURIComponent(group) + '/suggestions').then(response => response.text());
+  assert.match(html, /Withdraw/);
+  assert.doesNotMatch(html, /action="\/groups\/[^"]+\/suggestions"/);
+});
+
+test('Home reads fine with no configured club, or a club but no group, and offers no write controls', async t => {
+  for (const options of [{ noClub: true, noGroup: true }, { noGroup: true }, { noClub: true }]) {
+    const env = fixture(t, options);
+    const browserCookie = await signIn(env);
+    const home = await env.get('/browser/read?view=home', browserCookie);
+    assert.equal(home.status, 200, JSON.stringify(options));
+    const data = await home.json();
+    assert.equal(data.spaceWrites, undefined);
+    assert.equal(data.canAskSpaceWrite, undefined);
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ viewer: { id: actor, name: 'reader.test' }, groups: [] }));
+  const page = await worker.fetch(new Request(web.BROWSER_ORIGIN + '/', { headers: { cookie: 'x=y' } }), web);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /Mark section read/);
 });

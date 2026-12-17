@@ -39,10 +39,12 @@ space:app.collectivesocial.group.space?authority=did%3Aplc%3Abnq5k43mh4ekjlqsktk
 
 ### Page controls
 
-- `canAskSpaceWrite`: a signed-in, current member whose group policy permits writing. The controls (reply, mark read, suggest, withdraw) show, and submitting goes to the interstitial if the grant is missing. No token is needed for this.
-- `hasSpaceWrite`: a granted write session exists, so writes go straight through.
+Flags are derived per control, in `spaceWrites.{response,progress,suggest,withdraw}`, each `{ canAsk, has }`:
 
-Signed-out viewers, read-only members and non-members see no write controls and never trigger a scope request.
+- `canAsk`: a signed-in, current member whose group policy permits writing. The control shows, and submitting goes to the interstitial if the grant is missing. No token is needed for this. Today the policy check is the same for every collection; it is still evaluated per control.
+- `has`: a granted session holds that control's exact scope. Older sessions may hold only some of the static scopes. A held scope writes directly; a missing one routes to consent, which then asks for all four.
+
+Reply/post uses `response`, Mark section read (thread and Home) uses `progress`, Suggest uses `suggest`, and Withdraw uses `withdraw`. The server rechecks before every write. Signed-out viewers, read-only members and non-members see no write controls and never trigger a scope request.
 
 ## Space scope requirements
 
