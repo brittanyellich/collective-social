@@ -7,10 +7,11 @@ function bookLink(book) {
   return { ...book, id: book.uri, href: `https://pdsls.dev/${encodeURIComponent(book.uri)}` };
 }
 
-function summary(group) {
+function summary(group, knownClubs) {
   const name = group.displayName || group.handle || group.did;
   return { id: group.did, name, description: group.description,
     ...(Number.isSafeInteger(group.memberCount) && group.memberCount >= 0 && { memberCount: group.memberCount }),
+    ...(knownClubs?.get(group.did) > 0 && { knownClub: true }),
     initials: name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase() };
 }
 
@@ -26,7 +27,7 @@ export async function browserBookHive(did, { resolveIdentity, fetch }) {
   return bookHivePds({ repo: did, pds: await activePds(did, resolveIdentity), fetch });
 }
 
-export function browserReading({ hosts, preferredGroups = [], credential, resolveIdentity: resolveUncached, fetch, agenda, sectionProgress }) {
+export function browserReading({ hosts, preferredGroups = [], knownClubs = new Map(), credential, resolveIdentity: resolveUncached, fetch, agenda, sectionProgress }) {
   // DID documents rarely change; keep them for ten minutes instead of asking PLC on every page.
   const identities = new Map();
   const resolveIdentity = did => {
@@ -106,7 +107,7 @@ export function browserReading({ hosts, preferredGroups = [], credential, resolv
       incomplete ||= item.value.truncated;
       for (const group of item.value.values) {
         if (groupDid.test(group.did) && !group.deactivated) {
-          groups.set(group.did, { summary: summary(group), reader: item.value.memberReader });
+          groups.set(group.did, { summary: summary(group, knownClubs), reader: item.value.memberReader });
         }
       }
     }

@@ -242,7 +242,7 @@ ${directory.cursor ? `<a class="group-more" rel="next" href="/groups?${params({ 
 ${setup}<section class="my-groups" aria-labelledby="my-groups-title"><h2 id="my-groups-title">My groups</h2>${groups.length ? `<div class="my-group-cards">${groups.map((group) => {
     const count = memberCount(group.memberCount);
     return `<a class="my-group" href="${groupLink(group.id)}"><span class="group-icon" aria-hidden="true">${h(group.initials)}${face(group.id)}</span>
-<span class="my-group-body"><strong>${h(group.name)}</strong>${group.description ? `<small>${h(group.description)}</small>` : ''}${count || group.club ? `<span class="my-group-meta">${count ? `<span>${count}</span>` : ''}${group.club ? '<span class="group-tag">Book club</span>' : ''}</span>` : ''}</span>${chevron}</a>`;
+<span class="my-group-body"><strong>${h(group.name)}</strong>${group.description ? `<small>${h(group.description)}</small>` : ''}${count || group.knownClub ? `<span class="my-group-meta">${count ? `<span>${count}</span>` : ''}${group.knownClub ? '<span class="group-tag">Book club</span>' : ''}</span>` : ''}</span>${chevron}</a>`;
   }).join('')}</div>` : '<p>You haven’t joined a group yet.</p>'}</section>${discover}</div>`;
 }
 

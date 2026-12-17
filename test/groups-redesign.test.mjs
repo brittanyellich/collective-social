@@ -18,7 +18,7 @@ const visit = path => worker.fetch(new Request(origin + path, { headers: { cooki
 
 test('Groups renders only real counts and Collective club tags, with Join, Joined and Load more', async t => {
   serve(t, params => ({ viewer, groups: [
-    { id: did('mine'), name: 'Overcommitted', initials: 'O', description: 'A podcast book club', club: { current: 'a' } },
+    { id: did('mine'), name: 'Overcommitted', initials: 'O', description: 'A podcast book club', knownClub: true },
     { id: did('plain'), name: 'Plain', initials: 'P', description: '' },
   ], directory: { query: params.get('q') ?? '', clubs: false, canJoin: true, cursor: 'next', groups: [
     { id: did('mine'), name: 'Overcommitted', handle: 'over.test', joinPolicy: 'open', joined: true, clubs: 1 },

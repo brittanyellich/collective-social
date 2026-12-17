@@ -300,3 +300,24 @@ test('member reading cards show the BookHive cover for the edition hiveId', asyn
     book: { uri: 'at://did:plc:4hodhjl2kposuchzvpiviwps/buzz.bookhive.book/x', value: { title: 'T', authors: 'A', hiveId: 'bk_hh26d0IUD2h12hUQauQK' } } }] }, { statuses: [] });
   assert.match(page, /class="spine" aria-hidden="true"><img src="\/covers\/bk_hh26d0IUD2h12hUQauQK" alt=""/);
 });
+
+test('My groups tags Book club only on the issuer-configured club, through the real read path', async (t) => {
+  const { knownClubCounts } = await import('../src/group-directory.mjs');
+  const actor = 'did:plc:readeraaaaaaaaaaaaaaaaaa';
+  const club = 'did:plc:bnq5k43mh4ekjlqsktkzif3c';
+  const plain = 'did:plc:plainaaaaaaaaaaaaaaaaaaa';
+  const host = { origin: 'https://groups.test', audience: 'did:web:groups.test#atgrp' };
+  const read = browserReading({ hosts: [host], knownClubs: knownClubCounts([{ group: club }]),
+    credential: async () => 'fixture', resolveIdentity: async did => ({ did, didDoc: { service: [] } }),
+    async fetch(url) {
+      assert.ok(url.pathname.endsWith('getActorGroups'), 'no reads beyond memberships');
+      return Response.json({ groups: [{ did: club, displayName: 'Overcommitted' }, { did: plain, displayName: 'Plain Readers' }] });
+    } });
+  t.mock.method(globalThis, 'fetch', async url => Response.json(await read({ actor, name: 'reader.test' }, url.searchParams.get('view'))));
+  const env = { BROWSER_ORIGIN: 'https://preview.test', GROUPS_ORIGIN: 'https://issuer.test', GROUPS_SERVICE_KEY: 'fixture' };
+  const html = await (await worker.fetch(new Request('https://preview.test/groups', { headers: { cookie: 'session=fixture' } }), env)).text();
+  assert.match(html, /<strong>Overcommitted<\/strong>(<small>[^<]*<\/small>)?<span class="my-group-meta"><span class="group-tag">Book club<\/span>/);
+  assert.match(html, /<strong>Plain Readers<\/strong><\/span>/);
+  assert.equal(html.match(/class="group-tag">Book club</g).length, 1);
+  assert.doesNotMatch(html, /Fridays|weekly|Meets /);
+});
