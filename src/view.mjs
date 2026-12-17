@@ -123,7 +123,15 @@ ${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed
 <div class="sign-in-privacy"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
 <p>You’ll approve access on your account’s own sign-in page. Collective never sees your password.</p></div>
 <p class="sign-in-signup">New to the Atmosphere? <a href="https://bsky.app">Create a Bluesky account</a></p>
-</div></section><script src="/sign-in.js" defer></script>`;
+</div></section>
+<footer class="app-links">
+<a href="https://brittanyellich.com/">Brittany Ellich</a>
+<a href="https://agentapps.at/">Agent Apps</a>
+<a href="https://atproto.com/">AT Protocol</a>
+<a href="https://github.com/brittanyellich/collective-social">Source code</a>
+<a href="https://agentapps.at/apps/collective.md">For agents</a>
+</footer>
+<script src="/sign-in.js" defer></script>`;
 }
 
 const tones = 4;
