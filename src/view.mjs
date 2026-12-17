@@ -67,7 +67,15 @@ export function layout(title, body, viewer, current, { standalone = false, accou
   const header = `<header class="site"><div class="bar">${wordmark()}
 ${viewer ? `<nav aria-label="Main navigation">${nav}</nav>${accountMenu(viewer, current, account)}` : ''}</div></header>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${h(title)} · Collective</title><link rel="stylesheet" href="/style.css">
+<title>${h(title)} · Collective</title>
+${title === 'Sign in' ? `<meta name="description" content="Read together with your book club. See what to read next and when it is due.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Collective">
+<meta property="og:description" content="Read together with your book club. See what to read next and when it is due.">
+<meta property="og:image" content="https://collectivesocial.app/icon-192.png">
+<meta property="og:image:alt" content="Collective icon">
+<meta name="twitter:card" content="summary">` : ''}
+<link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.ico"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head>
 <body>${standalone ? '' : header}<main${standalone ? ' class="sign-in"' : ''}>${body}</main>${viewer && !standalone ? '<script src="/account-menu.js" defer></script>' : ''}</body></html>`;
