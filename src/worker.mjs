@@ -224,6 +224,10 @@ async function handler(request, env) {
   if (browser && request.method === 'GET' && /^\/browser\/club-space\/((write|item|edit|meeting|discussion)\/)?callback$/.test(url.pathname)) {
     return browser(request, url.pathname + url.search);
   }
+  if (browser && ((request.method === 'GET' && /^\/browser\/space-diagnostic(\/callback)?$/.test(url.pathname))
+    || (request.method === 'POST' && url.pathname === '/browser/space-diagnostic/begin'))) {
+    return browser(request, url.pathname + (request.method === 'GET' ? url.search : ''));
+  }
   if (browser && request.method === 'GET' && url.pathname === '/browser/space-consent/callback') {
     return browser(request, url.pathname + url.search);
   }

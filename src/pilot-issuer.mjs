@@ -31,6 +31,7 @@ import { clubSpaceReader } from './club-space-reader.mjs';
 import { rehearsalItemLease, rehearsalList, stewardRehearsal } from './club-space-rehearsal.mjs';
 import { clubSpaceTarget, provisionClubSpace, rehearsalWriteScopes } from './club-space.mjs';
 import { clubSpaceConsent } from './club-space-consent.mjs';
+import { diagnosticGroup, pdsDiagnosticScope, pdsOwnDiagnostic } from './pds-own-diagnostic.mjs';
 import { createSafeFetch } from '@atproto-labs/fetch-node';
 import { browserBookHive, browserReading } from './browser-reading.mjs';
 import { browserSessions } from './browser-session.mjs';
@@ -574,10 +575,21 @@ export async function createPilotIssuer(config, { isSteward: stewardCheck, catal
           }) };
         }
       }
-      browser = { origin: browserUrl.origin, club, metadata: browserClientMetadata, jwks: browserClient.jwks,
+      // Owner-only PDS diagnostic: separate client, in-memory state and session only.
+      let pdsDiagnostic;
+      if (config.clubSpace?.pdsDiagnostic !== undefined) {
+        if (config.clubSpace.group !== diagnosticGroup) throw new TypeError('The PDS diagnostic is pinned to the Overcommitted club');
+        const metadata = { ...browserClientMetadata, client_id: new URL('/browser/space-diagnostic/client.json', issuer).href,
+          client_name: 'Collective Social PDS Diagnostic', grant_types: ['authorization_code'],
+          redirect_uris: [new URL('/browser/space-diagnostic/callback', browserUrl).href], scope: 'atproto ' + pdsDiagnosticScope() };
+        pdsDiagnostic = { metadata, ...pdsOwnDiagnostic({ config: () => config.clubSpace.pdsDiagnostic, origin: browserUrl.origin,
+          makeClient: ({ stateStore, sessionStore }) => new NodeOAuthClient({ clientMetadata: metadata, keyset: browserKeys, requestLock,
+            fetch: browserFetch, stateStore, sessionStore }) }) };
+      }
+      browser = { origin: browserUrl.origin, club, pdsDiagnostic, metadata: browserClientMetadata, jwks: browserClient.jwks,
         handle: timedReads(browserSessions({ origin: browserUrl.origin, attempts: browserStore('browser-attempt'),
           sessions: browserStore('browser-session'), resolveAccountId, clientFor: browserClientFor, client: browserClient,
-          scope: browserClientMetadata.scope, read, club, directory, shelf: { catalogBook } })) };
+          scope: browserClientMetadata.scope, read, club, directory, shelf: { catalogBook }, pdsDiagnostic })) };
     }
     return { provider, bridge, browser, rehearsalLists, pdsOAuthClient, clientId, clientMetadata, issuer, resource, resolveAccountId, resolveGroupHandle,
       clubAgenda, clubDiscussion, clubSuggestions,
