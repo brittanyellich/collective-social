@@ -493,6 +493,7 @@ form {
 }
 
 main.sign-in {
+  grid-template-rows: 1fr auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   min-height: 100svh;
@@ -645,7 +646,7 @@ main.sign-in {
 @media (max-width: 700px) {
   main.sign-in {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto 1fr auto;
   }
   .sign-in-brand {
     gap: 24px;
@@ -2312,3 +2313,6 @@ a.home-shelves-open {
   .thread-composer, .thread-post { padding: 14px; gap: 10px; }
   .avatar.thread-avatar { width: 32px; height: 32px; }
 }
+
+main.sign-in .app-links { display:flex;flex-wrap:wrap;justify-content:center;gap:0.65rem 1.1rem;font-size:0.875rem;line-height:1.6; grid-column: 1 / -1; padding: 1rem; }
+main.sign-in .app-links a { color: inherit; text-underline-offset: 3px; }
