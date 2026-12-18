@@ -1,3 +1,4 @@
+import { securityTxt } from './security-txt.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { clientAddressHeader, containerEnv } from './issuer-config.mjs';
 import { diagnosticHeader, parseDiagnostic } from './discussion-diagnostic.mjs';
@@ -87,6 +88,8 @@ export class CollectiveIssuer extends DurableObject {
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
+    const policy = url.origin === origin && securityTxt(request, url);
+    if (policy) return policy;
     if (url.origin !== origin || !issuerPath.test(url.pathname)) return new Response('Not found', { status: 404 });
     const headers = new Headers(request.headers);
     headers.delete(clientAddressHeader);

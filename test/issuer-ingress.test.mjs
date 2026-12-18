@@ -170,3 +170,22 @@ test('the issuer page assets reach the issuer exactly and are not service-key br
   }
   assert.deepEqual(seen, ['/issuer-assets/issuer.css', '/issuer-assets/logo.png']);
 });
+
+test('security.txt on both hosts uses the local canonical URL and bypasses the issuer', async () => {
+  const { default: site } = await import('../src/worker.mjs');
+  for (const [worker, host] of [[site, 'https://collectivesocial.app'], [ingress, origin]]) {
+    for (const path of ['/security.txt', '/.well-known/security.txt']) {
+      const url = host + path;
+      const response = await worker.fetch(new Request(url), {});
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'text/plain; charset=utf-8');
+      assert.equal(await response.text(), `Contact: https://github.com/brittanyellich/collective-social/security/advisories/new
+Expires: 2027-12-18T00:00:00.000Z
+Preferred-Languages: en
+Canonical: ${host}/.well-known/security.txt
+`);
+      assert.equal((await worker.fetch(new Request(url, { method: 'HEAD' }), {})).body, null);
+      assert.equal((await worker.fetch(new Request(url, { method: 'POST' }), {})).status, 405);
+    }
+  }
+});
