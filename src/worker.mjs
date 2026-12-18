@@ -1,3 +1,4 @@
+import { securityTxt } from './security-txt.mjs';
 import { meetupCalendar } from './meetup-calendar.mjs';
 import { bookCover } from './book-cover.mjs';
 import { bookQuery, searchBooks } from './bookhive-search.mjs';
@@ -136,6 +137,8 @@ const pickerPage = async (url, viewer, render) => render('Add a book', bookPicke
 
 async function handler(request, env) {
   const url = new URL(request.url);
+  const policy = url.origin === 'https://collectivesocial.app' && securityTxt(request, url);
+  if (policy) return policy;
   const demo = demoEnabled(url, env);
   const account = { signOut: demo ? '/sign-out' : '/browser/logout', mcpUrl: url.origin + '/mcp', demo };
   const render = (title, body, viewer, active, status, options) => html(title, body, viewer, active, status, { account, ...options });
