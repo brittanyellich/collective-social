@@ -101,7 +101,7 @@ const signInErrors = {
   request: 'That sign-in request was not valid. Try again.',
 };
 
-export function signInView({ failed = false, reason } = {}) {
+export function signInView({ failed = false, reason, agents = '' } = {}) {
   return `<section class="sign-in-brand" aria-label="About Collective">
 ${wordmark()}
 <div class="sign-in-books" aria-hidden="true"><span></span><span></span>
@@ -123,7 +123,7 @@ ${failed ? '<p class="sign-in-error" role="alert">Sign-in could not be completed
 <div class="sign-in-privacy"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
 <p>You’ll approve access on your account’s own sign-in page. Collective never sees your password.</p></div>
 <p class="sign-in-signup">New to the Atmosphere? <a href="https://bsky.app">Create a Bluesky account</a></p>
-</div></section>
+</div>${agents}</section>
 <footer class="app-links">
 <a href="https://brittanyellich.com/">Brittany Ellich</a>
 <a href="https://agentapps.at/">Agent Apps</a>

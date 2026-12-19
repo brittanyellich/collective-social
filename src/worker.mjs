@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { member } from './demo.mjs';
 import { demoService, liveService } from './service.mjs';
 import { key, mcp, mcpResource, post, review, stars } from './mcp.mjs';
+import { agentFacts, forAgentsBlock, llmsTxt, unauthorizedBody } from './agent-docs.mjs';
 import { listKey, listName, listPolicy, listSearch, listSource, retryId } from './group-list.mjs';
 import { groupDid } from './group-directory.mjs';
 import { RequestError } from './state.mjs';
@@ -144,7 +145,12 @@ async function handler(request, env) {
   const render = (title, body, viewer, active, status, options) => html(title, body, viewer, active, status, { account, ...options });
   const resource = demo ? undefined : mcpResource(env);
   const canonicalResource = resource && url.origin === resource.origin;
-  if (url.pathname === '/.well-known/oauth-protected-resource/mcp' && request.method === 'GET') {
+  const agents = canonicalResource ? agentFacts(resource, env.MCP_ISSUER) : undefined;
+  if (url.pathname === '/llms.txt' && request.method === 'GET') {
+    if (!agents) return text('Not found', 404);
+    return new Response(llmsTxt(agents), { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+  }
+  if (['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'].includes(url.pathname) && request.method === 'GET') {
     if (!canonicalResource) return text('Not found', 404);
     return Response.json(resource.metadata, { headers });
   }
@@ -350,7 +356,8 @@ async function handler(request, env) {
     const response = await browser(request, '/browser/read?' + params);
     if (response.status === 401) {
       if (view !== 'home') return redirect('/');
-      const page = render('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason') }),
+      const page = render('Sign in', signInView({ failed: url.searchParams.get('signin') === 'failed', reason: url.searchParams.get('reason'),
+        agents: agents ? forAgentsBlock(agents) : '' }),
         undefined, undefined, 200, { standalone: true });
       page.headers.set('content-security-policy', headers['content-security-policy'].replace("form-action 'self'", "form-action 'self' https:")
         + "; script-src 'self'; connect-src 'self'");
@@ -478,7 +485,8 @@ ${readingPlan.sections.map(section => `<option value="${h(section.id)}">${h(sect
     if (!(error instanceof RequestError) || error.status !== 401) throw error;
   }
   if (!service) {
-    if (isMcp) return new Response('Authorization required', { status: 401, headers: { ...headers, 'www-authenticate': resource
+    if (isMcp) return new Response(resource ? unauthorizedBody(resource) : 'Authorization required', { status: 401, headers: { ...headers,
+      ...(resource && { 'content-type': 'application/json' }), 'www-authenticate': resource
       ? `Bearer resource_metadata="${resource.metadataUrl}", scope="${resource.metadata.scopes_supported.join(' ')}"`
       : 'Bearer' } });
     if (request.method === 'GET' && url.pathname === '/') return render('Sign in', welcome(demo));
