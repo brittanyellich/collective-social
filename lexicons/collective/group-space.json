@@ -13,6 +13,7 @@
         "app.collectivesocial.group.progress",
         "app.collectivesocial.group.list",
         "app.collectivesocial.group.listitem",
+        "app.collectivesocial.group.suggestion",
         "community.lexicon.calendar.event",
         "com.atproto.space.policy"
       ]
