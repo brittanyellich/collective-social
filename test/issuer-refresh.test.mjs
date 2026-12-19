@@ -14,6 +14,7 @@ import { issuerGrantSchema } from '../src/issuer-grants.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { applyConsent, refreshAbsolute, refreshConfiguration, refreshIdle } from '../src/issuer-refresh.mjs';
 import { createPilotIssuer, joinScope, mcpScope } from '../src/pilot-issuer.mjs';
+import { mcpIntrospection } from '../src/mcp-introspection.mjs';
 
 const staticRedirect = 'http://127.0.0.1:55172/callback';
 const claude = 'https://claude.ai/api/mcp/auth_callback';
@@ -258,6 +259,20 @@ test('the revocation endpoint revokes the whole family durably', async t => {
   assert.equal(await env.introspect(second.body.access_token), false);
   await env.restart();
   assert.equal((await env.token({ grant_type: 'refresh_token', refresh_token: second.body.refresh_token, client_id: 'collective-mcp-pilot' })).body.error, 'invalid_grant');
+});
+
+test('the issuer introspects its own MCP tokens over loopback with its public identity, and sees revocation', async t => {
+  const env = await startIssuer(t);
+  const first = await env.connect('collective-mcp-pilot', staticRedirect);
+  const authenticate = mcpIntrospection({ issuer: 'https://issuer.test', resource: 'https://mcp.test/mcp',
+    endpoint: 'https://issuer.test/token/introspection', loopback: env.base,
+    clientId: env.config.introspection.client_id, clientSecret: env.config.introspection.client_secret });
+  const grant = await authenticate('Bearer ' + first.body.access_token);
+  assert.equal(grant.actor, 'did:plc:alice');
+  assert.deepEqual(grant.scopes, mcpScope.split(' '));
+  assert.equal(await authenticate('Bearer not-a-token'), undefined);
+  assert.equal((await env.post('/token/revocation', { token: first.body.refresh_token, client_id: 'collective-mcp-pilot' })).status, 200);
+  assert.equal(await authenticate('Bearer ' + first.body.access_token), undefined);
 });
 
 test('refresh tokens expire after 30 idle days, slide on use, and stop 90 days after consent', async t => {

@@ -50,3 +50,22 @@ test('introspection transport failures fail closed', async () => {
   });
   await assert.rejects(authenticate('Bearer opaque-token'), { status: 503 });
 });
+
+test('loopback introspection stays on 127.0.0.1 for the issuer itself and forwards its public host', async () => {
+  const seen = [];
+  const authenticate = mcpIntrospection({ issuer, resource, endpoint, clientId: 'c', clientSecret: 's', loopback: 'http://127.0.0.1:4400',
+    now: () => 60_000, fetch: async (url, init) => { seen.push([url.href, init.headers]); return Response.json(active); } });
+  assert.equal((await authenticate('Bearer opaque-token')).actor, 'did:plc:reader');
+  assert.equal(seen[0][0], 'http://127.0.0.1:4400/token/introspection');
+  assert.equal(seen[0][1]['x-forwarded-host'], 'issuer.test');
+  assert.equal(seen[0][1]['x-forwarded-proto'], 'https');
+  for (const loopback of ['http://localhost:4400', 'https://127.0.0.1:4400', 'http://10.0.0.1:4400']) {
+    assert.throws(() => mcpIntrospection({ issuer, resource, endpoint, clientId: 'c', clientSecret: 's', loopback }), TypeError);
+  }
+  const query = [];
+  await mcpIntrospection({ issuer, resource, endpoint: endpoint + '?tenant=pilot', clientId: 'c', clientSecret: 's',
+    loopback: 'http://127.0.0.1:4400', now: () => 60_000, fetch: async url => { query.push(url.href); return Response.json(active); } })('Bearer t');
+  assert.deepEqual(query, ['http://127.0.0.1:4400/token/introspection?tenant=pilot']);
+  assert.throws(() => mcpIntrospection({ issuer, resource, endpoint: 'https://other.test/token/introspection',
+    clientId: 'c', clientSecret: 's', loopback: 'http://127.0.0.1:4400' }), TypeError);
+});
