@@ -1,3 +1,4 @@
+import { listSource } from '../src/group-list.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -26,10 +27,11 @@ test('the Space declaration parses and lists every collection the app writes int
   assert.equal(schemas.getDef(placeType)?.type, 'object');
 });
 
-test('suggestion records the app writes validate against the published shape', () => {
+test('suggestion records the app writes validate against the candidate shape', () => {
   const schemas = new Lexicons([strongRef, ...docs]);
   for (const item of [{ kind: 'book', uri: 'at://did:plc:abcdefghijklmnopqrstuvwx/buzz.bookhive.book/x' },
     { kind: 'link', url: 'https://example.org/a', title: 'A' }]) {
+    listSource.parse(item);
     schemas.assertValidRecord(clubSuggestionCollection, { $type: clubSuggestionCollection, item, note: 'Next?', createdAt: new Date().toISOString() });
   }
 });
@@ -39,4 +41,11 @@ test('free-text meetup places validate as group.place objects', () => {
   const [place] = eventLocation({ kind: 'in-person', place: 'Back room, Ada’s Books' }).locations;
   const wrapper = { lexicon: 1, id: 'test.place.holder', defs: { main: { type: 'record', key: 'any', record: { type: 'object', required: ['p'], properties: { p: { type: 'ref', ref: placeType } } } } } };
   new Lexicons([wrapper, ...docs]).assertValidRecord('test.place.holder', { $type: 'test.place.holder', p: place });
+});
+
+test('the app enforces source fields beyond the Lexicon shape', () => {
+  for (const item of [{ kind: 'book' }, { kind: 'podcastEpisode' }, { kind: 'link', title: 'Missing URL' },
+    { kind: 'link', url: 'http://example.org', title: 'Insecure' }, { kind: 'link', url: 'https://example.org' }]) {
+    assert.equal(listSource.safeParse(item).success, false);
+  }
 });

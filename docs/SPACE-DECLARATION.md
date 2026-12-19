@@ -1,8 +1,8 @@
 # Space declaration readiness (preparation only)
 
-Nothing here has been published. DNS, schema records, settings and sign-ins are all unchanged.
+This draft does not publish anything. Recheck DNS and public records before any release.
 
-## Current public state (checked 2026-12-16, read-only)
+## Historical public state (checked 2026-12-16, read-only)
 
 - `dig TXT _lexicon.group.collectivesocial.app`: **NXDOMAIN**.
 - `_lexicon.collectivesocial.app` TXT: `did=did:plc:gi55y5ct7iha5ni3diqmdssp`. That DID is `at://collectivesocial.app`, with its PDS on leccinum.us-west.host.bsky.network.
@@ -29,8 +29,8 @@ Publish these as well, all under the same label, publisher and collection, with 
 ## Reconciliation diff (branch `prep/space-declaration`)
 
 - `group-space.json` `collections`: adds **`app.collectivesocial.group.suggestion`**. It's actively written to the discussion Space (`src/space-club-suggestions.mjs`), but was missing from the declaration.
-- New `group.suggestion.json`: record shape matches what `spaceClubSuggestions` writes (`item` `{kind, uri | url+title}`, `note` ≤500, `createdAt`).
-- New `group.place.json`: object for free-text meetup places in the `community.lexicon.calendar.event` `locations` union (`src/club-meeting.mjs`).
+- Reuse #145’s `group-suggestion.json`. Its source object requires a kind. The app also requires a URI for books and podcast episodes or an HTTPS URL and title for links. Schema validation alone cannot establish those conditions.
+- Reuse #145’s `group-place.json`: object for free-text meetup places in the `community.lexicon.calendar.event` `locations` union (`src/club-meeting.mjs`).
 - Kept unchanged: agenda, response, progress, list, listitem, `community.lexicon.calendar.event` and `com.atproto.space.policy`. These cover every collection used by the browser, MCP and steward paths across the four skeys:
   - `book-club`
   - `book-club-rehearsal` (list, listitem)
@@ -40,7 +40,7 @@ Publish these as well, all under the same label, publisher and collection, with 
   - every lexicon parses;
   - the declared collections equal the app's collection constants;
   - each `app.collectivesocial.*` collection is a `record`;
-  - real suggestion records validate;
+  - representative suggestion fixtures validate;
   - real `group.place` values validate.
 
 ## Two separate dependencies
@@ -132,5 +132,5 @@ goat lex resolve app.collectivesocial.group.space
 4. In the browser, `/groups/<group>` shows the agenda, discussion and suggestions. Adding a suggestion creates `app.collectivesocial.group.suggestion` in the member's repo inside `book-club-discussion`.
 5. Over MCP with `space:` write scopes:
    - `collective_suggest` succeeds.
-   - `collective_schedule_meeting` (admin, in person) succeeds, and the event's `locations[0].$type` is `app.collectivesocial.group.place`.
+   - If the deployment exposes `collective_schedule_meeting`, schedule in person as an admin. Otherwise use the browser. Verify the meeting appears, and the event's `locations[0].$type` is `app.collectivesocial.group.place`.
 6. Regression: `collective_discover_groups`, `collective_join_group` and `collective_groups` still work with an RPC-only grant.
