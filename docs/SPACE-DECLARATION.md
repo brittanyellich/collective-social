@@ -103,20 +103,23 @@ The app needs no new runtime credential or setting.
 
 ## Verification commands (read-only)
 
-```sh
+```bash
+set -euo pipefail
 # 1. Namespace authority
 dig +short TXT _lexicon.group.collectivesocial.app        # expect "did=did:plc:gi55y5ct7iha5ni3diqmdssp"
 dig +short TXT _lexicon.collectivesocial.app              # unchanged, same DID
 # 2. Publisher PDS
-curl -s https://plc.directory/did:plc:gi55y5ct7iha5ni3diqmdssp | jq -r '.service[]|select(.id=="#atproto_pds").serviceEndpoint'
+PDS=$(curl -fsS https://plc.directory/did:plc:gi55y5ct7iha5ni3diqmdssp | jq -er '.service[]|select(.id=="#atproto_pds").serviceEndpoint')
+[[ "$PDS" == https://* ]] || exit 1
+printf 'Current publisher PDS %s\n' "$PDS"
 # 3. Records (PDS from step 2)
-PDS=https://leccinum.us-west.host.bsky.network
 for n in group.space group.agenda group.response group.progress group.list group.listitem group.suggestion group.place; do
-  curl -s "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.$n" | jq -r '.value.id // .error'
+  curl -fsS "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.$n" | jq -r '.value.id // .error'
 done
 # 4. Published value equals the repo file, and parses with the reference parser
-curl -s "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.group.space" \
-  | jq -S '.value|del(."$type")' | diff - <(jq -S . lexicons/collective/group-space.json) && echo same
+curl -fsS "$PDS/xrpc/com.atproto.repo.getRecord?repo=did:plc:gi55y5ct7iha5ni3diqmdssp&collection=com.atproto.lexicon.schema&rkey=app.collectivesocial.group.space" \
+  | jq -S '.value|del(."$type")' | diff - <(jq -S . lexicons/collective/group-space.json)
+echo same
 node -e "const {Lexicons}=require('@atproto/lexicon');new Lexicons().add(require('./lexicons/collective/group-space.json'));console.log('parses')"
 # 5. Independent resolver
 goat lex resolve app.collectivesocial.group.space
