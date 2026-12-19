@@ -1,0 +1,65 @@
+{
+  "lexicon": 1,
+  "id": "app.collectivesocial.group.suggestion",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "item",
+          "createdAt"
+        ],
+        "properties": {
+          "item": {
+            "type": "ref",
+            "ref": "#source"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "maxGraphemes": 500
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "book",
+            "podcastEpisode",
+            "link"
+          ]
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri",
+          "maxLength": 768
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2048
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "maxGraphemes": 100
+        }
+      },
+      "description": "Books and podcast episodes require an AT URI in uri. Links require an HTTPS url and a title."
+    }
+  }
+}
